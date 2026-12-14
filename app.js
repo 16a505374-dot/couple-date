@@ -2865,6 +2865,17 @@
      · 상대가 앱을 닫아 두면 Realtime 을 못 받으므로 잠금화면 푸시로 알린다.
        (아이폰 홈 화면 앱은 CallKit 이 없어 벨이 울리진 않고, 알림을 보고 들어와 다시 걸어야 한다) */
   var CALL_RING_MS = 45000;
+  /* 통화 벨이 도는 동안 잠금화면 알림을 5초 간격으로 다시 울린다(최대 4번).
+     아이폰 흄 화면 앱은 CallKit 이 없어 벨이 울리지 않으므로, 상대가 앱을 닫아 두었을 때
+     알림 한 번만 보고 지나치지 않게 여러 번 울려 준다. sw.js 의 renotify 로 매번 진동한다. */
+  var CALL_PUSH_EVERY_MS = 5000;
+  var CALL_PUSH_MAX = 4;
+  var CALL_PUSH_TEXT = [
+    '📞 무료통화 요청이 왔어요! 앱을 열어 받아 주세요',
+    '📞 아직 벨이 울리고 있어요 — 앱을 열어 받아 주세요',
+    '📞 통화 요청이 계속 울려요! 받아 줄 수 있나요?',
+    '📞 마지막 벨이에요 — 지금 앱을 열면 받을 수 있어요'
+  ];
 
   /* ── TURN 중계 (v38) ─────────────────────────────────────────────────────────
      이동통신사 5G/LTE 는 대칭형 NAT(CGNAT)라 두 폰이 서로의 공인 IP 로 못 들어간다.
@@ -2907,7 +2918,7 @@
     pc: null, local: null, remote: null,
     callId: '', startedAt: 0, timer: null,
     muted: false, pendingIce: [],
-    inviteTimer: null, retryTimer: null, ringTimer: null, ringCtx: null,
+    inviteTimer: null, retryTimer: null, pushTimer: null, ringTimer: null, ringCtx: null,
     audioPlaying: false, unlocked: false, iceRetry: false, iceTimer: null,
     cands: { host: 0, srflx: 0, relay: 0 }, actx: null, waNode: null
   };
@@ -3498,7 +3509,21 @@
     await ensureCallChan();
     ensureTurnServers(1200);   /* Metered 를 설정해 두었을 때만 실제로 돈다 — 기다리지 않고 넘긴다 */
     var sent = sendCall('invite', {});
-    sendPushToPartner('text', '📞 무료통화 요청이 왔어요! 앱을 열어 받아 주세요');
+    sendPushToPartner('text', CALL_PUSH_TEXT[0]);
+    /* 상대가 앱을 닫아 둔 경우 알림이 한 번만 울리고 마는 일이 없도록,
+       받기 전(벨이 도는 동안) 5초마다 최대 4번까지 다시 울린다.
+       받기(connecting)·거절·끊기로 상태가 바뀌면 바로 멈춘다. */
+    if (call.pushTimer) { clearInterval(call.pushTimer); call.pushTimer = null; }
+    var pushTries = 1;
+    call.pushTimer = setInterval(function () {
+      if (call.state !== 'outgoing' || pushTries >= CALL_PUSH_MAX) {
+        clearInterval(call.pushTimer);
+        call.pushTimer = null;
+        return;
+      }
+      sendPushToPartner('text', CALL_PUSH_TEXT[pushTries] || CALL_PUSH_TEXT[1]);
+      pushTries++;
+    }, CALL_PUSH_EVERY_MS);
     if (!sent) toast('연결이 불안정해요 · 잠금화면 알림은 보냈어요');
     /* 상대 폰의 Realtime 이 잠깐 끊겨 있어도 걸리도록 두 번까지 다시 부른다 */
     if (call.retryTimer) clearInterval(call.retryTimer);
@@ -3589,6 +3614,7 @@
     if (call.state !== 'outgoing' || call.role !== 'caller') return;
     if (!sameCall(p)) return;
     if (call.inviteTimer) { clearTimeout(call.inviteTimer); call.inviteTimer = null; }
+    if (call.pushTimer) { clearInterval(call.pushTimer); call.pushTimer = null; }   /* 받았으니 벨 그만 */
     call.state = 'connecting';
     setCallStateText('연결 중…');
     updateCallNote();
@@ -3662,6 +3688,7 @@
     stopRing();
     if (call.inviteTimer) { clearTimeout(call.inviteTimer); call.inviteTimer = null; }
     if (call.retryTimer) { clearInterval(call.retryTimer); call.retryTimer = null; }
+    if (call.pushTimer) { clearInterval(call.pushTimer); call.pushTimer = null; }
     if (call.timer) { clearInterval(call.timer); call.timer = null; }
     if (call.pc) {
       try { call.pc.close(); } catch (e) {}
