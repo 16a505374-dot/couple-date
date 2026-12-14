@@ -321,7 +321,7 @@
 
   /* ══════════════ 탭 ══════════════ */
   var TAB_META = {
-    home: { em: '💑', title: '우리 둘이 데이트' },
+    home: { em: '🐰🐻', title: '토끼와 흑곰' },
     chat: { em: '💬', title: '톡' },
     feed: { em: '📸', title: '피드' },
     cycle: { em: '🌸', title: '주기' },
