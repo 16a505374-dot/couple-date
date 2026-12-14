@@ -6796,7 +6796,7 @@
   var LOT = {
     key: '', coins: 0, inv: { bear: 0, witch: 0, moves: 0 },
     day: '', used: 0, bonus: 0, total: 0, best: 0,
-    cells: [], pair: 0, started: false, revealed: false, glow: false, spent: false,
+    cells: [], pair: 0, started: false, revealed: false, glow: false, spent: false, heartAt: 0,
     w: 0, h: 0, gw: 0, gh: 0, grid: null, dpr: 1, drawn: 0, tickAt: 0
   };
   var LOT_ART = {};
@@ -7384,6 +7384,7 @@
         if (n) n.classList.add('on');
       }
     }
+    LOT.heartAt = Date.now();      /* 점검용 — 심장 박동이 실제로 울린 시각 */
     sfxHeart();
     try { if (navigator.vibrate) navigator.vibrate([16, 70, 16]); } catch (e) {}
   }
