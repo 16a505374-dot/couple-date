@@ -4,7 +4,6 @@
   "description": "둘만 쓰는 커플 데이트 앱 — 톡, 사진 피드, 생리 주기 캘린더, 여행 자석 지도",
   "lang": "ko",
   "dir": "ltr",
-  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",

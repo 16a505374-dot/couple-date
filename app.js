@@ -1575,9 +1575,6 @@
     if (autoCode && autoPin) {
       var res = await enterRoom(autoCode, autoPin, autoMe, { auto: true });
       if (res.ok) {
-        if (qPin && window.history && window.history.replaceState) {
-          try { window.history.replaceState({}, '', location.pathname); } catch (e) {}
-        }
         $('#boot').hidden = true;
         return;
       }
