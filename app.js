@@ -11,6 +11,8 @@
   var SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5qeWR2cW56ZGZ1ZWNmZmFuZG9qIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcyMjU5MzksImV4cCI6MjExMjgwMTkzOX0.FPFg3Aa5L7PxBHAjquo_qsVbaenABv91PKgBZBHADwE';
   var BUCKET = 'couple-photos';
   var NS = 'http://www.w3.org/2000/svg';
+  /* 웹 푸시(VAPID) 공개키 — 잠금화면 알림용. 짝이 되는 비공개키는 Supabase Edge Function Secrets 에만 있다. */
+  var VAPID_PUBLIC_KEY = 'BOH7Jg_4ZkzoRPuue1Zp9998f7x_US0FMAM2WRmB7BaWCm18HGmPG844PIjRhcWxAN5xYWs-rCTAlx3WkJWa2qg';
 
   var sb = (window.supabase && window.supabase.createClient) /* CDN 로드 후 재시도함 */
     ? window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
@@ -162,6 +164,7 @@
     subscribe();
     startMsgPoll();
     updateAlertBtn();
+    refreshPushSubscription();
     if (S.room.start_date) toast('다시 만나서 반가워요 💕');
     return { ok: true };
   }
@@ -261,13 +264,94 @@
     if (!m || m.sender === S.me || !isAlertOn()) return;
     playChime();
     try { if (navigator.vibrate) navigator.vibrate([70, 40, 70]); } catch (e) {}
-    var preview = m.kind === 'sticker' ? '귀여운 이모티콘을 보냈어요' : (m.text || '');
+    var preview = m.kind === 'sticker' ? '귀여운 이모티콘을 보냈어요' : (m.kind === 'photo' ? '사진을 보냈어요 📷' : (m.text || ''));
     if (S.tab !== 'chat') toast('💬 ' + nickOf(m.sender) + ': ' + preview.slice(0, 28));
     if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
       try {
-        new Notification(nickOf(m.sender) + ' · 우리 둘이 데이트', { body: preview, icon: 'icon-192.png', tag: 'cd-chat' });
+        new Notification(nickOf(m.sender) + ' · 토끼와 흑곰', { body: preview, icon: 'icon-192.png', tag: 'cd-chat' });
       } catch (e) {}
     }
+  }
+
+  /* ══════════════ 웹 푸시 (아이폰 잠금화면 알림) ══════════════ */
+  function pushSupported() {
+    return ('serviceWorker' in navigator) && ('PushManager' in window) && ('Notification' in window);
+  }
+  function urlBase64ToUint8Array(base64String) {
+    var padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    var base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    var raw = atob(base64);
+    var out = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+  async function swRegistration() {
+    try { return await navigator.serviceWorker.ready; } catch (e) { return null; }
+  }
+  async function savePushSub(sub) {
+    if (!sb || !S.code || !sub) return;
+    var j = (sub.toJSON ? sub.toJSON() : sub) || {};
+    var keys = j.keys || {};
+    if (!j.endpoint || !keys.p256dh || !keys.auth) return;
+    var r = await sb.from('couple_push_subs').upsert({
+      endpoint: j.endpoint,
+      room_code: S.code,
+      sender: S.me,
+      p256dh: keys.p256dh,
+      auth: keys.auth,
+      updated_at: new Date().toISOString()
+    }, { onConflict: 'endpoint' });
+    if (r.error) throw new Error(r.error.message);
+  }
+  async function subscribePush() {
+    if (!pushSupported()) return false;
+    if (Notification.permission === 'default') {
+      try { await Notification.requestPermission(); } catch (e) {}
+    }
+    if (Notification.permission !== 'granted') return false;
+    var reg = await swRegistration();
+    if (!reg || !reg.pushManager) return false;
+    var sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
+      });
+    }
+    await savePushSub(sub);
+    return true;
+  }
+  async function unsubscribePush() {
+    var reg = await swRegistration();
+    if (!reg || !reg.pushManager) return;
+    var sub = await reg.pushManager.getSubscription();
+    if (!sub) return;
+    var endpoint = sub.endpoint;
+    try { await sub.unsubscribe(); } catch (e) {}
+    if (sb) { try { await sb.from('couple_push_subs').delete().eq('endpoint', endpoint); } catch (e) {} }
+  }
+  function refreshPushSubscription() {
+    if (!pushSupported() || Notification.permission !== 'granted') return;
+    subscribePush().catch(function () {});
+  }
+  /* 상대방 잠금화면으로 알림을 보낸다(실패해도 채팅은 그대로). */
+  function sendPushToPartner(kind, text) {
+    if (!sb || !S.code) return;
+    var body = kind === 'sticker' ? '귀여운 이모티콘을 보냈어요'
+      : kind === 'photo' ? '사진을 보냈어요 📷'
+      : (text || '새로운 톡이 도착했어요');
+    try {
+      fetch(SB_URL + '/functions/v1/send-push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY },
+        body: JSON.stringify({
+          room_code: S.code,
+          sender: S.me,
+          title: nickOf(S.me) + ' · 토끼와 흑곰',
+          body: String(body).slice(0, 160)
+        })
+      }).catch(function () {});
+    } catch (e) {}
   }
   function startMsgPoll() {
     if (pollTimer) clearInterval(pollTimer);
@@ -554,6 +638,16 @@
       b.innerHTML = svg; /* 신뢰 상수만 */
       if (mine) attachMsgActions(b, m);
       col.appendChild(b);
+    } else if (m.kind === 'photo') {
+      var pb = el('div', 'bubble photo');
+      var pimg = el('img');
+      pimg.src = m.text || '';
+      pimg.alt = '보낸 사진';
+      pimg.loading = 'lazy';
+      pb.appendChild(pimg);
+      pb.addEventListener('click', function () { openMsgPhoto(m); });
+      if (mine) attachMsgActions(pb, m, { tap: false }); /* 꾹 누르면 수정·삭제 메뉴 */
+      col.appendChild(pb);
     } else {
       var tb = el('div', 'bubble', m.text || '');
       if (mine) attachMsgActions(tb, m);
@@ -563,7 +657,8 @@
     wrap.appendChild(col);
     return wrap;
   }
-  function attachMsgActions(node, m) {
+  function attachMsgActions(node, m, opts) {
+    var tapMenu = !(opts && opts.tap === false);
     var timer = null;
     var fired = false;
     node.addEventListener('touchstart', function () {
@@ -584,8 +679,29 @@
     });
     node.addEventListener('click', function () {
       if (fired) { fired = false; return; }
+      if (!tapMenu) return;
       openMsgMenu(m);
     });
+  }
+  /* 톡으로 받은 사진 크게 보기 */
+  function openMsgPhoto(m) {
+    var body = $('#sheetBody');
+    body.textContent = '';
+    var img = el('img');
+    img.src = m.text || '';
+    img.alt = '보낸 사진';
+    img.style.cssText = 'width:100%;border-radius:16px;max-height:68vh;object-fit:contain;background:#fff';
+    body.appendChild(img);
+    var cap = el('p', null, nickOf(m.sender) + ' · ' + timeStr(m.created_at));
+    cap.style.cssText = 'font-size:12px;color:#9a8b92;margin:10px 2px 0;font-weight:700';
+    body.appendChild(cap);
+    var acts = el('div', 'acts');
+    var close = el('button', 'no', '닫기');
+    close.type = 'button';
+    close.addEventListener('click', closeSheet);
+    acts.appendChild(close);
+    body.appendChild(acts);
+    openSheet();
   }
   function seenKey() { return 'cd_seen_' + S.code + '_' + S.me; }
   function getSeenId() {
@@ -663,6 +779,23 @@
       S.msgs.push(r.data);
       renderChat(true);
       renderHome();
+    }
+    sendPushToPartner(kind, text);
+  }
+  /* 톡창에서 고른 앨범 사진을 피드와 같은 버킷/압축으로 올리고 사진 톡으로 보낸다 */
+  async function sendPhotoMessage(file) {
+    if (!sb || !S.code) return;
+    try {
+      toast('📷 사진 보내는 중…');
+      var blob = await compressImage(file, 1200);
+      var path = S.code + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.jpg';
+      var up = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+      if (up.error) throw new Error('사진 업로드 실패: ' + up.error.message);
+      var pub = sb.storage.from(BUCKET).getPublicUrl(path);
+      await sendMessage('photo', pub.data.publicUrl, null);
+      toast('📷 사진을 보냈어요');
+    } catch (e) {
+      toast(String((e && e.message) || e));
     }
   }
   function buildStickerTray() {
@@ -1492,11 +1625,17 @@
       setAlertOn(next);
       if (next) {
         playChime();
-        if ('Notification' in window && Notification.permission === 'default') {
-          try { Notification.requestPermission(); } catch (e) {}
-        }
-        toast('🔔 새 톡 알림을 켰어요');
+        subscribePush().then(function (ok) {
+          if (ok) toast('🔔 잠금화면 알림까지 켰어요');
+          else {
+            var ios = /iPad|iPhone|iPod/.test(navigator.userAgent || '');
+            var standalone = window.navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+            if (ios && !standalone) toast('아이폰은 홈 화면에 추가한 앱에서 알림을 켤 수 있어요');
+            else toast('🔔 새 톡 알림을 켰어요 (알림 권한을 허용해 주세요)');
+          }
+        }).catch(function () { toast('🔔 새 톡 알림을 켰어요'); });
       } else {
+        unsubscribePush();
         toast('🔕 새 톡 알림을 껐어요');
       }
     });
@@ -1523,6 +1662,12 @@
       S.stickerOpen = !S.stickerOpen;
       tray.hidden = !S.stickerOpen;
       if (S.stickerOpen) scrollChatBottom();
+    });
+    $('#chatPhotoBtn').addEventListener('click', function () { $('#chatPhotoFile').click(); });
+    $('#chatPhotoFile').addEventListener('change', function (e) {
+      var f = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (f) sendPhotoMessage(f);
     });
 
     /* 피드 */

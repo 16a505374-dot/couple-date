@@ -1,7 +1,7 @@
 /* 우리 둘이 데이트 — 서비스워커
    같은 출처(GitHub Pages) 자원은 항상 네트워크 우선 → 새 버전이 바로 반영되고,
    오프라인일 때만 캐시를 쓴다. Supabase·CDN 등 외부 요청은 그대로 통과시킨다. */
-var CACHE = 'couple-date-v13';
+var CACHE = 'couple-date-v14';
 var ASSETS = [
   './', 'index.html', 'style.css', 'app.js', 'stickers.js', 'korea-map.js',
   'manifest.json', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'
@@ -43,6 +43,41 @@ self.addEventListener('fetch', function (e) {
       return caches.match(req).then(function (hit) {
         return hit || (req.mode === 'navigate' ? caches.match('index.html') : Response.error());
       });
+    })
+  );
+});
+
+/* ══════════ 잠금화면 푸시 알림 ══════════ */
+self.addEventListener('push', function (e) {
+  var data = {};
+  try {
+    data = e.data ? e.data.json() : {};
+  } catch (err) {
+    try { data = { body: e.data ? e.data.text() : '' }; } catch (err2) { data = {}; }
+  }
+  var title = data.title || '토끼와 흑곰';
+  var options = {
+    body: data.body || '새로운 톡이 도착했어요',
+    icon: 'icon-192.png',
+    badge: 'icon-192.png',
+    tag: data.tag || 'couple-chat',
+    renotify: true,
+    data: { url: data.url || './' }
+  };
+  e.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', function (e) {
+  e.notification.close();
+  var target = (e.notification.data && e.notification.data.url) || './';
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].url.indexOf(self.location.origin) === 0) {
+          if ('focus' in list[i]) return list[i].focus();
+        }
+      }
+      if (self.clients.openWindow) return self.clients.openWindow(target);
     })
   );
 });

@@ -14,7 +14,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="토끼와 흑곰">
-<link rel="stylesheet" href="style.css?v=18">
+<link rel="stylesheet" href="style.css?v=19">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 </head>
 <body data-tab="home">
@@ -99,9 +99,11 @@
       <div class="tray" id="stickerTray" hidden></div>
       <div class="chat-input">
         <button class="sticker-btn" id="stickerBtn" aria-label="이모티콘">😊</button>
+        <button class="sticker-btn" id="chatPhotoBtn" aria-label="사진 보내기">📷</button>
         <input id="chatInput" placeholder="메시지를 입력하세요" autocomplete="off">
         <button class="send" id="chatSend" aria-label="전송">↑</button>
       </div>
+      <input type="file" id="chatPhotoFile" accept="image/*" hidden>
     </section>
 
     <!-- ══════════ 피드 ══════════ -->
@@ -199,8 +201,8 @@
   <div class="toast" id="toast"></div>
 </div>
 
-<script src="stickers.js?v=18"></script>
-<script src="korea-map.js?v=18"></script>
-<script src="app.js?v=18"></script>
+<script src="stickers.js?v=19"></script>
+<script src="korea-map.js?v=19"></script>
+<script src="app.js?v=19"></script>
 </body>
 </html>
