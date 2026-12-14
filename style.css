@@ -384,10 +384,15 @@ body[data-tab="home"] .hdr .h-title{color:var(--rose)}
   font-size:13px;font-weight:700;color:#33404d;background:#f7f9fb}
 .cal-cell.out{background:transparent;color:#d4dae1}
 .cal-cell.period{background:var(--pink);color:#fff;font-weight:900}
-.cal-cell.period.pred{background:var(--pink-soft);color:var(--pink)}
+.cal-cell.period.pred{background:var(--pink-soft);color:var(--pink);box-shadow:inset 0 0 0 1.4px #ffd0de}
 .cal-cell.fertile{background:var(--orange-soft);color:#b26a00}
+.cal-cell.fertile.pred{background:#fff8ef;color:#b26a00;box-shadow:inset 0 0 0 1.4px #ffe6c9}
 .cal-cell.ovul{background:var(--purple);color:#fff}
+.cal-cell.ovul.pred{background:#f6ecfb;color:var(--purple);box-shadow:inset 0 0 0 1.4px #e6d2f2}
 .cal-cell.safe{background:var(--mint-soft);color:#0a7d5a}
+.cal-cell.safe.pred{background:#f5fcf9;color:#0a7d5a;box-shadow:inset 0 0 0 1.4px #dcf3ea}
+.cal-cell.logged{box-shadow:0 6px 14px -10px rgba(244,63,110,.95)}
+.cal-cell .per-badge{position:absolute;top:0;left:2px;font-size:8.5px;line-height:1.1;filter:drop-shadow(0 1px 2px rgba(0,0,0,.15))}
 .cal-cell.today{box-shadow:0 0 0 2.5px #1f2937 inset}
 .cal-cell .dot{position:absolute;bottom:4px;width:4px;height:4px;border-radius:50%;background:currentColor;opacity:.5}
 
@@ -412,7 +417,10 @@ body[data-tab="home"] .hdr .h-title{color:var(--rose)}
   transition:transform .12s ease,box-shadow .2s ease}
 .love-card.on{background:linear-gradient(135deg,#ff8aa6,#f43f6e);border-color:#f43f6e;color:#fff;
   box-shadow:0 12px 26px -16px rgba(244,63,110,.95)}
+.love-card.period-card{background:#fff9fb;border-color:#ffdbe7;color:#b8406e}
+.love-card.period-card.on{background:linear-gradient(135deg,#ffa3ba,#ef5f89);border-color:#ef5f89}
 .love-card:active{transform:scale(.985)}
+.sheet .period-card{margin-bottom:10px}
 .love-card .lc-em{font-size:24px;line-height:1}
 .love-card .lc-tx{display:flex;flex-direction:column;gap:3px}
 .love-card .lc-tx b{font-size:15px;font-weight:900;letter-spacing:-.4px}
@@ -429,6 +437,7 @@ body[data-tab="home"] .hdr .h-title{color:var(--rose)}
 .cyc-settings label{flex:1;font-size:13.5px;font-weight:700}
 .cyc-settings input{border:1.5px solid var(--line);border-radius:11px;padding:9px 11px;font-size:14px;background:#fbfcfd;width:132px}
 .cyc-settings input:focus{outline:none;border-color:var(--pink);background:#fff}
+.cyc-settings .cyc-note{font-size:11.5px;line-height:1.55;color:#9aa4b1;margin:10px 2px 0;font-weight:600}
 .cyc-settings .sv{margin-top:12px}
 
 /* ───────────────── 지도 ───────────────── */
@@ -495,11 +504,15 @@ body[data-tab="map"] .nav button.on{color:var(--blue)}
 .sheet{
   position:absolute;left:0;right:0;bottom:0;z-index:41;background:#fff;border-radius:22px 22px 0 0;
   padding:8px 0 calc(18px + env(safe-area-inset-bottom));
-  transform:translateY(102%);transition:transform .26s cubic-bezier(.2,.8,.3,1);
+  transform:translateY(calc(100% + 60px));
+  transition:transform .26s cubic-bezier(.2,.8,.3,1), visibility 0s linear .26s;
+  visibility:hidden;
   max-height:86%;display:flex;flex-direction:column;overflow:hidden;
   box-shadow:0 -10px 40px -20px rgba(0,0,0,.5);
 }
-.sheet.on{transform:translateY(0)}
+/* 닫혀 있을 땐 완전히 숨긴다 — 아래에 흰 시트가 살짝 비치지 않게 */
+.sheet.on{transform:translateY(0);visibility:visible;
+  transition:transform .26s cubic-bezier(.2,.8,.3,1), visibility 0s linear 0s}
 /* 내용만 스크롤한다 — ✕ 버튼과 드래그 바는 늘 제자리에 남는다 */
 .sheet #sheetBody{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;
   -webkit-overflow-scrolling:touch;padding:0 16px}

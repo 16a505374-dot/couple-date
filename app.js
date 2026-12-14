@@ -614,7 +614,7 @@
       .on('postgres_changes', { event: '*', schema: 'public', table: 'couple_map', filter: f }, function () { reloadMap(); })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'couple_rooms', filter: f }, function (p) {
         var n = (p && p.new) || {}, prev = S.room;
-        var onlyRead = !!prev && ['room_code', 'pin', 'nick_a', 'nick_b', 'start_date', 'last_period', 'cycle_len', 'period_len', 'love_days'].every(function (k) {
+        var onlyRead = !!prev && ['room_code', 'pin', 'nick_a', 'nick_b', 'start_date', 'last_period', 'cycle_len', 'period_len', 'love_days', 'period_days'].every(function (k) {
           return n[k] == null || JSON.stringify(n[k]) === JSON.stringify(prev[k]);
         });
         if (onlyRead) {           /* 상대가 톡을 읽은 것뿐이면 화면을 다시 그리지 않고 '1' 만 지운다 */
@@ -901,10 +901,12 @@
   }
   function kbSetOpen(on) {
     var root = document.documentElement, body = document.body;
-    if (on === kbOpen) return;
+    if (on === kbOpen) { if (!on) fitAppHeight(); return; }
     kbOpen = on;
     body.classList.toggle('kb-open', on);
-    if (!on) root.style.removeProperty('--app-h');
+    /* 키보드가 내려가면 화면 높이를 원래대로 되돌린다 — 예전엔 이 값이 남아
+       앱이 화면보다 길어지고 아래에 빈 시트가 비치는 일이 있었다. */
+    if (!on) { root.style.removeProperty('--app-h'); fitAppHeight(); }
   }
   function applyKeyboardLayout() {
     kbRaf = 0;
@@ -964,6 +966,9 @@
     window.addEventListener('orientationchange', function () { setTimeout(fitAppHeight, 260); });
     var vv = window.visualViewport;
     if (vv) vv.addEventListener('resize', function () { setTimeout(fitAppHeight, 80); });
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && !kbOpen) setTimeout(fitAppHeight, 150);
+    });
     /* 어떤 입력창이든 키보드에 가리지 않게 그 칸을 화면 가운데로 올린다 (아이패드 입장 카드·설정 시트) */
     document.addEventListener('focusin', function (e) {
       var t = e.target;
@@ -1617,12 +1622,17 @@
   }
 
   /* ══════════════ 주기 ══════════════ */
-  function cycleCalc(dateStr) {
-    if (!S.room || !S.room.last_period) return null;
+  function cycleCalc(dateStr, opts) {
+    if (!S.room) return null;
+    var anchor = periodAnchor();
+    if (!anchor) return null;
     var cl = Math.max(20, Math.min(45, Number(S.room.cycle_len) || 28));
     var pl = Math.max(2, Math.min(10, Number(S.room.period_len) || 5));
-    var diff = dayDiff(S.room.last_period, dateStr);
+    var diff = dayDiff(anchor, dateStr);
     if (diff == null || diff < 0) return null;
+    /* 지난 날은 자동 예측을 칠하지 않는다 — 실제로 생리한 날만 사용자가 직접 기록한다.
+       (예상은 오늘·앞으로만, 기록은 과거에도) */
+    if (!(opts && opts.allowPast) && String(dateStr) < todayStr()) return null;
     var idx = ((diff % cl) + cl) % cl;
     var ovu = cl - 14;
     var phase = 'safe', until = 0;
@@ -1644,6 +1654,36 @@
     fertile: '⚠️ 조심해야 하는 날(가임기)',
     safe: '💚 비교적 안전한 날'
   };
+
+  /* ══════════ 🌸 생리한 날 직접 기록 (couple_rooms.period_days) ══════════
+     { "YYYY-MM-DD": true } — 사용자가 직접 체크한 실제 생리일.
+     예상(자동 계산)과 달리 지난 날짜에도 그대로 보인다. */
+  function periodMap() {
+    var v = S.room && S.room.period_days;
+    if (!v) return {};
+    if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return {}; } }
+    if (Array.isArray(v)) {
+      var o = {};
+      v.forEach(function (d) { if (d) o[String(d).slice(0, 10)] = true; });
+      return o;
+    }
+    return (typeof v === 'object') ? v : {};
+  }
+  function isPeriodDay(ds) { return !!periodMap()[ds]; }
+  /* 예상 계산의 기준일 — 직접 기록한 생리일이 있으면 그중 가장 최근 '연속된 날들의 첫날',
+     기록이 없으면 설정한 마지막 생리 시작일. */
+  function periodAnchor() {
+    var lp = (S.room && S.room.last_period) || '';
+    var map = periodMap();
+    var keys = Object.keys(map).filter(function (k) { return /^\d{4}-\d{2}-\d{2}$/.test(k); }).sort();
+    if (!keys.length) return lp;
+    var start = keys[keys.length - 1];
+    for (var i = 0; i < 10; i++) {
+      var prev = addDays(start, -1);
+      if (prev && map[prev]) start = prev; else break;
+    }
+    return (start > lp) ? start : lp;
+  }
 
   /* ══════════ 💗 사랑한 날 (couple_rooms.love_days) ══════════
      { "YYYY-MM-DD": { protect: true|false } } — 기록된 날 = 사랑한 날,
@@ -1695,10 +1735,10 @@
     var hero = $('#cycHero');
     hero.textContent = '';
     var box = el('div', 'cyc-hero');
-    if (!S.room || !S.room.last_period) {
+    if (!S.room || !periodAnchor()) {
       box.appendChild(el('div', 'ph-label', '아직 기록이 없어요'));
       box.appendChild(el('div', 'ph-name', '생리 시작일을 알려줘'));
-      box.appendChild(el('div', 'ph-desc', '마지막 생리 시작일만 넣으면 생리 기간·가임기·배란일·안전한 날을 달력에 색으로 표시해줄게요.'));
+      box.appendChild(el('div', 'ph-desc', '마지막 생리 시작일을 넣거나, 달력에서 실제로 생리한 날을 직접 찍어 주세요. 그 날을 기준으로 앞으로의 생리 기간·가임기·배란일(예상)을 알려줄게요.'));
     } else {
       var c = cycleCalc(todayStr());
       if (!c) {
@@ -1711,10 +1751,10 @@
         name.style.color = PHASE_COLOR[c.phase];
         box.appendChild(name);
         var desc = '';
-        if (c.phase === 'period') desc = '생리 ' + (c.idx + 1) + '일차예요. 따뜻하게 챙겨줘 💗';
+        if (c.phase === 'period') desc = '생리 ' + (c.idx + 1) + '일차 (예상)이에요. 따뜻하게 챙겨줘 💗';
         else if (c.phase === 'ovul') desc = '배란 예상일이에요. 임신 가능성이 가장 높은 날!';
-        else if (c.phase === 'fertile') desc = '가임기예요. 배란일까지 ' + (c.ovu - c.idx) + '일 남았어요.';
-        else desc = '다음 생리까지 ' + c.untilPeriod + '일 남았어요. 지금은 안전한 날 🌿';
+        else if (c.phase === 'fertile') desc = '가임기(예상)예요. 배란일까지 ' + (c.ovu - c.idx) + '일 남았어요.';
+        else desc = '다음 생리까지 ' + c.untilPeriod + '일 남았어요(예상). 지금은 안전한 날 🌿';
         box.appendChild(el('div', 'ph-desc', desc));
 
         var bar = el('div', 'ph-bar');
@@ -1765,15 +1805,23 @@
       }
       var ds = y + '-' + pad2(m + 1) + '-' + pad2(dayNum);
       var cell = el('div', 'cal-cell', String(dayNum));
+      var rec = isPeriodDay(ds);
       var c = cycleCalc(ds);
-      if (c) {
+      if (rec) {
+        /* 🌸 직접 기록한 실제 생리일 — 진한 핑크 + 꽃 배지 */
+        cell.classList.add('period', 'logged');
+        var pb = el('span', 'per-badge', '🌸');
+        pb.setAttribute('aria-label', '직접 기록한 생리일');
+        cell.appendChild(pb);
+      } else if (c) {
+        /* 예상 — 오늘·앞으로만, 연한 색 */
+        cell.classList.add('pred');
         if (c.phase === 'period') cell.classList.add('period');
         else if (c.phase === 'ovul') cell.classList.add('ovul');
         else if (c.phase === 'fertile') cell.classList.add('fertile');
         else cell.classList.add('safe');
       }
       if (ds === today) cell.classList.add('today');
-      if (c && c.phase === 'period' && ds !== today) cell.classList.add('logged');
       if (lmap[ds]) {                     /* 💗 사랑한 날 — 오른쪽 위 하트 배지 */
         var lv = lmap[ds], prot = !!(lv && typeof lv === 'object' && (lv.protect || lv.p || lv.protected));
         cell.classList.add('love');
@@ -1786,8 +1834,8 @@
       })(ds));
       grid.appendChild(cell);
     }
-    if (!(S.room && S.room.last_period)) {
-      var note = el('div', 'empty', '아래에서 마지막 생리 시작일을 저장하면 색이 입혀져요');
+    if (!(S.room && periodAnchor())) {
+      var note = el('div', 'empty', '아래에서 마지막 생리 시작일을 저장하면 예상 날짜가 색으로 입혀져요');
       note.style.gridColumn = '1 / -1';
       grid.appendChild(note);
     }
@@ -1800,15 +1848,36 @@
     var d = parseYMD(ds);
     body.appendChild(el('h3', null, (d.getMonth() + 1) + '월 ' + d.getDate() + '일 · ' + ['일', '월', '화', '수', '목', '금', '토'][d.getDay()] + '요일'));
     var c = cycleCalc(ds);
+    var recDay = isPeriodDay(ds);
     var phase = el('p', 'day-phase');
-    if (c) {
-      phase.textContent = PHASE_FACE[c.phase] + '  ›  주기 ' + c.cycleDay + '일차';
+    if (recDay) {
+      phase.textContent = '🌸 생리 기간 · 내가 직접 기록한 날';
+      phase.style.color = 'var(--pink)';
+    } else if (c) {
+      phase.textContent = '예상 · ' + PHASE_FACE[c.phase] + '  ›  주기 ' + c.cycleDay + '일차';
       phase.style.color = PHASE_COLOR[c.phase];
+    } else if (String(ds) < todayStr()) {
+      phase.textContent = '이 날은 생리 기록이 없어요';
+      phase.style.color = '#9aa4b1';
     } else {
       phase.textContent = '아직 주기 기록 범위 밖이에요';
       phase.style.color = '#9aa4b1';
     }
     body.appendChild(phase);
+
+    /* 🌸 이 날 생리했어요 — 자동 예상과 상관없이 실제 기록 */
+    var pcard = el('button', 'love-card period-card' + (recDay ? ' on' : ''));
+    pcard.type = 'button';
+    pcard.setAttribute('aria-pressed', recDay ? 'true' : 'false');
+    pcard.appendChild(el('span', 'lc-em', recDay ? '🌸' : '🌷'));
+    var ptx = el('span', 'lc-tx');
+    ptx.appendChild(el('b', null, recDay ? '생리한 날 · 기록됨' : '이 날 생리했어요'));
+    ptx.appendChild(el('span', null, recDay
+      ? '내가 직접 남긴 기록이에요 · 다시 누르면 지워져요'
+      : '자동 예상과 상관없이 실제로 생리한 날을 남겨요'));
+    pcard.appendChild(ptx);
+    pcard.addEventListener('click', function () { togglePeriodDay(ds, !recDay); });
+    body.appendChild(pcard);
 
     /* 💗 사랑한 날 토글 */
     var on = isLoveDay(ds), prot = isLoveProtected(ds);
@@ -1853,6 +1922,20 @@
     openSheet();
   }
 
+  async function togglePeriodDay(ds, on) {
+    var map = Object.assign({}, periodMap());
+    if (!on) delete map[ds];
+    else map[ds] = true;
+    var saved = await saveCycle({ period_days: map }, { silent: true });
+    if (!saved) return;
+    var anchor = periodAnchor();
+    openDaySheet(ds);
+    if (!on) { toast('🌸 생리 기록을 지웠어요'); return; }
+    /* 이 기록이 기준일이 되면 예상일도 그 날부터 다시 계산된다 */
+    toast(anchor === ds ? '🌸 생리한 날로 기록했어요 · 이 날부터 예상일을 다시 계산할게요'
+      : '🌸 생리한 날로 기록했어요');
+  }
+
   async function toggleLoveDay(ds, on, protect) {
     var map = Object.assign({}, loveMap());
     if (!on) delete map[ds];
@@ -1877,6 +1960,7 @@
       cycle_len: Number(S.room.cycle_len) || 28,
       period_len: Number(S.room.period_len) || 5,
       love_days: loveMap(),
+      period_days: periodMap(),
       updated_at: new Date().toISOString()
     };
     Object.keys(patch).forEach(function (k) { row[k] = patch[k]; });
@@ -2101,6 +2185,7 @@
     var a = document.activeElement;
     if (a && a !== document.body && sh && sh.contains(a) && a.blur) a.blur();
     queueKeyboardLayout();
+    setTimeout(function () { if (!kbOpen) fitAppHeight(); }, 80);
   }
 
   /* ══════════════ 설정 / 방 만들기 / 사용법 ══════════════ */
