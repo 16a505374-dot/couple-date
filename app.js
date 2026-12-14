@@ -6229,7 +6229,7 @@
       /* 폭탄은 이모지 대신 일러스트로 */
       var art = c.querySelector('.gb-art');
       if (art) {
-        var src = isBear ? 'assets/bomb-bear.png?v=42' : (isWitch ? 'assets/bomb-witch.png?v=42' : '');
+        var src = isBear ? 'assets/bomb-bear.png' : (isWitch ? 'assets/bomb-witch.png' : '');
         if (src) {
           if (art.getAttribute('src') !== src) art.setAttribute('src', src);
           art.style.display = 'block';
