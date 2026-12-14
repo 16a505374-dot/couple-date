@@ -5096,6 +5096,39 @@
     var k = p && String(p.color || '');
     return (k && PLAN_COLORS[k]) ? k : 'pink';   /* ''·모르는 값은 핑크로 안전하게 */
   }
+  /* ⏰ 약속 시간 (v51) — DB 에는 'HH:MM'(24시간) 한 가지로만 저장한다.
+     빈 값/null 이면 종일·미정. 옛 행(v50 이전)은 plan_time 자체가 없어 null 로 온다. */
+  function planTimeKey(t) {
+    var m = /^(\d{1,2}):(\d{2})$/.exec(String(t == null ? '' : t).trim());
+    if (!m) return '';
+    var h = Number(m[1]), mi = Number(m[2]);
+    if (h > 23 || mi > 59) return '';
+    return pad2(h) + ':' + pad2(mi);
+  }
+  /* 화면용 — '18:30' → '오후 6:30', '09:00' → '오전 9:00' */
+  function planTimeText(t) {
+    var k = planTimeKey(t);
+    if (!k) return '';
+    var h = Number(k.slice(0, 2)), mi = k.slice(3, 5);
+    var ap = h < 12 ? '오전' : '오후';
+    var hh = h % 12; if (hh === 0) hh = 12;
+    return ap + ' ' + hh + ':' + mi;
+  }
+  /* 정렬용 — 시간 없는 약속(종일·미정)은 '99:99' 로 그날 맨 뒤 */
+  function planTimeSort(t) {
+    var k = planTimeKey(t);
+    return k || '99:99';
+  }
+  /* 같은 날 약속 정렬 — 시간 있는 것부터 시간순, 종일·미정은 뒤, 같은 시간이면 만든 순 */
+  function planSortRows(rows) {
+    return (rows || []).slice().sort(function (a, b) {
+      var da = String(a.plan_date || ''), db = String(b.plan_date || '');
+      if (da !== db) return da < db ? -1 : 1;
+      var ka = planTimeSort(a.plan_time), kb = planTimeSort(b.plan_time);
+      if (ka !== kb) return ka < kb ? -1 : 1;
+      return Number(a.id) - Number(b.id);
+    });
+  }
   function planColorOfDay(ds) {
     var rows = S.plans || [];
     for (var i = 0; i < rows.length; i++) {
@@ -5269,14 +5302,11 @@
         renderPlanList();
       });
       host.appendChild(back);
-      rows = (S.plans || []).filter(function (p) { return String(p.plan_date || '') === S.dyDate; });
+      /* v51 — 같은 날이면 시간순(종일·미정은 뒤) */
+      rows = planSortRows((S.plans || []).filter(function (p) { return String(p.plan_date || '') === S.dyDate; }));
     } else {
       if (head) head.textContent = '🗓️ 다가오는 약속';
-      rows = (S.plans || []).filter(function (p) { return p.plan_date && p.plan_date >= today; })
-        .sort(function (a, b) {
-          if (a.plan_date !== b.plan_date) return a.plan_date < b.plan_date ? -1 : 1;
-          return Number(a.id) - Number(b.id);
-        });
+      rows = planSortRows((S.plans || []).filter(function (p) { return p.plan_date && p.plan_date >= today; }));
     }
     if (!rows.length) {
       host.appendChild(el('div', 'empty', S.dyDate
@@ -5305,6 +5335,9 @@
     var lbl = planDdayLabel(p.plan_date);
     if (lbl) top.appendChild(el('span', 'pc-dd' + (lbl === '오늘' ? ' today' : ''), lbl));
     body.appendChild(top);
+    /* ⏰ 시간이 적힌 약속만 한 줄 (v51) */
+    var tm = planTimeText(p.plan_time);
+    if (tm) body.appendChild(el('div', 'pc-time', '⏰ ' + tm));
     if (p.place) body.appendChild(el('div', 'pc-place', '📍 ' + p.place));
     if (p.memo) body.appendChild(el('div', 'pc-memo', p.memo));
 
@@ -5380,6 +5413,52 @@
     f1.appendChild(quick);
     wrap.appendChild(f1);
 
+    /* ⏰ 시간 (v51) — 선택 사항. 비워 두면 종일·미정으로 저장된다.
+       390px 시트 폭에서도 날짜 칩과 같은 줄을 꽉 채우고, 시간 칸이 남는 폭을 다 쓴다. */
+    var fT = el('div', 'f');
+    fT.appendChild(el('label', null, '⏰ 시간 (안 써도 돼요)'));
+    var tRow = el('div', 'f-time-row');
+    var inTime = document.createElement('input');
+    inTime.type = 'time';
+    inTime.step = 300;                 /* 5분 단위 */
+    inTime.setAttribute('aria-label', '약속 시간');
+    inTime.value = planTimeKey(p && p.plan_time);
+    tRow.appendChild(inTime);
+    var tClear = el('button', 'f-time-clear', '종일/미정');
+    tClear.type = 'button';
+    tClear.setAttribute('aria-label', '시간 비우기 (종일·미정)');
+    tRow.appendChild(tClear);
+    fT.appendChild(tRow);
+    var tChips = el('div', 'f-time-chips');
+    var tChipBtns = [];
+    [['12:00', '점심 12:00'], ['18:30', '저녁 6:30'], ['20:00', '밤 8:00']].forEach(function (pair) {
+      var b = el('button', null, pair[1]);
+      b.type = 'button';
+      b.setAttribute('data-time', pair[0]);
+      b.addEventListener('click', function () {
+        inTime.value = pair[0];
+        markTimeChips();
+      });
+      tChipBtns.push(b);
+      tChips.appendChild(b);
+    });
+    fT.appendChild(tChips);
+    function markTimeChips() {
+      var v = planTimeKey(inTime.value);
+      tChipBtns.forEach(function (b) {
+        var on = v && b.getAttribute('data-time') === v;
+        b.classList.toggle('on', !!on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      tClear.classList.toggle('on', !v);
+      tClear.setAttribute('aria-pressed', v ? 'false' : 'true');
+    }
+    tClear.addEventListener('click', function () { inTime.value = ''; markTimeChips(); });
+    inTime.addEventListener('change', markTimeChips);
+    inTime.addEventListener('input', markTimeChips);
+    markTimeChips();
+    wrap.appendChild(fT);
+
     var f2 = el('div', 'f');
     f2.appendChild(el('label', null, '무슨 약속?'));
     var inTitle = document.createElement('input');
@@ -5449,6 +5528,7 @@
       save.disabled = true;
       var row = {
         plan_date: inDate.value,
+        plan_time: planTimeKey(inTime.value),   /* '' = 종일·미정 (v51) */
         title: title,
         place: (inPlace.value || '').trim(),
         memo: (inMemo.value || '').trim(),
@@ -5469,6 +5549,12 @@
         if (p) r = await sb.from('couple_plans').update(row).eq('id', p.id);
         else r = await sb.from('couple_plans').insert(row);
       }
+      if (r.error && /plan_time/i.test(r.error.message || '')) {
+        /* plan_time 컬럼이 아직 없는 DB(v51 이전) 에서도 약속은 저장되게 */
+        delete row.plan_time;
+        if (p) r = await sb.from('couple_plans').update(row).eq('id', p.id);
+        else r = await sb.from('couple_plans').insert(row);
+      }
       save.disabled = false;
       if (r.error) { toast('저장 실패: ' + r.error.message); return; }
       closeSheet();
@@ -5480,7 +5566,7 @@
     });
     acts.appendChild(cancel); acts.appendChild(save);
     wrap.appendChild(acts);
-    wrap.appendChild(el('p', 'dg-note', '잡아 둔 약속은 둘 다 보고 고칠 수 있어요. 달력에서 날짜를 톡 치면 그 날 약속만 모아 보여줘요.'));
+    wrap.appendChild(el('p', 'dg-note', '시간을 비워 두면 종일·미정으로 잡히고, 같은 날 약속은 시간순으로 정리돼요. 잡아 둔 약속은 둘 다 보고 고칠 수 있어요.'));
 
     body.appendChild(wrap);
     openSheet();

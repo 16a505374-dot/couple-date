@@ -12,7 +12,7 @@
 | 🏠 우리 | 함께한 날(D-day), **☀️ 오늘 우리 동네 날씨**, 다가오는 기념일, 버킷리스트 + 🔮 오늘의 커플 운세 + 🎮 레벨업 퍼즐 「토끼와 흑곰 팡!」 + ⚖️ AI 톡 분석 리포트 |
 | 💬 톡 | 크림·블러시·라벤더 파스텔 톡 — 내 말풍선은 로즈 코랄 그라데이션, 상대는 화이트 카드, 12종 이모티콘 + 📷 사진 보내기, 말풍선을 톡 치면 ❤️·🥰·👍·😂·😮·🥺 공감(토글·교체). 위쪽 `⚖️ AI 톡 분석 · 사랑의 판결` 버튼 |
 | 📸 피드 | 인스타 감성 사진 피드 — 좋아요·댓글, 사진은 Supabase Storage에 저장 + `📖 교환일기` 세그먼트(기분·날씨·제목·본문, 하트·한 줄 답장) |
-| 📅 다이어리 | 이번 달 미니 달력(주말 색 구분·약속 있는 날은 **약속 색 점**) + 둘의 데이트 약속/일정 리스트(`＋ 약속/일정 추가`, **🎨 색상 태그**) + 교환일기를 한 화면에 |
+| 📅 다이어리 | 이번 달 미니 달력(주말 색 구분·약속 있는 날은 **약속 색 점**) + 둘의 데이트 약속/일정 리스트(`＋ 약속/일정 추가`, **🎨 색상 태그**, **⏰ 시간**) + 교환일기를 한 화면에 |
 | 🌸 주기 | 생리(핑크)·가임기(주황)·배란일(보라)·안전한 날(민트) 캘린더 + 날짜를 톡 치면 💗 사랑한 날 기록 |
 | 🗺️ 지도 | 대한민국 지도에서 도시를 톡 치면 🧲 자석 핀이 꽂히고 권역이 색칠됨. 다시 치면 메모·다녀온 날 기록 |
 | 📞 통화 | 헤더의 📞 를 누르면 둘만의 무료 1:1 음성통화 (WebRTC, 통화료 없음) |
@@ -39,7 +39,7 @@ manifest.json   PWA 매니페스트, sw.js 서비스워커(오프라인 캐시 +
 ```
 
 - 백엔드: Supabase 무료 플랜 (프로젝트 `couple-date`, 리전 ap-northeast-2)
-- 테이블: `couple_rooms`(`birth_a`·`birth_b` · `avatar_a`·`avatar_b` · `love_days` · `period_days` · `score_a`·`score_b`), `couple_messages`(`reactions jsonb` — `{"a":"❤️","b":"🥰"}` 사람별 공감 하나, `reply_to jsonb` — `{"id":293,"sender":"b","text":"…"}` 인용 답장), `couple_feed`, `couple_comments`, `couple_diaries`(v39 · `hearts`/`comments` jsonb), `couple_plans`(v40 · 다이어리 탭 약속/일정), `couple_bucket`, `couple_map`, `couple_push_subs`
+- 테이블: `couple_rooms`(`birth_a`·`birth_b` · `avatar_a`·`avatar_b` · `love_days` · `period_days` · `score_a`·`score_b`), `couple_messages`(`reactions jsonb` — `{"a":"❤️","b":"🥰"}` 사람별 공감 하나, `reply_to jsonb` — `{"id":293,"sender":"b","text":"…"}` 인용 답장), `couple_feed`, `couple_comments`, `couple_diaries`(v39 · `hearts`/`comments` jsonb), `couple_plans`(v40 · 다이어리 탭 약속/일정 · v51 `plan_time`), `couple_bucket`, `couple_map`, `couple_push_subs`
 - 스토리지: `couple-photos` (public read/insert)
 - 실시간: 위 테이블 전부 `supabase_realtime` 발행에 등록
 - 클라이언트는 `anon(publishable)` 키만 사용합니다. 서비스 롤 키는 절대 넣지 마세요.
@@ -57,6 +57,19 @@ manifest.json   PWA 매니페스트, sw.js 서비스워커(오프라인 캐시 +
 - 톡을 보내면 자동으로 `send-push`를 호출합니다(제목 `보낸사람 · 토끼와 흑곰`).
 
 **아이폰에서 실제로 받으려면**: iOS 16.4 이상 + 사파리에서 **홈 화면에 추가한 앱**으로 열기 + 헤더 `🔔` 눌러 알림 허용(둘 다 각자 폰에서).
+
+## ⏰ 약속 시간 (v51)
+
+다이어리 탭의 약속/일정에 **시간**을 붙일 수 있습니다.
+
+- **약속 시트** — 날짜 칩 아래에 `⏰ 시간 (안 써도 돼요)` 칸(`input[type="time"]`, 5분 단위)과 `종일/미정` 버튼, 자주 쓰는 시간 칩 **점심 12:00 · 저녁 6:30 · 밤 8:00** 이 들어갑니다. 칩을 톡 치면 시간 칸이 채워지고, `종일/미정` 을 누르면 다시 비워집니다(지금 상태인 버튼은 분홍으로 켜짐). 시간은 **선택 사항**이라 비워 두면 종일·미정 약속으로 저장됩니다.
+- **저장 형식** — `couple_plans.plan_time` 에 `'HH:MM'`(24시간) 하나로만 저장하고, 화면에서는 `planTimeText()` 가 `오후 6:30` 으로 바꿔 보여 줍니다. 빈 값·NULL·망가진 값은 모두 「시간 없음」으로 안전하게 처리합니다(README v50 이전 행은 컬럼이 없어 NULL).
+- **카드 표시** — 시간이 있는 약속만 제목 아래에 `⏰ 오후 6:30` 한 줄이 붙습니다(`.pc-time`, 카드 색 태그와 같은 색). 시간 없는 약속은 예전과 똑같이 보입니다.
+- **정렬** — 같은 날 약속은 **시간순**, 종일·미정은 그날 맨 뒤, 같은 시간이면 만든 순(`planSortRows()`). 「다가오는 약속」 목록과 날짜를 톡 쳐서 보는 그날 목록 둘 다 같은 규칙입니다.
+- **DB** — `alter table public.couple_plans add column if not exists plan_time text;` (NULL 허용·기본값 없음 → 기존 행과 `토끼와흑곰` 방 데이터는 그대로). 마이그레이션 `supabase/migrations/20261214_couple_plans_plan_time.sql`. 구 컬럼이 없는 DB 에서 저장이 막히면 앱이 `plan_time` 만 빼고 한 번 더 저장합니다(v42 `color` 와 같은 방식).
+- **390px 시트 폭** — 시간 칸은 남는 폭을 다 쓰고(`flex:1;min-width:0`) `종일/미정` 버튼은 고정폭, 칩 3개는 한 줄 균등 분할. 390px 에서 시트 안쪽 358px 로 시간 칸 244px + 버튼 106px, 줄 넘침 0.
+- `index.html` 자산 `?v=51`, `sw.js` `CACHE = 'couple-date-v51'`.
+- **점검** — `test/v51-logic-sim.py` (49개 검사): 저장/표시 형식(빈 값·NULL·`25:00`·옛 자유 입력), 같은 날 시간순·종일 뒤·같은 시간 id 순, 날짜 목록/다가오는 목록 렌더 순서와 카드의 ⏰ 줄 유무, 시트의 시간 칸·종일/미정·칩 토글, 고치기 시트에서 저장된 시간 복원과 옛 행(시간 없음) 처리. 실제 방에서 저장 → 재조회 → 표시 → 수정 → 시간 제거까지 브라우저로 확인.
 
 ## 🔊 복귀하면 소리 자동 복구 (v50)
 

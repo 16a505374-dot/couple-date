@@ -1160,6 +1160,25 @@ body.kb-open .reply-bar{padding-bottom:6px}
   color:#fff;font-size:13px;font-weight:900;text-shadow:0 1px 2px rgba(0,0,0,.35)}
 .pc-sw:active{transform:scale(.93)}
 
+/* ── ⏰ 약속 시간 (v51) ── */
+.plan-card .pc-time{font-size:12px;font-weight:900;letter-spacing:-.2px;color:var(--pc-dark,#b8164a);
+  margin-top:3px;font-variant-numeric:tabular-nums}
+/* 시트 안 — 시간 칸이 남는 폭을 다 쓰고, 「종일/미정」 버튼은 고정폭.
+   390px 폰에서도 두 칸이 한 줄에 들어가고 넘치지 않는다. */
+.sheet .f .f-time-row{display:flex;align-items:stretch;gap:8px;min-width:0}
+.sheet .f .f-time-row input[type="time"]{width:auto;flex:1 1 auto;min-width:0;
+  font-variant-numeric:tabular-nums;font-weight:700}
+.f-time-clear{flex:none;padding:0 12px;border-radius:12px;border:1.5px solid var(--line);
+  background:#f4f6f8;color:#5d6773;font-size:12px;font-weight:800;letter-spacing:-.3px;white-space:nowrap}
+.f-time-clear.on{background:#fff0f4;border-color:#ffc2d3;color:#c2185b}
+.f-time-clear:active{transform:scale(.96)}
+.f-time-chips{display:flex;gap:6px;margin-top:6px}
+.f-time-chips button{flex:1 1 0;min-width:0;padding:8px 3px;border-radius:10px;
+  border:1.5px solid var(--line);background:#fbfcfd;color:#6b7684;
+  font-size:11.5px;font-weight:800;letter-spacing:-.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.f-time-chips button.on{background:#fff0f4;border-color:#ffc2d3;color:#c2185b}
+.f-time-chips button:active{transform:scale(.97)}
+
 /* ── 🎮 Lv. 표시 · 다음 레벨 게이지 ── */
 .game-lv{display:flex;align-items:center;gap:7px;flex:none;padding:0 2px}
 .gl-badge{flex:none;font-size:11.5px;font-weight:900;color:#4a1d33;letter-spacing:-.3px;
