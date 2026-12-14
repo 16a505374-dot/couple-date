@@ -726,9 +726,9 @@
     var body = $('#sheetBody');
     body.textContent = '';
     body.className = 'city-detail';
-    body.appendChild(el('h3', null, m.kind === 'sticker' ? '😊 이모티콘 관리' : '✏️ 보낸 톡 수정 · 삭제'));
+    body.appendChild(el('h3', null, m.kind === 'sticker' ? '😊 이모티콘 관리' : (m.kind === 'photo' ? '📷 보낸 사진' : '✏️ 보낸 톡 수정 · 삭제')));
     var inp = null;
-    if (m.kind !== 'sticker') {
+    if (m.kind === 'text' || !m.kind) {
       var fd = el('div', 'g-field');
       inp = el('input', 'g-input');
       inp.value = m.text || '';
@@ -737,7 +737,7 @@
       body.appendChild(fd);
     }
     var acts = el('div', 'acts');
-    if (m.kind !== 'sticker') {
+    if (m.kind === 'text' || !m.kind) {
       var saveBtn = el('button', 'btn-primary', '수정 저장');
       saveBtn.type = 'button';
       saveBtn.addEventListener('click', async function () {
@@ -753,12 +753,19 @@
       });
       acts.appendChild(saveBtn);
     }
-    var delBtn = el('button', 'btn-primary danger', '이 톡 삭제하기');
+    var delBtn = el('button', 'btn-primary danger', m.kind === 'photo' ? '이 사진 삭제하기' : '이 톡 삭제하기');
     delBtn.type = 'button';
     delBtn.addEventListener('click', async function () {
       S.justActedAt = Date.now();
       var r = await sb.from('couple_messages').delete().eq('id', m.id);
       if (r.error) { toast('삭제 실패: ' + r.error.message); return; }
+      if (m.kind === 'photo') {
+        var pIdx = String(m.text || '').indexOf('/couple-photos/');
+        if (pIdx >= 0) {
+          var pPath = decodeURIComponent(String(m.text).slice(pIdx + '/couple-photos/'.length).split('?')[0]);
+          try { await sb.storage.from(BUCKET).remove([pPath]); } catch (e) { /* 파일은 남아도 톡은 지워짐 */ }
+        }
+      }
       S.msgs = S.msgs.filter(function (x) { return x.id !== m.id; });
       closeSheet();
       renderChat(false);
