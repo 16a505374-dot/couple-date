@@ -301,10 +301,10 @@ body[data-tab="home"] .hdr .h-title{color:var(--rose)}
 .city .hit{fill:rgba(0,0,0,0);stroke:none}
 .city .halo{fill:#fff;stroke:#c3ccd6;stroke-width:1.6;transition:.2s}
 .city.visited .halo{fill:#2f8ef0;stroke:#fff;stroke-width:2}
-.city .lbl{font-size:12px;font-weight:800;fill:#5b6672;text-anchor:middle;pointer-events:none;paint-order:stroke;
-  stroke:#fff;stroke-width:3.5px;stroke-linejoin:round}
-.city.visited .lbl{fill:#1d4f80}
-.city .magnet{font-size:13px;text-anchor:middle;pointer-events:none}
+.city .lbl{font-size:9.5px;font-weight:800;fill:#5b6672;text-anchor:middle;pointer-events:none;paint-order:stroke;
+  stroke:rgba(255,255,255,.92);stroke-width:2.6px;stroke-linejoin:round}
+.city.visited .lbl{font-size:10.5px;fill:#1d4f80}
+.city .magnet{font-size:11px;text-anchor:middle;pointer-events:none}
 .city .dotmark{fill:#8c98a4}
 .city.visited .dotmark{fill:#fff}
 

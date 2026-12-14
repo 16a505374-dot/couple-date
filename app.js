@@ -851,15 +851,15 @@
     var gC = svgEl('g', { 'class': 'cities' });
     KOREA_MAP.cities.forEach(function (c) {
       var g = svgEl('g', { 'class': 'city', 'data-id': c.id, tabindex: '0', role: 'button' });
-      var hit = svgEl('circle', { cx: c.x, cy: c.y, r: 17, 'class': 'hit' });
-      var halo = svgEl('circle', { cx: c.x, cy: c.y, r: 10.5, 'class': 'halo' });
+      var hit = svgEl('circle', { cx: c.x, cy: c.y, r: 14, 'class': 'hit' });
+      var halo = svgEl('circle', { cx: c.x, cy: c.y, r: 7.2, 'class': 'halo' });
       var lbl = svgEl('text', { x: c.x, y: c.y, 'class': 'lbl' });
-      var pos = LABEL_POS[c.id] || [0, 20];
+      var pos = LABEL_POS[c.id] || [0, 14];
       var dx = pos[0], dy = pos[1];
       lbl.setAttribute('x', String(c.x + dx));
       lbl.setAttribute('y', String(c.y + dy));
       lbl.textContent = c.name;
-      var mag = svgEl('text', { x: c.x, y: c.y + 5, 'class': 'magnet' });
+      var mag = svgEl('text', { x: c.x, y: c.y + 4, 'class': 'magnet' });
       mag.textContent = '🧲';
       mag.style.display = 'none';
       g.appendChild(hit); g.appendChild(halo); g.appendChild(mag); g.appendChild(lbl);
@@ -890,7 +890,7 @@
       var mag = g.querySelector('.magnet');
       var halo = g.querySelector('.halo');
       if (mag) mag.style.display = on ? '' : 'none';
-      if (halo) halo.setAttribute('r', on ? '11.5' : '10.5');
+      if (halo) halo.setAttribute('r', on ? '9' : '7.2');
     });
 
     var provCount = {};
