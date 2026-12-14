@@ -705,24 +705,32 @@
      visualViewport 높이를 #app 높이로 써서 입력창을 키보드 바로 위에 붙이고,
      그동안은 하단 탭바(.nav)를 감춰 톡 화면이 키보드 위를 꽉 쓰게 한다. */
   var kbRaf = 0, kbOpen = false;
+  var kbBaseH = (window.visualViewport ? window.visualViewport.height : window.innerHeight) || 0;
   function kbTyping() {
     var a = document.activeElement;
     return !!a && a.id === 'chatInput';
   }
+  function kbSetOpen(on) {
+    var root = document.documentElement, body = document.body;
+    if (on === kbOpen) return;
+    kbOpen = on;
+    body.classList.toggle('kb-open', on);
+    if (!on) root.style.removeProperty('--app-h');
+  }
   function applyKeyboardLayout() {
     kbRaf = 0;
-    var root = document.documentElement, body = document.body;
+    var root = document.documentElement;
+    var vv = window.visualViewport;
     if (!kbTyping()) {
-      if (kbOpen) {
-        kbOpen = false;
-        body.classList.remove('kb-open');
-        root.style.removeProperty('--app-h');
-      }
+      if (vv) kbBaseH = vv.height;
+      kbSetOpen(false);
       return;
     }
-    if (!kbOpen) { kbOpen = true; body.classList.add('kb-open'); }
-    var vv = window.visualViewport;
-    if (!vv) return;
+    /* visualViewport 가 없으면 키보드 높이를 알 수 없으니 탭바만이라도 감춘다 */
+    if (!vv) { kbSetOpen(true); return; }
+    /* 키보드가 올라오면 보이는 화면 높이가 확 줄어든다 — 그때만 탭바를 감춘다 */
+    if (vv.height > kbBaseH - 120) { kbSetOpen(false); return; }
+    kbSetOpen(true);
     /* 아이폰이 입력창을 보여주려고 화면을 밀어 올렸으면 그만큼 더 길게 잡아 맨 아래를 키보드에 맞춘다 */
     var h = Math.round(vv.height + (vv.offsetTop || 0));
     if (h > 0) root.style.setProperty('--app-h', h + 'px');

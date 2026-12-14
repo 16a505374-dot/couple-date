@@ -200,6 +200,7 @@ body[data-tab="home"] .hdr .h-title{color:var(--rose)}
 /* 같은 사람이 이어서 보낸 톡은 한 묶음으로 — 위아래 간격을 더 좁게 */
 .msg.same{margin-bottom:4px}
 .msg.same .nm{display:none}
+.msg.same .who{visibility:hidden}
 .msg .who{
   flex:none;width:34px;height:34px;border-radius:12px;display:grid;place-items:center;font-size:12px;font-weight:900;
   background:linear-gradient(160deg,#ffffff,#fff4f7);color:#a86678;
