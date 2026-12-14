@@ -217,7 +217,13 @@ body[data-tab="home"] .hdr .h-title{color:var(--rose)}
   flex:none;width:34px;height:34px;border-radius:50%;overflow:hidden;display:grid;place-items:center;font-size:19px;line-height:1;
   background:linear-gradient(160deg,#ffffff,#fff4f7);color:#a86678;
   border:1px solid rgba(255,255,255,.95);box-shadow:0 6px 14px -10px rgba(163,72,96,.75);
+  cursor:pointer;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;
+  transition:transform .12s ease,box-shadow .12s ease;
 }
+/* v37 — 톡 치면 프로필 사진 시트가 열린다 (누를 때 살짝 들어가는 느낌) */
+.msg .who:active{transform:scale(.94);box-shadow:0 3px 8px -6px rgba(163,72,96,.9)}
+.msg.same .who{cursor:default}
+.msg .who:focus-visible{outline:2px solid #f43f6e;outline-offset:2px}
 .msg .who img{width:100%;height:100%;object-fit:cover;display:block;border-radius:50%}
 .msg.me .who{background:linear-gradient(160deg,#ffe1e8,#ffd0dc);color:#d1456e;border-color:rgba(255,255,255,.7)}
 /* ⚙️ 설정 — 프로필 사진 */
@@ -227,6 +233,19 @@ body[data-tab="home"] .hdr .h-title{color:var(--rose)}
 .av-col{display:flex;flex-direction:column;gap:6px;flex:1;min-width:0}
 .av-pick,.av-reset{padding:9px 10px;font-size:12.5px;margin:0}
 .av-hint{font-size:11.5px;color:#8d97a3;line-height:1.45;margin:8px 2px 0}
+/* v37 — 톡방 아바타를 톡 치면 열리는 프로필 사진 시트 */
+.av-big{
+  width:120px;height:120px;border-radius:50%;overflow:hidden;margin:10px auto 0;
+  display:grid;place-items:center;background:#fff4f7;font-size:56px;line-height:1;color:#a86678;
+  border:3px solid #fff;box-shadow:0 20px 36px -24px rgba(163,72,96,.95);
+}
+.av-big .av-big-em{font-size:56px;line-height:1}
+.av-big img{width:100%;height:100%;object-fit:cover;display:block;border-radius:50%}
+.av-big img[hidden],.av-big .av-big-em[hidden]{display:none}
+.av-cap{text-align:center;font-size:12px;font-weight:700;color:#a8869a;margin:9px 0 18px;letter-spacing:-.2px}
+.av-acts{display:flex;flex-direction:column;gap:8px}
+.av-acts .btn-primary,.av-acts .btn-ghost{margin:0}
+.av-note{font-size:11.5px;color:#8d97a3;line-height:1.45;margin:10px 2px 4px;text-align:center}
 .msg .col{display:flex;flex-direction:column;gap:1px;max-width:76%}
 .msg.me .col{align-items:flex-end}
 .msg .nm{font-size:10.5px;font-weight:800;color:#a8869a;margin:0 5px 1px}

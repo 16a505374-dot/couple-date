@@ -296,10 +296,26 @@
     var v = S.room ? String(S.room['avatar_' + k] || '').trim() : '';
     return v || DEFAULT_AVATAR[k];
   }
-  /* 톡 말풍선 옆 프로필 원 — 사진이 안 뜨면 그 사람의 동물 이모지로 되돌아간다 */
+  /* 톡 말풍선 옆 프로필 원 — 사진이 안 뜨면 그 사람의 동물 이모지로 되돌아간다.
+     v37 — 이 원을 톡 치면 그 사람의 '프로필 사진' 시트가 열린다(카톡에서 프사를
+     누르면 프로필이 열리는 것과 같은 동작). 이어지는 톡의 .who 는 CSS 로
+     visibility:hidden 이라 눌리지 않으므로, 묶음의 첫 말풍선에서만 열린다. */
   function avatarNode(side) {
     var box = el('div', 'who');
-    box.setAttribute('aria-label', nickLine(side));
+    box.setAttribute('aria-label', nickLine(side) + ' 프로필 사진 열기');
+    box.setAttribute('role', 'button');
+    box.setAttribute('tabindex', '0');
+    box.title = nickLine(side) + ' 프로필 사진';
+    box.addEventListener('click', function (e) {
+      e.stopPropagation();
+      openAvatarSheet(side);
+    });
+    box.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+        e.preventDefault();
+        openAvatarSheet(side);
+      }
+    });
     var im = el('img');
     im.alt = '';
     im.loading = 'lazy';
@@ -436,7 +452,7 @@
   }
   async function reloadRoom() {
     var r = await sb.from('couple_rooms').select('*').eq('room_code', S.code).maybeSingle();
-    if (!r.error && r.data) { S.room = r.data; renderAll(); }
+    if (!r.error && r.data) { S.room = r.data; renderAll(); refreshAvatarSheet(); }
   }
 
   /* ══════════════ 알림 & 연결 유지 ══════════════ */
@@ -2367,6 +2383,8 @@
   }
   function closeSheet() {
     sheetSeq++;
+    avSheetSide = null;
+    avSheetPaint = null;
     $('#sheet').classList.remove('on');
     $('#backdrop').classList.remove('on');
     $('#sheetBody').className = '';
@@ -2498,6 +2516,115 @@
     host.appendChild(el('p', 'av-hint', '동그랗게 꽉 차게 잘려 보여요. 바꾸면 상대 폰에도 바로 보여요.'));
   }
 
+  /* ══════════════ 톡방 아바타 → 프로필 사진 시트 (v37) ══════════════ */
+  /* 톡방에서 말풍선 옆 아바타(.who)를 톡 치면 열린다. 지금 사진을 120px 원으로
+     크게 보여 주고, 그 자리에서 앨범 사진으로 바꾸거나 기본 일러스트로 되돌린다.
+     저장은 설정 시트와 똑같은 길(uploadAvatar → couple_rooms.avatar_a/b)을 쓰므로
+     사진을 바꾸면 톡 아바타 전부와 설정 미리보기까지 바로 같이 바뀐다. */
+  var avSheetSide = null;
+  var avSheetPaint = null;
+  function hasCustomAvatar(side) {
+    return !!(S.room && String(S.room['avatar_' + sideKey(side)] || '').trim());
+  }
+  /* 상대 폰에서 사진이 바뀌면(Realtime) 시트를 연 채로 미리보기도 따라 바뀐다 */
+  function refreshAvatarSheet() {
+    if (avSheetSide && avSheetPaint && sheetOpenNow()) {
+      try { avSheetPaint(); } catch (e) {}
+    }
+  }
+  function openAvatarSheet(side) {
+    var sd = sideKey(side);
+    var body = $('#sheetBody');
+    body.textContent = '';
+    body.className = 'av-sheet';
+
+    body.appendChild(el('h3', null, emojiOf(sd) + ' ' + nameOf(sd) + ' 프로필 사진'));
+
+    var big = el('div', 'av-big');
+    var em = el('span', 'av-big-em', emojiOf(sd));
+    var im = el('img');
+    im.alt = '';
+    im.decoding = 'async';
+    im.addEventListener('error', function () { im.hidden = true; em.hidden = false; });
+    big.appendChild(em);
+    big.appendChild(im);
+    body.appendChild(big);
+
+    var cap = el('p', 'av-cap');
+    body.appendChild(cap);
+
+    var acts = el('div', 'av-acts');
+    var file = el('input');
+    file.type = 'file';
+    file.accept = 'image/*';
+    file.style.display = 'none';
+
+    var pick = el('button', 'btn-primary', '📷 앨범에서 사진 변경');
+    pick.type = 'button';
+    pick.addEventListener('click', function () { file.click(); });
+
+    var reset = el('button', 'btn-ghost', '🎨 기본 일러스트로 되돌리기');
+    reset.type = 'button';
+
+    var close = el('button', 'btn-ghost', '닫기');
+    close.type = 'button';
+    close.addEventListener('click', closeSheet);
+
+    function paint() {
+      var custom = hasCustomAvatar(sd);
+      em.hidden = true;
+      im.hidden = false;
+      im.src = avatarUrl(sd);
+      cap.textContent = custom
+        ? '지금은 올린 사진을 쓰고 있어요'
+        : '지금은 기본 일러스트(' + emojiOf(sd) + ')를 쓰고 있어요';
+      reset.hidden = !custom;
+    }
+
+    file.addEventListener('change', async function () {
+      var f = file.files && file.files[0];
+      file.value = '';
+      if (!f) return;
+      var label = pick.textContent;
+      pick.disabled = true;
+      pick.textContent = '올리는 중…';
+      try {
+        var url = await uploadAvatar(sd, f);
+        await setAvatar(sd, url);       /* S.room 갱신 + renderAll() → 톡 아바타 전부 즉시 반영 */
+        paint();
+        toast('📷 ' + nameOf(sd) + ' 프로필 사진을 바꿨어요');
+      } catch (e) {
+        toast(String((e && e.message) || e));
+      }
+      pick.disabled = false;
+      pick.textContent = label;
+    });
+
+    reset.addEventListener('click', async function () {
+      reset.disabled = true;
+      try {
+        await setAvatar(sd, '');
+        paint();
+        toast('🎨 기본 일러스트로 되돌렸어요');
+      } catch (e) {
+        toast('실패: ' + ((e && e.message) || e));
+      }
+      reset.disabled = false;
+    });
+
+    acts.appendChild(pick);
+    acts.appendChild(reset);
+    acts.appendChild(close);
+    acts.appendChild(file);
+    body.appendChild(acts);
+    body.appendChild(el('p', 'av-note', '동그랗게 꽉 차게 잘려 보여요. 바꾸면 상대 폰에도 바로 보여요.'));
+
+    avSheetSide = sd;
+    avSheetPaint = paint;
+    paint();
+    openSheet();
+  }
+
   function openSettings() {
     var body = $('#sheetBody');
     body.textContent = '';
@@ -2526,6 +2653,8 @@
 
     var fAva = el('div', 'f');
     fAva.appendChild(el('label', null, '내 프로필 사진'));
+    /* 여기 아래 avatarField 는 설정 시트용. 톡방 아바타를 누르면 열리는
+       프로필 사진 시트(openAvatarSheet)는 같은 uploadAvatar/setAvatar 를 쓴다. */
     avatarField(fAva, meSide);
     body.appendChild(fAva);
 

@@ -113,6 +113,14 @@ manifest.json   PWA 매니페스트, sw.js 서비스워커(오프라인 캐시 +
 - 상대가 읽는 순간 `couple_rooms` UPDATE 가 Realtime 으로 와서 화면을 다시 그리지 않고 `1` 만 지웁니다. Realtime 이 끊겨도 10초 폴링이 따라잡습니다.
 - `created_at` 과 `last_read_*` 가 모두 DB 시각 계열이라 두 기기의 시계 차이에 흔들리지 않습니다.
 
+## 🖼️ 톡방 프사 톡 치면 바로 프로필 사진 바꾸기 (v37)
+
+- **카톡처럼 프사를 누르면 프로필이 열립니다**: 톡방에서 말풍선 옆 아바타(`.msg .who`)를 톡 치면 그 사람의 프로필 사진 시트가 열립니다. 이어서 보낸 톡의 아바타는 `visibility:hidden` 이라 눌리지 않으므로, 묶음의 첫 말풍선에서만 열립니다. 내 아바타·상대 아바타 둘 다 됩니다.
+- **시트 내용**: 제목 `🐻 유진 프로필 사진` / `🐰 은지 프로필 사진`(이름·동물 이모지는 설정값을 그대로), 지금 사진을 120×120 원으로 크게 미리보기, `📷 앨범에서 사진 변경`, `🎨 기본 일러스트로 되돌리기`(올린 사진이 있을 때만 보임), `닫기`.
+- **저장은 설정과 같은 길**: `uploadAvatar()`(400px JPEG → `couple-photos` 버킷) + `setAvatar()`(`couple_rooms.avatar_a`/`avatar_b`)를 그대로 재사용합니다. 저장하면 `renderAll()` 로 톡방 아바타 전부가 즉시 바뀌고, 설정의 프로필 사진 미리보기도 새 값으로 열립니다. 상대 폰에서는 Realtime `couple_rooms` UPDATE 로 따라 바뀌며, 시트를 열어 둔 채로도 미리보기가 갱신됩니다(`refreshAvatarSheet()`).
+- **누르는 느낌**: `.msg .who` 에 `cursor:pointer` · `:active{transform:scale(.94)}` · `-webkit-tap-highlight-color:transparent` · `-webkit-touch-callout:none`(길게 눌러도 이미지 저장 메뉴가 뜨지 않게) · 키보드 접근용 `tabindex`/`Enter`·`Space` 를 넣었습니다.
+- `index.html` `?v=37`, `sw.js` `CACHE = 'couple-date-v37'`.
+
 ## ⌨️ 아이폰 키보드 위 분홍 여백 긴급 수정 (v36)
 
 톡 입력창에 커서를 두면 입력창과 iOS 키보드 도구 막대(`^ v ✓`) 사이에 120~150px 짜리 빈 여백이 붕 떠 있던 문제를 고쳤습니다.
