@@ -5410,7 +5410,7 @@
       if (p) r = await sb.from('couple_plans').update(row).eq('id', p.id);
       else {
         row.room_code = S.code;
-        row.sender = S.me;
+        row.sender = sender;      /* 시트에서 고른 작성자 그대로 저장 */
         r = await sb.from('couple_plans').insert(row);
       }
       if (r.error && /color/i.test(r.error.message || '')) {
@@ -5552,7 +5552,7 @@
       if (d) r = await sb.from('couple_diaries').update(row).eq('id', d.id);
       else {
         row.room_code = S.code;
-        row.sender = S.me;
+        row.sender = sender;      /* 시트에서 고른 작성자 그대로 저장 */
         r = await sb.from('couple_diaries').insert(row);
       }
       save.disabled = false;
