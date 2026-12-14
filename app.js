@@ -488,6 +488,16 @@
       if (addedPartner.length) addedPartner.forEach(notifyPartnerMsg);
     }
     S.msgs = next;
+    /* 바뀐 게 없으면 다시 그리지 않는다 — 폴링마다 화면이 깜박이거나 열어 둔 공감 바가 닫히지 않게 */
+    var same = prev.length === next.length;
+    if (same) {
+      for (var i = 0; i < next.length; i++) {
+        var pv = prev[i];
+        if (!pv || pv.id !== next[i].id || pv.text !== next[i].text || pv.kind !== next[i].kind ||
+            JSON.stringify(reactionsOf(pv)) !== JSON.stringify(reactionsOf(next[i]))) { same = false; break; }
+      }
+    }
+    if (same) { updateChatBadge(); return; }
     /* 읽던 위치에서 화면이 튀지 않게 — 이미 맨 아래를 보고 있을 때만 따라 내려간다 */
     var sc = $('#chatScroll');
     var nearBottom = !sc || (sc.scrollHeight - sc.scrollTop - sc.clientHeight < 140);
@@ -854,16 +864,16 @@
   async function toggleReaction(m, emoji) {
     if (!sb || !S.code) return;
     closeReactionBar();
-    var cur = reactionsOf(m);
+    var live = null;
+    S.msgs.forEach(function (x) { if (x.id === m.id) live = x; });
+    live = live || m;
+    var cur = reactionsOf(live);
     var next = {};
     if (cur.a) next.a = cur.a;
     if (cur.b) next.b = cur.b;
     var undo = next[S.me] === emoji;
     if (undo) delete next[S.me];
     else next[S.me] = emoji;
-    var live = null;
-    S.msgs.forEach(function (x) { if (x.id === m.id) live = x; });
-    live = live || m;
     S.justActedAt = Date.now();
     var r = await sb.from('couple_messages').update({ reactions: next }).eq('id', m.id);
     if (r.error) { toast('공감을 남기지 못했어요: ' + r.error.message); return; }
