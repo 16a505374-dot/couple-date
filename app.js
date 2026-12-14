@@ -12,7 +12,7 @@
   var BUCKET = 'couple-photos';
   var NS = 'http://www.w3.org/2000/svg';
 
-  var sb = (window.supabase && window.supabase.createClient)
+  var sb = (window.supabase && window.supabase.createClient) /* CDN 로드 후 재시도함 */
     ? window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
     : null;
 
@@ -1310,6 +1310,13 @@
   async function init() {
     buildStickerTray();
     bind();
+    /* CDN이 조금 늦게 도착하는 경우 잠깐 기다린다 */
+    for (var w = 0; w < 25 && !sb; w++) {
+      await new Promise(function (r) { setTimeout(r, 200); });
+      if (window.supabase && window.supabase.createClient) {
+        sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+      }
+    }
     if (!sb) {
       $('#boot').hidden = true;
       showGate('앱 라이브러리를 못 불러왔어요. 새로고침 해주세요');
