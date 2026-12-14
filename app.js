@@ -5016,6 +5016,7 @@
       t = G.grid[a]; G.grid[a] = G.grid[b]; G.grid[b] = t;
       gPaint();
       gCellAnim(a, 'bad', 260); gCellAnim(b, 'bad', 260);
+      gFloat('😅 여긴 안 터져요');
       await waitMs(230);
       G.busy = false;
       return;
