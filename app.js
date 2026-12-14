@@ -171,7 +171,7 @@
     S.bucket = (q[3].data || []);
     S.mapRows = (q[4].data || []);
     var errs = q.filter(function (r) { return r.error; });
-    if (errs.length) toast('일부 데이터를 못 불러왔어요: ' + errs[0].error.message);
+    if (errs.length) { throw new Error(errs[0].error.message || 'fetch failed'); }
     renderAll();
   }
 
