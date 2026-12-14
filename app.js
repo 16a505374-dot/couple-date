@@ -1612,6 +1612,25 @@
       clearTimeout(timer);
       swReset(true);
     });
+    /* PC 브라우저에서는 마우스로 끌어도 같은 스와이프가 되게(터치는 touch 이벤트만 쓴다) */
+    node.addEventListener('pointerdown', function (e) {
+      if (e.pointerType !== 'mouse') return;
+      fired = false;
+      swStart(e.clientX, e.clientY);
+    });
+    node.addEventListener('pointermove', function (e) {
+      if (e.pointerType !== 'mouse') return;
+      if (!sw || !e.buttons) return;
+      swMove(e.clientX, e.clientY);
+    });
+    node.addEventListener('pointerup', function (e) {
+      if (e.pointerType !== 'mouse') return;
+      swEnd();
+    });
+    node.addEventListener('pointercancel', function (e) {
+      if (e.pointerType !== 'mouse') return;
+      swReset(true);
+    });
     node.addEventListener('contextmenu', function (e) {
       e.preventDefault();
       clearTimeout(timer);
