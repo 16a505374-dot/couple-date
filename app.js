@@ -1985,10 +1985,15 @@
     share.type = 'button';
     share.style.marginBottom = '10px';
     share.addEventListener('click', async function () {
-      var url = location.origin + location.pathname + '?room=' + encodeURIComponent(S.code);
+      /* 받는 사람(자기)이 바로 열리도록 방 코드·PIN·화면까지 링크에 담는다.
+         링크를 열면 자동 로그인되고, 그 상태로 홈 화면에 추가하면 계속 유지된다. */
+      var url = location.origin + location.pathname +
+        '?room=' + encodeURIComponent(S.code) +
+        '&pin=' + encodeURIComponent(S.pin) +
+        '&me=' + partnerSide();
       try {
         await navigator.clipboard.writeText(url);
-        toast('링크를 복사했어요 — 자기한테 보내주세요');
+        toast('로그인 링크를 복사했어요 — 자기한테 보내주세요');
       } catch (e) {
         toast(url);
       }
