@@ -256,6 +256,33 @@
     if (!S.room) return side === 'a' ? '나' : '자기';
     return (side === 'a' ? (S.room.nick_a || '나') : (S.room.nick_b || '자기'));
   }
+  /* ── 이름 + 동물 이모지 ──
+     저장은 지금처럼 nick_a / nick_b 문자열 그대로 쓴다 (DB 컬럼 추가 없이
+     상대의 옛 앱에서도 이름이 그대로 보이게). 이름 끝에 이모지가 붙어 있으면
+     ('은지 🐰') 그 이모지를 같이 쓰고, 없으면 기본 이모지(🐰/🐻)를 붙인다. */
+  var ANIMAL_PRESETS = ['🐰', '🐻', '🦊', '🐶', '🐱', '🐣', '🐨', '🦁', '🐷', '🐹', '🐯', '🐼'];
+  function defaultEmoji(side) { return side === 'a' ? '🐰' : '🐻'; }
+  function splitNick(raw) {
+    var s = String(raw == null ? '' : raw).trim();
+    var emoji = '';
+    /* 끝에 붙은 이모지(서게이트 쌍·기호·ZWJ 결합)를 떼어 낸다 */
+    var m = s.match(/\s*((?:[\uD800-\uDBFF][\uDC00-\uDFFF]|[\u2600-\u27BF\u2B00-\u2BFF]|\uFE0F|\u200D)+)$/);
+    if (m) {
+      emoji = m[1].replace(/[\uFE0F\u200D]/g, '').trim();
+      s = s.slice(0, s.length - m[0].length).trim();
+    }
+    return { name: s, emoji: emoji };
+  }
+  function nameOf(side) {
+    var p = splitNick(nickOf(side));
+    if (p.name) return p.name;
+    return side === 'a' ? '나' : '자기';
+  }
+  function emojiOf(side) {
+    var p = splitNick(nickOf(side));
+    return p.emoji || defaultEmoji(side);
+  }
+  function nickLine(side) { return emojiOf(side) + ' ' + nameOf(side); }
   function partnerSide() { return S.me === 'a' ? 'b' : 'a'; }
 
   /* ══════════════ 입장 ══════════════ */
@@ -430,10 +457,10 @@
     playChime();
     try { if (navigator.vibrate) navigator.vibrate([70, 40, 70]); } catch (e) {}
     var preview = m.kind === 'sticker' ? '귀여운 이모티콘을 보냈어요' : (m.kind === 'photo' ? '사진을 보냈어요 📷' : (m.text || ''));
-    if (S.tab !== 'chat') toast('💬 ' + nickOf(m.sender) + ': ' + preview.slice(0, 28));
+    if (S.tab !== 'chat') toast('💬 ' + nameOf(m.sender) + ': ' + preview.slice(0, 28));
     if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
       try {
-        new Notification(nickOf(m.sender) + ' · 토끼와 흑곰', { body: preview, icon: 'icon-192.png', tag: 'cd-chat' });
+        new Notification(nameOf(m.sender) + ' · 토끼와 흑곰', { body: preview, icon: 'icon-192.png', tag: 'cd-chat' });
       } catch (e) {}
     }
   }
@@ -513,7 +540,7 @@
         body: JSON.stringify({
           room_code: S.code,
           sender: S.me,
-          title: nickOf(S.me) + ' · 토끼와 흑곰',
+          title: nameOf(S.me) + ' · 토끼와 흑곰',
           body: String(body).slice(0, 160)
         })
       }).catch(function () {});
@@ -629,18 +656,18 @@
         if (was !== now) reactedPartner = { emoji: now };
       });
       if (deletedPartner || reason === 'delete') {
-        toast('🗑️ ' + nickOf(partnerSide()) + '님이 톡을 삭제했어요');
+        toast('🗑️ ' + nameOf(partnerSide()) + '님이 톡을 삭제했어요');
         if (isAlertOn()) playChime();
       } else if (updatedPartner) {
-        toast('✏️ ' + nickOf(partnerSide()) + '님이 톡을 수정했어요');
+        toast('✏️ ' + nameOf(partnerSide()) + '님이 톡을 수정했어요');
         if (isAlertOn()) playChime();
       } else if (reactedPartner) {
         toast(reactedPartner.emoji
-          ? reactedPartner.emoji + ' ' + nickOf(partnerSide()) + '님이 톡에 공감했어요'
-          : '💔 ' + nickOf(partnerSide()) + '님이 공감을 취소했어요');
+          ? reactedPartner.emoji + ' ' + nameOf(partnerSide()) + '님이 톡에 공감했어요'
+          : '💔 ' + nameOf(partnerSide()) + '님이 공감을 취소했어요');
         if (isAlertOn()) playChime();
       } else if (reason === 'update') {
-        toast('✏️ ' + nickOf(partnerSide()) + '님이 톡을 수정했어요');
+        toast('✏️ ' + nameOf(partnerSide()) + '님이 톡을 수정했어요');
         if (isAlertOn()) playChime();
       }
       if (addedPartner.length) addedPartner.forEach(notifyPartnerMsg);
@@ -675,6 +702,7 @@
   };
   function setTab(tab) {
     closeReactionBar();
+    if (sheetOpenNow()) closeSheet();   /* 탭을 옮기면 열려 있던 시트는 접는다 */
     /* 톡을 떠나면 키보드를 내리고 탭바를 되살린다 */
     if (tab !== 'chat' && document.activeElement === $('#chatInput')) $('#chatInput').blur();
     S.tab = tab;
@@ -686,8 +714,8 @@
       b.classList.toggle('on', b.getAttribute('data-tab') === tab);
     });
     var m = TAB_META[tab];
-    $('#hEmoji').textContent = m.em;
-    $('#hTitle').textContent = tab === 'chat' ? (nickOf(partnerSide()) + '와의 톡') : m.title;
+    $('#hEmoji').textContent = tab === 'home' ? (emojiOf('a') + emojiOf('b')) : m.em;
+    $('#hTitle').textContent = tab === 'chat' ? (nameOf(partnerSide()) + '와의 톡') : m.title;
     if (tab === 'chat') { renderChat(true); markChatSeen(); showReactHint(); }
     if (tab === 'feed') { renderFeed(); }
     if (tab === 'cycle') { renderCycle(); }
@@ -707,11 +735,12 @@
   /* ══════════════ 렌더: 전체 ══════════════ */
   function renderAll() {
     renderHome(); renderChat(false); renderFeed(); renderCycle(); renderMap();
-    $('#hTitle').textContent = S.tab === 'chat' ? (nickOf(partnerSide()) + '와의 톡') : (TAB_META[S.tab] || TAB_META.home).title;
+    $('#hEmoji').textContent = S.tab === 'home' ? (emojiOf('a') + emojiOf('b')) : (TAB_META[S.tab] || TAB_META.home).em;
+    $('#hTitle').textContent = S.tab === 'chat' ? (nameOf(partnerSide()) + '와의 톡') : (TAB_META[S.tab] || TAB_META.home).title;
     updateHeaderPill();
     var a = $('#roleAName'), b = $('#roleBName');
-    if (a) a.textContent = nickOf('a');
-    if (b) b.textContent = nickOf('b');
+    if (a) a.textContent = nickLine('a');
+    if (b) b.textContent = nickLine('b');
   }
 
   /* ══════════════ 홈 ══════════════ */
@@ -721,9 +750,9 @@
     var box = el('div', 'dday-card');
 
     var names = el('div', 'names');
-    names.appendChild(el('span', null, '💑 ' + nickOf('a')));
+    names.appendChild(el('span', null, nickLine('a')));
     names.appendChild(el('span', null, '·'));
-    names.appendChild(el('span', null, nickOf('b')));
+    names.appendChild(el('span', null, nickLine('b')));
     box.appendChild(names);
 
     if (S.room && S.room.start_date) {
@@ -862,7 +891,13 @@
   var kbBaseH = (window.visualViewport ? window.visualViewport.height : window.innerHeight) || 0;
   function kbTyping() {
     var a = document.activeElement;
-    return !!a && a.id === 'chatInput';
+    if (!a) return false;
+    if (a.id === 'chatInput') return true;
+    /* 시트 안 입력창(톡 수정, 이름 쓰기 등)에 커서가 있을 때도 같은 처리를 해서
+       시트가 키보드 뒤로 숨거나 화면 중간을 막지 않게 한다. */
+    if (!/^(INPUT|TEXTAREA)$/.test(a.tagName)) return false;
+    var sh = $('#sheet');
+    return !!(sh && sh.classList.contains('on') && sh.contains(a));
   }
   function kbSetOpen(on) {
     var root = document.documentElement, body = document.body;
@@ -952,9 +987,13 @@
     var same = !!(opts && opts.same);
     var tail = !opts || opts.tail !== false;
     var wrap = el('div', 'msg ' + (mine ? 'me' : 'you') + (same ? ' same' : ''));
-    wrap.appendChild(el('div', 'who', nickOf(m.sender).slice(0, 2)));
+    /* 아바타에는 이름 대신 그 사람의 동물 이모지를 띄운다 — 내 톡에도 내 이모지가 보인다 */
+    var ava = el('div', 'who', emojiOf(m.sender));
+    ava.setAttribute('aria-label', nickLine(m.sender));
+    wrap.appendChild(ava);
     var col = el('div', 'col');
-    if (!mine && !same) col.appendChild(el('div', 'nm', nickOf(m.sender)));
+    /* 이름표는 양쪽 모두 — 첫 톡에만 (이어지는 톡은 묶음으로) */
+    if (!same) col.appendChild(el('div', 'nm', nameOf(m.sender)));
     if (m.kind === 'sticker') {
       var b = el('div', 'bubble sticker');
       var svg = (window.STICKER_SVG && Object.prototype.hasOwnProperty.call(window.STICKER_SVG, m.sticker_id))
@@ -1055,7 +1094,7 @@
       var byMe = g.sides.indexOf(S.me) !== -1;
       var pill = el('button', 'react' + (byMe ? ' mine' : ''), g.emoji + (g.sides.length > 1 ? ' ' + g.sides.length : ''));
       pill.type = 'button';
-      var names = g.sides.map(function (s) { return nickOf(s); }).join(', ');
+      var names = g.sides.map(function (s) { return nickLine(s); }).join(', ');
       pill.title = names;
       pill.setAttribute('aria-label', names + ' 공감 ' + g.emoji);
       pill.addEventListener('click', function (e) {
@@ -1164,7 +1203,7 @@
     img.alt = '보낸 사진';
     img.style.cssText = 'width:100%;border-radius:16px;max-height:68vh;object-fit:contain;background:#fff';
     body.appendChild(img);
-    var cap = el('p', null, nickOf(m.sender) + ' · ' + timeStr(m.created_at));
+    var cap = el('p', null, nameOf(m.sender) + ' · ' + timeStr(m.created_at));
     cap.style.cssText = 'font-size:12px;color:#9a8b92;margin:10px 2px 0;font-weight:700';
     body.appendChild(cap);
     var acts = el('div', 'acts');
@@ -1266,10 +1305,9 @@
       body.appendChild(fd);
     }
     var acts = el('div', 'acts');
+    var doSave = null;
     if (m.kind === 'text' || !m.kind) {
-      var saveBtn = el('button', 'btn-primary', '수정 저장');
-      saveBtn.type = 'button';
-      saveBtn.addEventListener('click', async function () {
+      doSave = async function () {
         var v = (inp.value || '').trim();
         if (!v) { toast('내용을 입력해 주세요'); return; }
         S.justActedAt = Date.now();
@@ -1279,8 +1317,14 @@
         closeSheet();
         renderChat(false);
         toast('✏️ 톡을 수정했어요');
-      });
+      };
+      var saveBtn = el('button', 'btn-primary', '수정 저장');
+      saveBtn.type = 'button';
+      saveBtn.addEventListener('click', doSave);
       acts.appendChild(saveBtn);
+      inp.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); doSave(); }
+      });
     }
     var delBtn = el('button', 'btn-primary danger', m.kind === 'photo' ? '이 사진 삭제하기' : '이 톡 삭제하기');
     delBtn.type = 'button';
@@ -1303,8 +1347,22 @@
     });
     acts.appendChild(delBtn);
     body.appendChild(acts);
+    /* 어떤 경우에도 닫을 수 있게 취소 버튼을 한 줄 더 둔다 (✕ 버튼은 시트 오른쪽 위에 늘 있음) */
+    var acts2 = el('div', 'acts');
+    var cancelBtn = el('button', 'no', '취소');
+    cancelBtn.type = 'button';
+    cancelBtn.addEventListener('click', closeSheet);
+    acts2.appendChild(cancelBtn);
+    body.appendChild(acts2);
     openSheet();
-    if (inp) setTimeout(function () { inp.focus(); }, 200);
+    /* 시트가 아직 열려 있을 때만 커서를 넣는다 — 이미 닫렸으면 키보드가 뒤늦게 올라오지 않게 */
+    if (inp) {
+      var seq = sheetSeq;
+      setTimeout(function () {
+        if (seq !== sheetSeq || !sheetOpenNow()) return;
+        inp.focus();
+      }, 200);
+    }
   }
   async function sendMessage(kind, text, stickerId) {
     if (!sb || !S.code) return;
@@ -1391,11 +1449,11 @@
       if (inp) inp.focus();
     });
     acts.appendChild(likeBtn); acts.appendChild(cmtBtn);
-    acts.appendChild(el('span', 'meta', p.created_at ? (new Date(p.created_at).getMonth() + 1) + '월 ' + new Date(p.created_at).getDate() + '일 · ' + nickOf(p.sender) : ''));
+    acts.appendChild(el('span', 'meta', p.created_at ? (new Date(p.created_at).getMonth() + 1) + '월 ' + new Date(p.created_at).getDate() + '일 · ' + nameOf(p.sender) : ''));
     body.appendChild(acts);
 
     var cap = el('p', 'cap');
-    cap.appendChild(el('b', null, nickOf(p.sender)));
+    cap.appendChild(el('b', null, nameOf(p.sender)));
     cap.appendChild(document.createTextNode(p.caption || ''));
     body.appendChild(cap);
 
@@ -1403,7 +1461,7 @@
       var cl = el('div', 'clist');
       cs.forEach(function (c) {
         var line = el('div', 'c');
-        line.appendChild(el('b', null, nickOf(c.sender)));
+        line.appendChild(el('b', null, nameOf(c.sender)));
         line.appendChild(document.createTextNode(c.text || ''));
         cl.appendChild(line);
       });
@@ -2016,17 +2074,69 @@
   }
 
   /* ══════════════ 시트 공통 ══════════════ */
+  /* 시트를 열고 닫을 때마다 번호를 올린다 — 늦게 도착한 포커스/지연 작업이
+     이미 닫힌 시트를 다시 건드리지 않게 하는 표시로 쓴다. */
+  var sheetSeq = 0;
+  function sheetOpenNow() { return $('#sheet').classList.contains('on'); }
   function openSheet() {
+    sheetSeq++;
+    /* 톡 입력창에 커서가 있으면 먼저 키보드를 내린다 — 시트가 키보드에 깔리지 않게 */
+    var a = document.activeElement;
+    if (a && a.id === 'chatInput' && a.blur) a.blur();
     $('#sheet').classList.add('on');
     $('#backdrop').classList.add('on');
+    document.body.classList.add('sheet-open');
+    try { $('#sheet').scrollTop = 0; $('#sheetBody').scrollTop = 0; } catch (e) {}
+    queueKeyboardLayout();
   }
   function closeSheet() {
+    sheetSeq++;
     $('#sheet').classList.remove('on');
     $('#backdrop').classList.remove('on');
     $('#sheetBody').className = '';
+    document.body.classList.remove('sheet-open');
+    var sh = $('#sheet');
+    if (sh) sh.style.removeProperty('transform');
+    /* 시트 안 입력창에 커서가 있었으면 키보드도 함께 내린다 (톡 입력창은 그대로 둔다) */
+    var a = document.activeElement;
+    if (a && a !== document.body && sh && sh.contains(a) && a.blur) a.blur();
+    queueKeyboardLayout();
   }
 
   /* ══════════════ 설정 / 방 만들기 / 사용법 ══════════════ */
+  /* 설정 시트의 '이름 + 동물 이모지' 칸 — 저장하면 '이름 🐰' 형태로 nick_a/nick_b 에 한 번에 들어간다
+     (DB 컬럼을 늘리지 않아도 되고, 상대의 옛 화면에서도 이름이 그대로 보인다) */
+  function nameEmojiField(host, side) {
+    var row = el('div', 'name-row');
+    var inp = el('input');
+    inp.value = nameOf(side);
+    inp.maxLength = 12;
+    inp.placeholder = side === 'a' ? '나' : '자기';
+    row.appendChild(inp);
+    host.appendChild(row);
+    var chips = el('div', 'emoji-chips');
+    var picked = emojiOf(side);
+    var chipEls = [];
+    ANIMAL_PRESETS.forEach(function (em) {
+      var c = el('button', 'emoji-chip' + (em === picked ? ' on' : ''), em);
+      c.type = 'button';
+      c.setAttribute('aria-label', '동물 이모지 ' + em);
+      c.addEventListener('click', function () {
+        picked = em;
+        chipEls.forEach(function (n) { n.classList.toggle('on', n === c); });
+      });
+      chipEls.push(c);
+      chips.appendChild(c);
+    });
+    host.appendChild(chips);
+    return {
+      value: function () {
+        var nm = (inp.value || '').trim() || (side === 'a' ? '나' : '자기');
+        return nm + ' ' + picked;
+      }
+    };
+  }
+
   function openSettings() {
     var body = $('#sheetBody');
     body.textContent = '';
@@ -2042,19 +2152,15 @@
     body.appendChild(f0);
 
     var fA = el('div', 'f');
-    fA.appendChild(el('label', null, '내 이름 (' + (S.me === 'a' ? 'A' : 'B') + ')'));
-    var nA = el('input');
-    nA.value = S.me === 'a' ? nickOf('a') : nickOf('b');
-    nA.maxLength = 12;
-    fA.appendChild(nA);
+    fA.appendChild(el('label', null, '내 이름 · 동물 (' + (S.me === 'a' ? 'A' : 'B') + ')'));
+    var meSide = S.me;
+    var nA = nameEmojiField(fA, meSide);
     body.appendChild(fA);
 
     var fB = el('div', 'f');
-    fB.appendChild(el('label', null, '상대 이름 (' + (S.me === 'a' ? 'B' : 'A') + ')'));
-    var nB = el('input');
-    nB.value = S.me === 'a' ? nickOf('b') : nickOf('a');
-    nB.maxLength = 12;
-    fB.appendChild(nB);
+    fB.appendChild(el('label', null, '상대 이름 · 동물 (' + (S.me === 'a' ? 'B' : 'A') + ')'));
+    var youSide = partnerSide();
+    var nB = nameEmojiField(fB, youSide);
     body.appendChild(fB);
 
     var f1 = el('div', 'f');
@@ -2118,13 +2224,8 @@
     ok.addEventListener('click', async function () {
       var patch = { start_date: start.value || '' };
       if (pin.value.trim()) patch.pin = pin.value.trim();
-      if (S.me === 'a') {
-        if (nA.value.trim()) patch.nick_a = nA.value.trim();
-        if (nB.value.trim()) patch.nick_b = nB.value.trim();
-      } else {
-        if (nA.value.trim()) patch.nick_b = nA.value.trim();
-        if (nB.value.trim()) patch.nick_a = nB.value.trim();
-      }
+      patch['nick_' + meSide] = nA.value();
+      patch['nick_' + youSide] = nB.value();
       if (patch.pin) S.pin = patch.pin;
       if (patch.nick_a) S.room.nick_a = patch.nick_a;
       if (patch.nick_b) S.room.nick_b = patch.nick_b;
@@ -2608,7 +2709,7 @@
     var accept = callEl('callAccept'), decline = callEl('callDecline');
     var end = callEl('callEnd'), mute = callEl('callMute'), timer = callEl('callTimer');
     var ava = callEl('callAva'), who = callEl('callWho');
-    if (who) who.textContent = nickOf(call.peer || partnerSide());
+    if (who) who.textContent = nameOf(call.peer || partnerSide());
     if (ava) ava.textContent = '📞';
     if (accept) accept.hidden = mode !== 'incoming';
     if (decline) decline.hidden = mode !== 'incoming';
@@ -2674,7 +2775,7 @@
     try { if (navigator.vibrate) navigator.vibrate([400, 200, 400, 200, 400]); } catch (e) {}
     if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
       try {
-        new Notification('📞 ' + nickOf(call.peer) + '님의 무료 음성통화', {
+        new Notification('📞 ' + nameOf(call.peer) + '님의 무료 음성통화', {
           body: '앱을 열어 받아 주세요', icon: 'icon-192.png', tag: 'cd-call'
         });
       } catch (e) {}
@@ -2826,7 +2927,7 @@
     if (call.inviteTimer) clearTimeout(call.inviteTimer);
     call.inviteTimer = setTimeout(function () {
       if (call.state === 'outgoing') {
-        toast(nickOf(call.peer) + '님이 받지 않았어요');
+        toast(nameOf(call.peer) + '님이 받지 않았어요');
         cleanupCall();
       }
     }, CALL_RING_MS);
@@ -2955,19 +3056,19 @@
 
   function onDeclineSignal(p) {
     if (!sameCall(p) || call.state === 'idle') return;
-    toast(nickOf(call.peer) + '님이 통화를 거절했어요');
+    toast(nameOf(call.peer) + '님이 통화를 거절했어요');
     cleanupCall();
   }
 
   function onBusySignal(p) {
     if (!sameCall(p) || call.state === 'idle') return;
-    toast(nickOf(call.peer) + '님이 지금 통화 중이에요');
+    toast(nameOf(call.peer) + '님이 지금 통화 중이에요');
     cleanupCall();
   }
 
   function onHangupSignal(p) {
     if (!sameCall(p) || call.state === 'idle') return;
-    if (call.state === 'active') toast(nickOf(call.peer) + '님이 통화를 끊었어요');
+    if (call.state === 'active') toast(nameOf(call.peer) + '님이 통화를 끊었어요');
     cleanupCall();
   }
 
@@ -3161,13 +3262,69 @@
     });
 
     /* 시트 */
-    $('#backdrop').addEventListener('click', closeSheet);
+    setupSheetGuards();
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') { closeReactionBar(); closeSheet(); }
     });
     /* 공감 바는 톡 목록을 굴리거나 화면이 바뀌면 닫는다 */
     $('#chatScroll').addEventListener('scroll', closeReactionBar, { passive: true });
     window.addEventListener('resize', closeReactionBar);
+  }
+
+  /* ── 시트 닫기 보강 (v33) ──
+     ✕ 버튼, 드래그 바 쓸어내리기, 바깥 배경 탭, 톡 입력창 포커스 — 어느 쪽으로도
+     시트가 확실히 닫히게 한다. 특히 아이폰 키보드가 올라와 시트가 화면 중간을 가로막아도
+     ✕ 와 취소 버튼이 항상 눌린다. */
+  function setupSheetGuards() {
+    var sheet = $('#sheet');
+    var grab = $('#sheetGrab');
+    var xBtn = $('#sheetClose');
+    var backdrop = $('#backdrop');
+
+    if (xBtn) xBtn.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation(); closeSheet();
+    });
+    if (backdrop) backdrop.addEventListener('click', closeSheet);
+
+    /* 드래그 바를 아래로 쓸어내리면 닫힌다 (조금 따라 내려와 손맛이 나게) */
+    if (grab && sheet) {
+      var startY = 0, dy = 0, dragging = false;
+      grab.addEventListener('touchstart', function (e) {
+        if (!e.touches || !e.touches[0]) return;
+        dragging = true; dy = 0; startY = e.touches[0].clientY;
+        sheet.style.transition = 'none';
+      }, { passive: true });
+      grab.addEventListener('touchmove', function (e) {
+        if (!dragging || !e.touches || !e.touches[0]) return;
+        dy = Math.max(0, e.touches[0].clientY - startY);
+        if (dy > 0) sheet.style.transform = 'translateY(' + Math.min(dy, 160) + 'px)';
+      }, { passive: true });
+      var endDrag = function () {
+        if (!dragging) return;
+        dragging = false;
+        sheet.style.transition = '';
+        sheet.style.removeProperty('transform');
+        if (dy > 34) closeSheet();
+      };
+      grab.addEventListener('touchend', endDrag);
+      grab.addEventListener('touchcancel', endDrag);
+    }
+
+    /* 톡 입력창에 커서가 들어가면(=키보드가 올라오면) 열려 있던 시트는 자동으로 닫는다 */
+    document.addEventListener('focusin', function (e) {
+      var t = e.target;
+      if (t && t.id === 'chatInput' && sheetOpenNow()) closeSheet();
+    });
+    var vv = window.visualViewport;
+    if (vv) {
+      vv.addEventListener('resize', function () {
+        if (!sheetOpenNow() || !kbOpen) return;
+        var a = document.activeElement;
+        if (!a || a === document.body) return;
+        if (sheet.contains(a)) return;      /* 시트 안 입력창이면 시트를 키보드 위로 올린다 */
+        closeSheet();
+      });
+    }
   }
 
   function shiftMonth(delta) {

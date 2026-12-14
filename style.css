@@ -207,7 +207,7 @@ body[data-tab="home"] .hdr .h-title{color:var(--rose)}
 .msg.same .nm{display:none}
 .msg.same .who{visibility:hidden}
 .msg .who{
-  flex:none;width:34px;height:34px;border-radius:12px;display:grid;place-items:center;font-size:12px;font-weight:900;
+  flex:none;width:34px;height:34px;border-radius:12px;display:grid;place-items:center;font-size:19px;line-height:1;
   background:linear-gradient(160deg,#ffffff,#fff4f7);color:#a86678;
   border:1px solid rgba(255,255,255,.95);box-shadow:0 6px 14px -10px rgba(163,72,96,.75);
 }
@@ -215,6 +215,17 @@ body[data-tab="home"] .hdr .h-title{color:var(--rose)}
 .msg .col{display:flex;flex-direction:column;gap:1px;max-width:76%}
 .msg.me .col{align-items:flex-end}
 .msg .nm{font-size:10.5px;font-weight:800;color:#a8869a;margin:0 5px 1px}
+.msg.me .nm{color:#c07b91}
+/* ⚙️ 설정 — 이름 옆 동물 이모지 고르기 */
+.name-row{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.name-row input{flex:1}
+.emoji-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+.emoji-chip{
+  width:38px;height:38px;border-radius:12px;background:#f7f9fb;border:1.5px solid var(--line);
+  font-size:19px;line-height:1;display:grid;place-items:center;transition:.12s;
+}
+.emoji-chip.on{background:#fff0f5;border-color:var(--coral);box-shadow:0 6px 14px -12px rgba(239,75,120,.9);transform:translateY(-1px)}
+.emoji-chip:active{transform:scale(.94)}
 .bubble{
   padding:8px 12px;border-radius:16px;border-top-left-radius:6px;
   background:#fff;color:#3d2b31;border:1px solid #f7e8ed;
@@ -483,12 +494,25 @@ body[data-tab="map"] .nav button.on{color:var(--blue)}
 .backdrop.on{opacity:1;pointer-events:auto}
 .sheet{
   position:absolute;left:0;right:0;bottom:0;z-index:41;background:#fff;border-radius:22px 22px 0 0;
-  padding:8px 16px calc(18px + env(safe-area-inset-bottom));transform:translateY(102%);transition:transform .26s cubic-bezier(.2,.8,.3,1);
-  max-height:86%;overflow-y:auto;box-shadow:0 -10px 40px -20px rgba(0,0,0,.5);
+  padding:8px 0 calc(18px + env(safe-area-inset-bottom));
+  transform:translateY(102%);transition:transform .26s cubic-bezier(.2,.8,.3,1);
+  max-height:86%;display:flex;flex-direction:column;overflow:hidden;
+  box-shadow:0 -10px 40px -20px rgba(0,0,0,.5);
 }
 .sheet.on{transform:translateY(0)}
-.sheet .grab{width:42px;height:4px;border-radius:9px;background:#e3e8ee;margin:6px auto 12px}
-.sheet h3{font-size:16px;margin-bottom:12px}
+/* 내용만 스크롤한다 — ✕ 버튼과 드래그 바는 늘 제자리에 남는다 */
+.sheet #sheetBody{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;padding:0 16px}
+.sheet > .grab{flex:none}
+/* 시트 오른쪽 위 닫기(✕) — 어떤 시트든 항상 보이고, 늘 닫힌다 */
+.sheet .sheet-x{
+  position:absolute;top:10px;right:10px;z-index:3;width:34px;height:34px;border-radius:50%;
+  background:#f2f4f6;color:#5d6773;font-size:15px;font-weight:800;line-height:1;
+  display:flex;align-items:center;justify-content:center;
+}
+.sheet .sheet-x:active{background:#e1e7ee;transform:scale(.94)}
+.sheet .grab{width:42px;height:4px;border-radius:9px;background:#e3e8ee;margin:6px auto 12px;position:relative;flex:none}.sheet .grab::after{content:'';position:absolute;left:-26px;right:-26px;top:-14px;bottom:-14px}
+.sheet h3{font-size:16px;margin-bottom:12px;padding-right:42px}
 .sheet .f{margin-bottom:13px}
 .sheet .f label{display:block;font-size:12px;font-weight:800;color:var(--sub);margin:0 0 6px 2px}
 .sheet .f input,.sheet .f textarea{
