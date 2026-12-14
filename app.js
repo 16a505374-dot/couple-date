@@ -146,6 +146,17 @@
 
   /* ══════════════ 데이터 로드 ══════════════ */
   async function loadAll() {
+    try {
+      await loadAllOnce();
+    } catch (e) {
+      /* 첫 요청이 튕기는 경우가 있어 한 번 더 */
+      await new Promise(function (r) { setTimeout(r, 700); });
+      try { await loadAllOnce(); }
+      catch (e2) { toast('데이터를 못 불러왔어요: ' + (e2.message || e2)); }
+    }
+  }
+
+  async function loadAllOnce() {
     var code = S.code;
     var q = await Promise.all([
       sb.from('couple_messages').select('*').eq('room_code', code).order('id', { ascending: true }).limit(500),
