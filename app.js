@@ -635,6 +635,11 @@
       if (!confirm('이 사진을 피드에서 지울까요?')) return;
       var r = await sb.from('couple_feed').delete().eq('id', p.id);
       if (r.error) { toast('삭제 실패: ' + r.error.message); return; }
+      var idx = String(p.photo_url || '').indexOf('/couple-photos/');
+      if (idx >= 0) {
+        var path = decodeURIComponent(p.photo_url.slice(idx + '/couple-photos/'.length).split('?')[0]);
+        try { await sb.storage.from(BUCKET).remove([path]); } catch (e) { /* 파일은 남아도 피드는 지워짐 */ }
+      }
       closeSheet(); await reloadFeed(); toast('지웠어요');
     });
     var close = el('button', 'no', '닫기');
