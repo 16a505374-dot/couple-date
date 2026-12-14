@@ -7971,6 +7971,7 @@
     updateSndBtns();
     gHud();
     renderQuickBar();
+    if (S.code) lotSync();          /* 전환 바의 🪙 코인을 지금 값으로 */
     ov.hidden = false;
     ov.setAttribute('aria-hidden', 'false');
   }
