@@ -207,11 +207,19 @@ body[data-tab="home"] .hdr .h-title{color:var(--rose)}
 .msg.same .nm{display:none}
 .msg.same .who{visibility:hidden}
 .msg .who{
-  flex:none;width:34px;height:34px;border-radius:12px;display:grid;place-items:center;font-size:19px;line-height:1;
+  flex:none;width:34px;height:34px;border-radius:50%;overflow:hidden;display:grid;place-items:center;font-size:19px;line-height:1;
   background:linear-gradient(160deg,#ffffff,#fff4f7);color:#a86678;
   border:1px solid rgba(255,255,255,.95);box-shadow:0 6px 14px -10px rgba(163,72,96,.75);
 }
+.msg .who img{width:100%;height:100%;object-fit:cover;display:block;border-radius:50%}
 .msg.me .who{background:linear-gradient(160deg,#ffe1e8,#ffd0dc);color:#d1456e;border-color:rgba(255,255,255,.7)}
+/* ⚙️ 설정 — 프로필 사진 */
+.av-row{display:flex;gap:12px;align-items:center}
+.av-prev{flex:none;width:66px;height:66px;border-radius:50%;overflow:hidden;background:#fff4f7;border:2px solid #fff;box-shadow:0 8px 18px -14px rgba(163,72,96,.9)}
+.av-prev img{width:100%;height:100%;object-fit:cover;display:block}
+.av-col{display:flex;flex-direction:column;gap:6px;flex:1;min-width:0}
+.av-pick,.av-reset{padding:9px 10px;font-size:12.5px;margin:0}
+.av-hint{font-size:11.5px;color:#8d97a3;line-height:1.45;margin:8px 2px 0}
 .msg .col{display:flex;flex-direction:column;gap:1px;max-width:76%}
 .msg.me .col{align-items:flex-end}
 .msg .nm{font-size:10.5px;font-weight:800;color:#a8869a;margin:0 5px 1px}

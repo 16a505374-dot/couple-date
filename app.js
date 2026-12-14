@@ -285,6 +285,35 @@
   function nickLine(side) { return emojiOf(side) + ' ' + nameOf(side); }
   function partnerSide() { return S.me === 'a' ? 'b' : 'a'; }
 
+  /* ── 프로필 사진(아바타) ──
+     couple_rooms.avatar_a / avatar_b 에 사진 URL 을 저장한다. 비어 있으면
+     기본 일러스트(유진=흑곰, 은지=토끼)를 쓴다. 값이 없던 v33 이전 화면도
+     그대로 이름·동물 이모지로 동작한다. */
+  var DEFAULT_AVATAR = { a: './assets/avatar-bear.png', b: './assets/avatar-rabbit.png' };
+  function sideKey(side) { return side === 'b' ? 'b' : 'a'; }
+  function avatarUrl(side) {
+    var k = sideKey(side);
+    var v = S.room ? String(S.room['avatar_' + k] || '').trim() : '';
+    return v || DEFAULT_AVATAR[k];
+  }
+  /* 톡 말풍선 옆 프로필 원 — 사진이 안 뜨면 그 사람의 동물 이모지로 되돌아간다 */
+  function avatarNode(side) {
+    var box = el('div', 'who');
+    box.setAttribute('aria-label', nickLine(side));
+    var im = el('img');
+    im.alt = '';
+    im.loading = 'lazy';
+    im.decoding = 'async';
+    im.addEventListener('error', function () {
+      if (im.__fellBack) return;
+      im.__fellBack = true;
+      box.textContent = emojiOf(side);
+    });
+    im.src = avatarUrl(side);
+    box.appendChild(im);
+    return box;
+  }
+
   /* ══════════════ 입장 ══════════════ */
   function showGate(msg) {
     $('#gate').hidden = false;
@@ -614,7 +643,7 @@
       .on('postgres_changes', { event: '*', schema: 'public', table: 'couple_map', filter: f }, function () { reloadMap(); })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'couple_rooms', filter: f }, function (p) {
         var n = (p && p.new) || {}, prev = S.room;
-        var onlyRead = !!prev && ['room_code', 'pin', 'nick_a', 'nick_b', 'start_date', 'last_period', 'cycle_len', 'period_len', 'love_days', 'period_days'].every(function (k) {
+        var onlyRead = !!prev && ['room_code', 'pin', 'nick_a', 'nick_b', 'avatar_a', 'avatar_b', 'start_date', 'last_period', 'cycle_len', 'period_len', 'love_days', 'period_days'].every(function (k) {
           return n[k] == null || JSON.stringify(n[k]) === JSON.stringify(prev[k]);
         });
         if (onlyRead) {           /* 상대가 톡을 읽은 것뿐이면 화면을 다시 그리지 않고 '1' 만 지운다 */
@@ -992,10 +1021,8 @@
     var same = !!(opts && opts.same);
     var tail = !opts || opts.tail !== false;
     var wrap = el('div', 'msg ' + (mine ? 'me' : 'you') + (same ? ' same' : ''));
-    /* 아바타에는 이름 대신 그 사람의 동물 이모지를 띄운다 — 내 톡에도 내 이모지가 보인다 */
-    var ava = el('div', 'who', emojiOf(m.sender));
-    ava.setAttribute('aria-label', nickLine(m.sender));
-    wrap.appendChild(ava);
+    /* 아바타에는 그 사람의 프로필 사진을 동그랗게 — 내 톡에도 내 사진이 보인다 */
+    wrap.appendChild(avatarNode(m.sender));
     var col = el('div', 'col');
     /* 이름표는 양쪽 모두 — 첫 톡에만 (이어지는 톡은 묶음으로) */
     if (!same) col.appendChild(el('div', 'nm', nameOf(m.sender)));
@@ -2186,6 +2213,12 @@
     if (a && a !== document.body && sh && sh.contains(a) && a.blur) a.blur();
     queueKeyboardLayout();
     setTimeout(function () { if (!kbOpen) fitAppHeight(); }, 80);
+    /* 닫힌 뒤에는 내용도 비워 둔다 (숨은 입력창이 남지 않게) */
+    setTimeout(function () {
+      if (sheetOpenNow()) return;
+      var b = $('#sheetBody');
+      if (b) { b.textContent = ''; b.className = ''; }
+    }, 340);
   }
 
   /* ══════════════ 설정 / 방 만들기 / 사용법 ══════════════ */
@@ -2222,6 +2255,84 @@
     };
   }
 
+  /* 설정 시트의 '프로필 사진' 칸 — 고르면 바로 400px 로 줄여 올리고 방에 저장한다.
+     저장되면 상대 폰에도 Realtime 으로 바로 바뀐다. */
+  async function uploadAvatar(side, file) {
+    if (!sb || !S.code) throw new Error('연결을 확인해 주세요');
+    var blob = await compressImage(file, 400);
+    var path = safeRoomKey(S.code) + '/avatar-' + sideKey(side) + '-' + Date.now() + '-' +
+      Math.random().toString(36).slice(2, 8) + '.jpg';
+    var up = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+    if (up.error) throw new Error('사진 업로드 실패: ' + up.error.message);
+    var pub = sb.storage.from(BUCKET).getPublicUrl(path);
+    var url = (pub && pub.data && pub.data.publicUrl) || '';
+    if (!url) throw new Error('사진 주소를 받지 못했어요');
+    return url;
+  }
+  async function setAvatar(side, url) {
+    var key = 'avatar_' + sideKey(side);
+    var patch = {};
+    patch[key] = String(url || '');
+    var r = await sb.from('couple_rooms').update(patch).eq('room_code', S.code);
+    if (r.error) throw new Error(r.error.message);
+    if (S.room) S.room[key] = patch[key];
+    renderAll();
+  }
+  function avatarField(host, side) {
+    var row = el('div', 'av-row');
+    var prev = el('div', 'av-prev');
+    var im = el('img');
+    im.src = avatarUrl(side);
+    im.alt = nickLine(side) + ' 프로필 사진';
+    prev.appendChild(im);
+    row.appendChild(prev);
+
+    var col = el('div', 'av-col');
+    var file = el('input');
+    file.type = 'file';
+    file.accept = 'image/*';
+    file.style.display = 'none';
+    var pick = el('button', 'btn-ghost av-pick', '📷 사진 변경');
+    pick.type = 'button';
+    pick.addEventListener('click', function () { file.click(); });
+    var reset = el('button', 'btn-ghost av-reset', '🎨 기본 캐릭터로 되돌리기');
+    reset.type = 'button';
+    reset.addEventListener('click', async function () {
+      reset.disabled = true;
+      try {
+        await setAvatar(side, '');
+        im.src = avatarUrl(side);
+        toast('🎨 기본 캐릭터로 되돌렸어요');
+      } catch (e) {
+        toast('실패: ' + ((e && e.message) || e));
+      }
+      reset.disabled = false;
+    });
+    file.addEventListener('change', async function () {
+      var f = file.files && file.files[0];
+      file.value = '';
+      if (!f) return;
+      pick.disabled = true;
+      pick.textContent = '올리는 중…';
+      try {
+        var url = await uploadAvatar(side, f);
+        await setAvatar(side, url);
+        im.src = url;
+        toast('📷 프로필 사진을 바꿨어요');
+      } catch (e) {
+        toast(String((e && e.message) || e));
+      }
+      pick.disabled = false;
+      pick.textContent = '📷 사진 변경';
+    });
+    col.appendChild(pick);
+    col.appendChild(reset);
+    row.appendChild(col);
+    row.appendChild(file);
+    host.appendChild(row);
+    host.appendChild(el('p', 'av-hint', '동그랗게 꽉 차게 잘려 보여요. 바꾸면 상대 폰에도 바로 보여요.'));
+  }
+
   function openSettings() {
     var body = $('#sheetBody');
     body.textContent = '';
@@ -2247,6 +2358,16 @@
     var youSide = partnerSide();
     var nB = nameEmojiField(fB, youSide);
     body.appendChild(fB);
+
+    var fAva = el('div', 'f');
+    fAva.appendChild(el('label', null, '내 프로필 사진'));
+    avatarField(fAva, meSide);
+    body.appendChild(fAva);
+
+    var fAva2 = el('div', 'f');
+    fAva2.appendChild(el('label', null, '상대 프로필 사진 (' + nameOf(youSide) + ')'));
+    avatarField(fAva2, youSide);
+    body.appendChild(fAva2);
 
     var f1 = el('div', 'f');
     f1.appendChild(el('label', null, '처음 만난 날'));
