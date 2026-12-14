@@ -1208,6 +1208,20 @@ body.kb-open .reply-bar{padding-bottom:6px}
 .gb.made{animation:gbMade .34s ease}
 @keyframes gbMade{0%{transform:scale(.4);filter:brightness(2)}60%{transform:scale(1.16)}100%{transform:scale(1)}}
 
+/* ── 🍓 기본 블록 6종 일러스트 타일 (v46 · 토끼・흑곰・하트・딸기・별・리본) ── */
+.gb .gb-em{position:absolute;inset:0;display:block;filter:none}
+.gb .gb-tile{display:block;width:100%;height:100%;object-fit:cover;border-radius:11px;
+  pointer-events:none;-webkit-user-drag:none;user-select:none}
+.gb.blank .gb-em{display:none}
+
+/* ── 🎮 팡! 게임 아이콘 일러스트 (배너・게임 상단・시작 패널) ── */
+.mini-card .mc-em.mc-art{display:block;object-fit:cover;background:#fff;
+  box-shadow:0 8px 18px -14px rgba(25,31,40,.9),0 0 0 1px rgba(214,120,150,.16)}
+.game-top .gt-art{width:20px;height:20px;border-radius:6px;object-fit:cover;vertical-align:-4px;
+  margin-right:6px;border:1px solid rgba(255,255,255,.35)}
+.game-panel .gp-hero{display:block;width:84px;height:84px;border-radius:24px;object-fit:cover;
+  margin:0 auto 2px;box-shadow:0 18px 34px -20px rgba(0,0,0,.9),0 0 0 2px rgba(255,255,255,.18)}
+
 /* ── 🧙‍♀️ 마녀 대폭발 배너 · 화면 흔들림 ── */
 .witch-banner{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);z-index:7;
   display:flex;flex-direction:column;align-items:center;gap:2px;pointer-events:none;

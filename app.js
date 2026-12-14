@@ -6169,6 +6169,11 @@
     var n = Math.max(1, lv || G.lv || 1);
     return n <= G_LV_MULT.length ? G_LV_MULT[n - 1] : G_LV_MULT[G_LV_MULT.length - 1] + (n - G_LV_MULT.length) * 0.3;
   }
+  /* ── 기본 블록 6종 일러스트 (v46) ──
+     G.TYPES 와 1:1 — 0 토끼 · 1 흑곰 · 2 하트 · 3 딸기 · 4 별 · 5 리본.
+     이모지 대신 bomb-bear/bomb-witch 와 같은 파스텔 SD 아이콘을 쓴다. */
+  var G_TILE_V = '46';
+  var G_TILE_SRC = G.TYPES.map(function (_, i) { return 'assets/tile-' + i + '.png?v=' + G_TILE_V; });
   /* 점검용 상태 노출 — 앱 동작에는 관여하지 않는다 (소리·보드·폭탄 상태를 밖에서 확인할 때만) */
   if (typeof window !== 'undefined') window.__CD = { snd: SND, G: G, paint: gPaint };
   /* 손가락으로 밀면(Swipe) 그 방향 옆 블록과 바로 자리를 바꾸는 거리 (px) */
@@ -6188,7 +6193,17 @@
     for (var i = 0; i < G.N; i++) {
       var c = el('div', 'gb');
       c.setAttribute('data-i', String(i));
-      c.appendChild(el('span', 'gb-em', ''));
+      /* 블록 무늬는 이모지 글자 대신 일러스트 한 장 — 슬라이드 애니메이션이
+         이 span 을 통째로 움직이므로 안에 img 를 넣어 둔다 */
+      var em = el('span', 'gb-em', '');
+      var tile = document.createElement('img');
+      tile.className = 'gb-tile';
+      tile.alt = '';
+      tile.setAttribute('aria-hidden', 'true');
+      tile.draggable = false;
+      tile.decoding = 'async';
+      em.appendChild(tile);
+      c.appendChild(em);
       /* 🖤 흑곰 · 🧙‍♀️ 마녀 폭탄용 일러스트 (필요할 때만 보인다) */
       var art = document.createElement('img');
       art.className = 'gb-art';
@@ -6212,11 +6227,12 @@
       var em = c.firstChild;
       var t = G.grid[i];
       if (t == null) {
-        if (em) em.textContent = '';
         c.classList.add('blank');
         c.classList.remove('sel');
       } else {
-        if (em) em.textContent = G.TYPES[t];
+        var ti = em && em.firstChild;
+        var src = G_TILE_SRC[t];
+        if (ti && src && ti.getAttribute('src') !== src) ti.setAttribute('src', src);
         c.classList.remove('blank');
       }
       var sp = G.spec[i];
@@ -6237,7 +6253,7 @@
           art.style.display = 'none';
         }
       }
-      if (em) em.style.display = (isBear || isWitch) ? 'none' : '';
+      if (em) em.style.display = (t == null || isBear || isWitch) ? 'none' : '';
     }
   }
   function gFormsMatchAt(i, t) {
@@ -6443,7 +6459,14 @@
     var btn = el('button', 'mini-card game');
     btn.type = 'button';
     btn.addEventListener('click', openGame);
-    btn.appendChild(el('span', 'mc-em', '🎮'));
+    /* v46 — 검은 🎮 이모지 대신 게임 전용 일러스트 아이콘 */
+    var ic = document.createElement('img');
+    ic.className = 'mc-em mc-art';
+    ic.src = 'assets/pang-icon.png?v=46';
+    ic.alt = '';
+    ic.setAttribute('aria-hidden', 'true');
+    ic.draggable = false;
+    btn.appendChild(ic);
     var tx = el('span', 'mc-tx');
     tx.appendChild(el('b', null, '토끼와 흑곰 팡!'));
     tx.appendChild(el('span', null, '레벨업하며 터뜨리는 3매치 퍼즐 · 보너스 이동'));
