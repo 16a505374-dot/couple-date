@@ -268,7 +268,25 @@ out.afterSwipeClick = { bar: __bar.length };
 swipe([3, 30, 60], [20, 40, 30]);
 out.diag = { reply: __reply.length };
 
-/* ⑧ answer: 마지막으로 화면에 남은 아이콘 없음 */
+/* ⑧ 마우스(PC) 드래그 — 같은 코드 경로로 답장 */
+var node2 = new MsgNode();
+var M2 = { id: 42, text: 'PC 에서도 밀어서 답장', sender: 'a' };
+attachMsgActions(node2, M2, {});
+node2.fire2 = function (ev, x, y, buttons, type) {
+  (this.handlers[ev] || []).forEach(function (fn) { fn({ clientX: x, clientY: y, buttons: buttons, pointerType: type || 'mouse' }); });
+};
+node2.fire2('pointerdown', 200, 320, 1);
+node2.fire2('pointermove', 230, 320, 1);
+node2.fire2('pointermove', 275, 320, 1);
+node2.fire2('pointerup', 275, 320, 0);
+out.mouse = { reply: __reply.length, last: __reply[__reply.length - 1], ghosts: ROW.childs.length };
+/* 터치 이벤트는 pointer 로 취급하지 않는다(중복 방지) */
+node2.fire2('pointerdown', 200, 320, 1, 'touch');
+node2.fire2('pointermove', 280, 320, 1, 'touch');
+node2.fire2('pointerup', 280, 320, 0, 'touch');
+out.mouseTouchIgnored = { reply: __reply.length };
+
+/* ⑨ 마지막으로 화면에 남은 아이콘 없음 */
 out.ghostLeft = ROW.childs.length;
 return out;
 """
@@ -361,6 +379,8 @@ check('답장 후 제자리', sw['right']['transform'] in ('', None), sw['right'
 check('왼쪽 60px → 답장', sw['left']['reply'] == 2, sw['left'])
 check('스와이프 직후 클릭은 공감 바 안 뜸', sw['afterSwipeClick']['bar'] == 1, sw['afterSwipeClick'])
 check('비스듬한 스와이프도 답장', sw['diag']['reply'] == 3, sw['diag'])
+check('PC 마우스 드래그도 답장', sw['mouse']['reply'] == 4 and sw['mouse']['last']['id'] == 42, sw['mouse'])
+check('터치 pointer 는 무시(중복 방지)', sw['mouseTouchIgnored']['reply'] == 4, sw['mouseTouchIgnored'])
 check('남은 아이콘 없음', sw['ghostLeft'] == 0, sw['ghostLeft'])
 
 print(json.dumps({'slot': res_slot['spins'][2], 'plan': plan, 'swipe': sw}, ensure_ascii=False, indent=1))
