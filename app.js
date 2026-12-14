@@ -6269,7 +6269,6 @@
   }
   /* 돌아올 때(visible·pageshow·focus): resume 시도 + 게임 중이고 켜 둔 상태면 BGM 재시작 */
   function sndRevive() {
-    SND.kickPending = true;
     var running = sndResume();
     if (running && sndWantBgm() && !SND.playing) bgmStart();
   }

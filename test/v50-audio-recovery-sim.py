@@ -290,30 +290,41 @@ ok(c.eval("SND.playing") is True, '5) focus 복귀 시 BGM 재시작')
 ok(c.eval("__activeIntervals()") == 1, '5) 여러 복귀 이벤트가 겹쳐도 BGM 타이머는 하나')
 
 
-# ══════════ 6. 상태는 running 인데 소리만 죽은 경우(iOS) — 복귀 후 첫 제스처 ══════════
+# ══════════ 6. 처음 열었을 때는 첫 제스처 대기를 걸지 않는다 ══════════
+c = fresh()
+c.eval("__AC.allowResume = true; __game(true, true); sndUnlock();")
+drain(c)
+c.eval("__fireWin('pageshow'); __fireWin('focus');")
+drain(c)
+ok(c.eval("SND.kickPending") is False, '6) 처음 열었을 때(pageshow·focus)는 첫 제스처 대기를 걸지 않는다')
+c.eval("__setHidden(true);")
+ok(c.eval("SND.kickPending") is True, '6) 실제로 나갔다 왔을 때만 첫 제스처 대기를 건다')
+
+
+# ══════════ 7. 상태는 running 인데 소리만 죽은 경우(iOS) — 복귀 후 첫 제스처 ══════════
 c = fresh()
 c.eval("__AC.allowResume = true; __game(true, true); sndUnlock();")
 drain(c)
 c.eval("bgmStart();")
 c.eval("__setHidden(true); __setHidden(false);")
 drain(c)
-ok(c.eval("SND.ctx.state") == 'running', '6) 사전 조건: 상태는 running')
-ok(c.eval("SND.playing") is True, '6) 복귀 즉시 BGM 은 다시 걸린다')
-ok(c.eval("SND.kickPending") is True, '6) 복귀 뒤 첫 제스처를 기다린다')
+ok(c.eval("SND.ctx.state") == 'running', '7) 사전 조건: 상태는 running')
+ok(c.eval("SND.playing") is True, '7) 복귀 즉시 BGM 은 다시 걸린다')
+ok(c.eval("SND.kickPending") is True, '7) 복귀 뒤 첫 제스처를 기다린다')
 r0 = c.eval("__AC.resumeCalls")
 c.eval("__fireDoc('touchstart');")
 drain(c)
-ok(c.eval("__AC.resumeCalls") > r0, '6) 상태가 running 이어도 복귀 후 첫 제스처에서 한 번 더 깨운다')
-ok(c.eval("SND.kickPending") is False, '6) 그 제스처 뒤에는 기다림을 끝낸다')
-ok(c.eval("SND.playing") is True and c.eval("__activeIntervals()") == 1, '6) 깨우는 동안 BGM 은 끊기지 않고 하나')
+ok(c.eval("__AC.resumeCalls") > r0, '7) 상태가 running 이어도 복귀 후 첫 제스처에서 한 번 더 깨운다')
+ok(c.eval("SND.kickPending") is False, '7) 그 제스처 뒤에는 기다림을 끝낸다')
+ok(c.eval("SND.playing") is True and c.eval("__activeIntervals()") == 1, '7) 깨우는 동안 BGM 은 끊기지 않고 하나')
 
 
-# ══════════ 7. 이벤트 바인딩 확인 ══════════
+# ══════════ 8. 이벤트 바인딩 확인 ══════════
 c = fresh()
 for ev in ('pointerdown', 'touchstart', 'keydown', 'visibilitychange'):
-    ok(c.eval("(__docH[%s] || []).length" % json.dumps(ev)) >= 1, '7) document 에 %s 리스너' % ev)
+    ok(c.eval("(__docH[%s] || []).length" % json.dumps(ev)) >= 1, '8) document 에 %s 리스너' % ev)
 for ev in ('pagehide', 'pageshow', 'focus'):
-    ok(c.eval("(__winH[%s] || []).length" % json.dumps(ev)) >= 1, '7) window 에 %s 리스너' % ev)
+    ok(c.eval("(__winH[%s] || []).length" % json.dumps(ev)) >= 1, '8) window 에 %s 리스너' % ev)
 
 
 # ══════════ 결과 ══════════

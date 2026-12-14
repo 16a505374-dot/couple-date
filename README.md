@@ -77,7 +77,7 @@ manifest.json   PWA 매니페스트, sw.js 서비스워커(오프라인 캐시 +
 - 예전 `bindGame()` 의 게임 화면 전용 unlock·visibilitychange 처리는 이 전역 처리로 합쳤습니다.
 - `index.html` 자산 `?v=50`, `sw.js` `CACHE = 'couple-date-v50'`.
 
-**점검** — `test/v50-audio-recovery-sim.py` (66개 검사). 실제 `app.js` 소리 모듈을 quickjs 로 돌리고 가짜 `AudioContext` 로 iOS 잠금을 흉내 냅니다: 나갔다 복귀 시 `resume` 재호출 → 제스처로 풀림 → `statechange` 로 BGM 재시작 / `interrupted` → `visible` → `touchstart` 경로 / 다시 잠길 때마다 매번 `resume`(once 잠금 없음) / 복귀 후 BGM 타이머는 항상 하나 / `step`·`nextAt` 초기화 / 🔇 로 끈 상태에서는 복귀·제스처·statechange 어디서도 켜지지 않음 / 효과음 첫 탭 복구 / `pageshow`·`focus`·`pagehide` / 상태가 `running` 인데 소리만 죽은 경우 / 이벤트 바인딩·`onstatechange` 연결.
+**점검** — `test/v50-audio-recovery-sim.py` (68개 검사). 실제 `app.js` 소리 모듈을 quickjs 로 돌리고 가짜 `AudioContext` 로 iOS 잠금을 흉내 냅니다: 나갔다 복귀 시 `resume` 재호출 → 제스처로 풀림 → `statechange` 로 BGM 재시작 / `interrupted` → `visible` → `touchstart` 경로 / 다시 잠길 때마다 매번 `resume`(once 잠금 없음) / 복귀 후 BGM 타이머는 항상 하나 / `step`·`nextAt` 초기화 / 🔇 로 끈 상태에서는 복귀·제스처·statechange 어디서도 켜지지 않음 / 효과음 첫 탭 복구 / `pageshow`·`focus`·`pagehide` / 상태가 `running` 인데 소리만 죽은 경우 / 이벤트 바인딩·`onstatechange` 연결.
 
 ## 📅 달력 날짜 칸에 작성자 동물 이모지 (v49)
 
