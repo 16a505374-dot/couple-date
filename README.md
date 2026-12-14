@@ -58,6 +58,27 @@ manifest.json   PWA 매니페스트, sw.js 서비스워커(오프라인 캐시 +
 
 **아이폰에서 실제로 받으려면**: iOS 16.4 이상 + 사파리에서 **홈 화면에 추가한 앱**으로 열기 + 헤더 `🔔` 눌러 알림 허용(둘 다 각자 폰에서).
 
+## 🔊 복귀하면 소리 자동 복구 (v50)
+
+「토끼와 흑곰 팡!」을 하다가 홈 화면·다른 앱으로 나갔다 돌아오면 소리(🎵 BGM·🔊 효과음)가 멈춰 있던 문제를 고쳤습니다.
+
+**원인** — iOS 사파리·홈 화면 앱은 백그라운드로 나가면 `AudioContext.state` 를 `'suspended'` 또는 `'interrupted'` 로 잠급니다. 복귀 직후 `visibilitychange` 에서 부른 `resume()` 은 사용자 제스처가 없으면 거절되거나 곧바로 다시 잠기고, 예전 코드는 첫 터치에서 한 번만 잠금을 푸는 방식이라 한 번 어긋나면 영영 무음이 됐습니다.
+
+**바뀐 것** (`app.js` 소리 모듈)
+- `sndResume(force)` · `sndCtx(force)` — 상태가 `running` 이 아니면(`suspended`·`interrupted` 둘 다) 매번 `resume()` 을 부릅니다. 거절(promise reject)은 삼켜서 조용히 넘어갑니다.
+- `sndBindRecovery()` — 앱을 켤 때 한 번 붙는 전역 처리
+  - **나갈 때** `visibilitychange(hidden)` · `pagehide` → `sndPause()`: BGM 루프와 타이머만 정리합니다. 사용자가 켜 둔 `bgmOn`/`sfxOn` 설정은 그대로 둡니다(중복 재생·깨짐 없음).
+  - **돌아올 때** `visibilitychange(visible)` · `pageshow` · `focus` → `sndRevive()`: `resume()` 을 시도하고, 게임 중이고 BGM 이 켜져 있으면 바로 다시 겁니다.
+  - **제스처** `pointerdown` · `touchstart` · `keydown` → `sndGesture()`: `ctx.state !== 'running'` 이면 **매번** `resume()` + iOS 무음 버퍼를 다시 재생합니다. `once` 일회성 잠금은 없앴습니다.
+- `ctx.onstatechange` → `sndOnState()` — `running` 으로 돌아오는 순간, 게임 중이고 음소거가 아니면 꺼져 있던 BGM 루프를 즉시 재시작합니다. 잠겨 있던 동안 쌓인 예약 시각(`nextAt`)이 과거가 되어 복귀 순간 음이 한꺼번에 터지는 일이 없도록 `step`·`nextAt` 을 새로 잡습니다(`sndRestartBgm()`).
+- `SND.kickPending` — 복귀 후 **첫 제스처**에서는 상태가 `running` 이라고 보고돼도 `resume()` + 무음 버퍼로 한 번 더 깨웁니다. iOS 가 상태만 `running` 으로 두고 실제로는 조용히 죽여 두는 경우까지 덮습니다.
+- 모든 효과음·BGM 재생은 `sndCtx()` 를 거치므로, 드래그·탭 첫 타부터 소리가 살아납니다. `bgmPump()` 는 `running` 이 아닐 때 예약을 밀어 넣지 않습니다.
+- **음소거 존중** — 사용자가 🔇 로 직접 끈 상태(`bgmOn = false`)면 나갔다 와도, `statechange` 로 `running` 이 돼도 BGM 은 켜지지 않습니다(효과음도 같은 규칙).
+- 예전 `bindGame()` 의 게임 화면 전용 unlock·visibilitychange 처리는 이 전역 처리로 합쳤습니다.
+- `index.html` 자산 `?v=50`, `sw.js` `CACHE = 'couple-date-v50'`.
+
+**점검** — `test/v50-audio-recovery-sim.py` (66개 검사). 실제 `app.js` 소리 모듈을 quickjs 로 돌리고 가짜 `AudioContext` 로 iOS 잠금을 흉내 냅니다: 나갔다 복귀 시 `resume` 재호출 → 제스처로 풀림 → `statechange` 로 BGM 재시작 / `interrupted` → `visible` → `touchstart` 경로 / 다시 잠길 때마다 매번 `resume`(once 잠금 없음) / 복귀 후 BGM 타이머는 항상 하나 / `step`·`nextAt` 초기화 / 🔇 로 끈 상태에서는 복귀·제스처·statechange 어디서도 켜지지 않음 / 효과음 첫 탭 복구 / `pageshow`·`focus`·`pagehide` / 상태가 `running` 인데 소리만 죽은 경우 / 이벤트 바인딩·`onstatechange` 연결.
+
 ## 📅 달력 날짜 칸에 작성자 동물 이모지 (v49)
 
 다이어리 탭 달력의 **날짜 칸 안에 그날 일기·약속을 쓴 사람**이 🐻 / 🐰 로 보입니다.

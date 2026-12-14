@@ -6167,7 +6167,8 @@
   var SND = {
     ctx: null, sfxGain: null, bgmGain: null, master: null,
     bgmOn: true, sfxOn: true,
-    playing: false, step: 0, nextAt: 0, timer: null, hatBuf: null
+    playing: false, step: 0, nextAt: 0, timer: null, hatBuf: null,
+    kickPending: false   /* v50: 앱을 나갔다 돌아와 첫 제스처를 기다리는 중 */
   };
   (function () {
     try {
@@ -6189,7 +6190,7 @@
       }
     }
   })();
-  function sndCtx() {
+  function sndCtx(force) {
     var AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
     if (!SND.ctx) {
@@ -6204,14 +6205,15 @@
       SND.bgmGain = audioCtx.createGain();
       SND.bgmGain.gain.value = 0.0001;
       SND.bgmGain.connect(SND.master);
+      /* v50 — 잠겼다 풀리는 순간을 놓치지 않게 상태 변화를 듣는다 */
+      try { SND.ctx.onstatechange = sndOnState; } catch (e) {}
     }
-    if (SND.ctx.state === 'suspended') { try { SND.ctx.resume(); } catch (e) {} }
+    if (force || SND.ctx.state !== 'running') sndResume(force);   /* suspended·interrupted 모두 깨운다 */
     return SND.ctx;
   }
-  function sndUnlock() {
-    var c = sndCtx();
+  function sndUnlock(force) {
+    var c = sndCtx(force);     /* sndCtx 가 잠긴 상태(suspended·interrupted)면 resume 까지 한다 */
     if (!c) return;
-    if (c.state === 'suspended') { try { c.resume(); } catch (e) {} }
     /* iOS: 무음 버퍼를 한 번 재생해야 잠금이 확실히 풀린다 */
     try {
       var b = c.createBuffer(1, 1, 22050);
@@ -6221,6 +6223,94 @@
       s.start(0);
     } catch (e) {}
   }
+
+  /* ── v50: 앱을 나갔다 돌아오면 소리 자동 복구 ────────────────────────────────
+     iOS 사파리·홈 화면 앱은 백그라운드로 나가면 AudioContext 를 'suspended' 또는
+     'interrupted' 로 잠근다. 복귀 직후의 resume() 은 제스처 없이는 거절되거나 곧바로
+     다시 잠기므로, 한 번 풀고 마는 once 잠금을 두지 않고 제스처마다 상태를 보고 다시
+     깨운다. 사용자가 🔇 로 직접 끈 설정(bgmOn/sfxOn)은 나갔다 와도 건드리지 않는다. */
+  /* resume 은 비동기 — 지금 running 인지만 돌려주고 실패(reject)는 삼킨다.
+     force=true 면 상태가 running 이어도 한 번 더 깨운다(복귀 후 첫 제스처용). */
+  function sndResume(force) {
+    if (!SND.ctx) return false;
+    if (!force && SND.ctx.state === 'running') return true;
+    try {
+      var p = SND.ctx.resume();
+      if (p && typeof p.then === 'function') p.then(null, function () {});
+    } catch (e) {}
+    return false;
+  }
+  /* 지금 BGM 이 울려야 하는 상태인가 — 게임 중 + 사용자가 켜 둔 상태 */
+  function sndWantBgm() {
+    return !!(SND.bgmOn && typeof G !== 'undefined' && G && G.on && G.started);
+  }
+  /* 끊긴 BGM 루프를 처음부터 다시 건다.
+     잠긴 동안 쌓여 있던 예약 시각(nextAt)이 과거가 되어 있어 그대로 두면 복귀 순간
+     여러 음이 한꺼번에 터지므로 step·nextAt 을 새로 잡는다. */
+  function sndRestartBgm() {
+    SND.playing = false;
+    if (SND.timer) { clearInterval(SND.timer); SND.timer = null; }
+    bgmStart();
+  }
+  /* AudioContext 상태 변화 — running 으로 돌아온 순간 BGM 이 꺼져 있으면 즉시 다시 건다 */
+  function sndOnState() {
+    if (!SND.ctx) return;
+    if (SND.ctx.state === 'running') {
+      if (sndWantBgm()) sndRestartBgm();
+      else if (SND.playing) bgmStop(false);   /* 사용자가 끈 상태면 켜지 않는다 */
+    } else if (SND.timer) {
+      clearInterval(SND.timer); SND.timer = null;   /* 잠긴 동안 예약만 멈춘다 */
+    }
+  }
+  /* 나갈 때(hidden·pagehide): BGM 소리만 정리하고 켜 둔 설정은 그대로 둔다 */
+  function sndPause() {
+    if (SND.playing) bgmStop(false);
+    SND.kickPending = true;      /* 돌아온 뒤 첫 제스처에서 한 번 더 깨운다 */
+  }
+  /* 돌아올 때(visible·pageshow·focus): resume 시도 + 게임 중이고 켜 둔 상태면 BGM 재시작 */
+  function sndRevive() {
+    SND.kickPending = true;
+    var running = sndResume();
+    if (running && sndWantBgm() && !SND.playing) bgmStart();
+  }
+  /* 제스처(pointerdown·touchstart·keydown): 상태가 running 이 아니면 매번 다시 깨운다 */
+  function sndGesture() {
+    if (!SND.ctx) return;                 /* 아직 소리를 한 번도 안 쓴 화면이면 만들지 않는다 */
+    if (SND.kickPending) {
+      /* iOS 는 돌아온 뒤 상태를 running 이라고 해 놓고 실제로는 조용히 죽여 두기도 한다.
+         복귀 후 첫 제스처에서는 상태와 상관없이 resume + 무음 버퍼로 한 번 더 깨운다. */
+      SND.kickPending = false;
+      sndUnlock(true);
+      if (SND.ctx.state === 'running' && sndWantBgm() && !SND.playing) bgmStart();
+      return;
+    }
+    if (SND.ctx.state === 'running') {
+      /* 상태는 살아 있는데 루프만 꺼져 있으면 여기서도 되살린다 */
+      if (sndWantBgm() && !SND.playing) bgmStart();
+      return;
+    }
+    sndUnlock();                          /* resume + iOS 무음 버퍼 재생 */
+  }
+  function sndBindRecovery() {
+    var opts = { passive: true, capture: true };
+    /* 소리 복구는 덤 — 화면에 무슨 일이 있어도 앱 초기화를 막지 않는다 */
+    try {
+      ['pointerdown', 'touchstart', 'keydown'].forEach(function (ev) {
+        document.addEventListener(ev, sndGesture, opts);
+      });
+      document.addEventListener('visibilitychange', function () {
+        if (document.hidden) sndPause(); else sndRevive();
+      });
+    } catch (e) {}
+    try {
+      window.addEventListener('pagehide', sndPause);
+      ['pageshow', 'focus'].forEach(function (ev) {
+        window.addEventListener(ev, function () { sndRevive(); });
+      });
+    } catch (e) {}
+  }
+  sndBindRecovery();
+
   function sndBeep(freq, at, dur, vol, type, dest) {
     var c = SND.ctx;
     if (!c || !freq) return;
@@ -6457,7 +6547,7 @@
   function bgmPump() {
     var c = SND.ctx;
     if (!c || !SND.playing) return;
-    if (c.state === 'suspended') return;
+    if (c.state !== 'running') return;   /* v50: interrupted·suspended 동안에는 예약하지 않는다 */
     var ahead = c.currentTime + 0.45;
     var guard = 0;
     while (SND.nextAt < ahead && guard++ < 32) {
@@ -7341,13 +7431,8 @@
   function bindGame() {
     var board = $('#gameBoard');
     if (!board) return;
-    /* 🎵 iOS 사파리: 게임 화면 첫 터치(블록·버튼)에서 AudioContext 잠금을 푼다 */
-    var ov = $('#gameOv');
-    if (ov) {
-      ['pointerdown', 'touchstart', 'click'].forEach(function (ev) {
-        ov.addEventListener(ev, function () { sndUnlock(); }, { passive: true });
-      });
-    }
+    /* 🎵 iOS 사파리: 게임 화면을 포함한 모든 터치에서 AudioContext 잠금을 다시 푸는 일은
+       v50 전역 처리(sndBindRecovery — pointerdown·touchstart·keydown)가 맡는다. */
     var bgmBtn = $('#sndBgm'), sfxBtn = $('#sndSfx');
     if (bgmBtn) bgmBtn.addEventListener('click', function () {
       SND.bgmOn = !SND.bgmOn;
@@ -7366,15 +7451,8 @@
       if (SND.sfxOn) sfxSwap();
       sfxFloat(SND.sfxOn ? '🔊 효과음 켜짐' : '🔈 효과음 꺼짐', 'hint');
     });
-    /* 앱을 숨기면 배경음을 멈추고, 돌아오면 게임 중일 때만 다시 켠다 */
-    document.addEventListener('visibilitychange', function () {
-      if (document.hidden) {
-        if (SND.playing) bgmStop(false);
-      } else if (SND.bgmOn && G.on && G.started) {
-        sndUnlock();
-        bgmStart();
-      }
-    });
+    /* 앱을 숨기면 배경음을 멈추고 돌아오면 게임 중일 때만 다시 켜는 일은
+       v50 전역 처리(sndPause / sndRevive / sndOnState)가 맡는다. */
     board.addEventListener('pointerdown', function (e) {
       if (!G.on || !G.started || G.busy) return;
       var i = gIdxFromPoint(e.clientX, e.clientY);
