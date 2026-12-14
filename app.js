@@ -165,6 +165,11 @@
     startMsgPoll();
     updateAlertBtn();
     refreshPushSubscription();
+    if (isAlertOn() && pushSupported() && Notification.permission === 'default') {
+      setTimeout(function () {
+        toast('🔔 잠금화면 알림을 받으려면 오른쪽 🔔 을 한 번 눌러 주세요');
+      }, 2600);
+    }
     if (S.room.start_date) toast('다시 만나서 반가워요 💕');
     return { ok: true };
   }
@@ -239,6 +244,9 @@
     b.textContent = on ? '🔔' : '🔕';
     b.setAttribute('aria-label', on ? '톡 알림 켜짐 (누르면 끄기)' : '톡 알림 꺼짐 (누르면 켜기)');
     b.style.opacity = on ? '1' : '0.55';
+    /* 켜져는 있는데 알림 권한/구독이 아직이면 빨간 점으로 한 번 눌러 달라고 알린다 */
+    var need = on && pushSupported() && (typeof Notification === 'undefined' || Notification.permission !== 'granted');
+    b.classList.toggle('need', !!need);
   }
   function playChime() {
     try {
@@ -1633,6 +1641,7 @@
       if (next) {
         playChime();
         subscribePush().then(function (ok) {
+          updateAlertBtn();
           if (ok) toast('🔔 잠금화면 알림까지 켰어요');
           else {
             var ios = /iPad|iPhone|iPod/.test(navigator.userAgent || '');

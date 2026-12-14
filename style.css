@@ -107,6 +107,11 @@ h1,h2,h3,h4{margin:0;font-weight:700}
 }
 .icon-btn{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-size:17px;background:#f4f6f8}
 .icon-btn:active{background:#e9edf2}
+.icon-btn.need{position:relative}
+.icon-btn.need::after{
+  content:'';position:absolute;top:5px;right:5px;width:7px;height:7px;border-radius:50%;
+  background:#ff3b5c;box-shadow:0 0 0 2px #fff;
+}
 
 /* 헤더 색상 — 탭별 */
 body[data-tab="chat"] .hdr{
