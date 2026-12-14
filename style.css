@@ -469,3 +469,60 @@ body[data-tab="map"] .nav button.on{color:var(--blue)}
 @media (min-width:521px){
   #app{border-radius:0}
 }
+
+/* ───────────────── 무료 음성통화 (WebRTC) ───────────────── */
+.call-ov{
+  position:absolute;inset:0;z-index:90;display:flex;align-items:center;justify-content:center;
+  padding:calc(26px + env(safe-area-inset-top)) 20px calc(26px + env(safe-area-inset-bottom));
+  background:radial-gradient(130% 90% at 50% 0%,#41273a 0%,#241b27 48%,#141018 100%);
+  color:#fff;text-align:center;opacity:0;pointer-events:none;transition:opacity .22s ease;
+}
+.call-ov.on{opacity:1;pointer-events:auto}
+.call-ov[hidden]{display:none}
+.call-card{width:100%;max-width:330px;display:flex;flex-direction:column;align-items:center}
+.call-ava{
+  width:104px;height:104px;border-radius:50%;display:grid;place-items:center;font-size:44px;line-height:1;
+  background:linear-gradient(135deg,#ffd9e3 0%,#ffe9c9 100%);
+  box-shadow:0 0 0 9px rgba(255,255,255,.06),0 20px 44px -20px rgba(0,0,0,.9);
+}
+.call-ov.ringing .call-ava{animation:callPulse 1.6s ease-in-out infinite}
+@keyframes callPulse{
+  0%,100%{box-shadow:0 0 0 9px rgba(255,255,255,.06),0 20px 44px -20px rgba(0,0,0,.9)}
+  50%{box-shadow:0 0 0 18px rgba(255,140,170,.16),0 20px 44px -20px rgba(0,0,0,.9)}
+}
+.call-who{margin:22px 0 0;font-size:22px;font-weight:900;letter-spacing:-.5px}
+.call-state{margin:7px 0 0;font-size:13.5px;font-weight:700;color:rgba(255,255,255,.72)}
+.call-timer{
+  margin:12px 0 0;font-size:20px;font-weight:800;letter-spacing:1px;
+  font-variant-numeric:tabular-nums;color:#ffd7e2;
+}
+.call-acts{display:flex;gap:12px;justify-content:center;align-items:flex-end;margin-top:34px;width:100%}
+.cbtn{
+  display:flex;flex-direction:column;align-items:center;gap:8px;min-width:94px;
+  padding:14px 16px;border-radius:20px;font-size:12px;font-weight:800;color:#fff;
+  background:rgba(255,255,255,.13);backdrop-filter:blur(6px);
+  transition:transform .12s ease,background .15s ease;
+}
+.cbtn:active{transform:scale(.96)}
+.cbtn .em{font-size:22px;line-height:1}
+.cbtn[hidden]{display:none}
+.cbtn.accept{background:linear-gradient(135deg,#39d98a 0%,#12a86a 100%)}
+.cbtn.decline,.cbtn.end{background:linear-gradient(135deg,#ff6b8a 0%,#df1c3f 100%)}
+.cbtn.mute.off{background:rgba(255,215,226,.42)}
+.call-note{margin:20px 4px 0;font-size:11.5px;font-weight:700;line-height:1.55;color:rgba(255,255,255,.5);min-height:14px}
+#remoteAudio{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+
+/* 통화 중일 때 헤더 📞 표시 */
+#hCall.busy{
+  background:linear-gradient(135deg,#ffd0dc 0%,#ffb9cc 100%);
+  animation:callBtnPulse 1.8s ease-in-out infinite;
+}
+@keyframes callBtnPulse{50%{opacity:.62}}
+/* 화면이 좁은 폰에서 헤더 4칸(📞🔔⚙️+D-day)이 겹치지 않게 */
+@media (max-width:360px){
+  .hdr{padding-left:13px;padding-right:13px}
+  .hdr .h-title{font-size:15px}
+  .hdr .h-right{gap:5px}
+  .icon-btn{width:32px;height:32px;font-size:16px}
+  .hdr .pill{padding:5px 7px;font-size:11px}
+}

@@ -176,6 +176,7 @@
     setTab('home');
     await loadAll();
     subscribe();
+    subscribeCall();
     startMsgPoll();
     updateAlertBtn();
     refreshPushSubscription();
@@ -409,13 +410,17 @@
     if (!document.hidden && S.code) {
       pollNewMsgs();
       subscribe();
+      subscribeCall();
+      if (call.state === 'active') {
+        try { var au = document.getElementById('remoteAudio'); if (au && au.play) au.play().catch(function () {}); } catch (e) {}
+      }
     }
   });
   window.addEventListener('pageshow', function () {
-    if (S.code) { pollNewMsgs(); subscribe(); }
+    if (S.code) { pollNewMsgs(); subscribe(); subscribeCall(); }
   });
   window.addEventListener('online', function () {
-    if (S.code) { pollNewMsgs(); subscribe(); }
+    if (S.code) { pollNewMsgs(); subscribe(); subscribeCall(); }
   });
 
   /* ══════════════ 실시간 ══════════════ */
@@ -1809,6 +1814,527 @@
     openSheet();
   }
 
+  /* ══════════════ 무료 음성통화 (WebRTC + Supabase Realtime Broadcast) ══════════════
+     · 시그널링: 방별 Realtime 채널 `call:r_xxxxxxxx` 의 broadcast
+       (invite / accept / decline / busy / offer / answer / ice / hangup)
+     · 음성은 브라우저끼리 P2P(WebRTC)로 오가서 서버 요금이 없다. STUN 만 쓰고 TURN 은 없다.
+     · 상대가 앱을 닫아 두면 Realtime 을 못 받으므로 잠금화면 푸시로 알린다.
+       (아이폰 홈 화면 앱은 CallKit 이 없어 벨이 울리진 않고, 알림을 보고 들어와 다시 걸어야 한다) */
+  var CALL_RING_MS = 45000;
+  var CALL_ICE = {
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' }
+    ]
+  };
+  var call = {
+    chan: null, joined: false, peerOnline: false,
+    state: 'idle', role: null, peer: null,
+    pc: null, local: null, remote: null,
+    callId: '', startedAt: 0, timer: null,
+    muted: false, pendingIce: [],
+    inviteTimer: null, retryTimer: null, ringTimer: null, ringCtx: null
+  };
+
+  function callEl(id) { return document.getElementById(id); }
+  function callChannelName() { return 'call:' + safeRoomKey(S.code); }
+  function sameCall(p) { return !p.call_id || !call.callId || String(p.call_id) === String(call.callId); }
+
+  /* ── 시그널링 채널 ── */
+  function subscribeCall() {
+    if (!sb || !S.code) return;
+    if (call.chan && call.joined) return;
+    if (call.chan) { try { sb.removeChannel(call.chan); } catch (e) {} call.chan = null; }
+    var ch = sb.channel(callChannelName(), { config: { broadcast: { self: false } } });
+    ['invite', 'accept', 'decline', 'busy', 'offer', 'answer', 'ice', 'hangup'].forEach(function (ev) {
+      ch.on('broadcast', { event: ev }, function (msg) { onCallSignal(ev, msg); });
+    });
+    ch.on('presence', { event: 'sync' }, function () { syncPeerOnline(ch); });
+    ch.subscribe(function (status) {
+      if (status === 'SUBSCRIBED') {
+        call.joined = true;
+        try { var trk = ch.track({ side: S.me, at: Date.now() }); if (trk && trk.catch) trk.catch(function () {}); } catch (e) {}
+        setTimeout(function () { syncPeerOnline(ch); }, 700);
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        call.joined = false;
+        call.peerOnline = false;
+        setTimeout(function () { if (S.code) subscribeCall(); }, 3500);
+      }
+    });
+    call.chan = ch;
+  }
+
+  /* 상대가 지금 앱에 들어와 있는지 (presence) */
+  function syncPeerOnline(ch) {
+    try {
+      var st = (ch && ch.presenceState) ? ch.presenceState() : {};
+      var want = partnerSide();
+      var found = false;
+      Object.keys(st || {}).forEach(function (k) {
+        (st[k] || []).forEach(function (m) { if (m && m.side === want) found = true; });
+      });
+      call.peerOnline = found;
+    } catch (e) { call.peerOnline = false; }
+    updateCallNote();
+  }
+
+  function ensureCallChan() {
+    subscribeCall();
+    if (call.joined) return Promise.resolve(true);
+    return new Promise(function (resolve) {
+      var waited = 0;
+      var iv = setInterval(function () {
+        waited += 150;
+        if (call.joined || waited >= 3500) { clearInterval(iv); resolve(!!call.joined); }
+      }, 150);
+    });
+  }
+
+  function callSupported() {
+    return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.RTCPeerConnection);
+  }
+
+  function sendCall(event, extra) {
+    var payload = { from: S.me, to: partnerSide(), call_id: call.callId, at: Date.now() };
+    if (extra) Object.keys(extra).forEach(function (k) { payload[k] = extra[k]; });
+    if (!call.chan) return false;
+    try {
+      var pr = call.chan.send({ type: 'broadcast', event: event, payload: payload });
+      if (pr && pr.catch) pr.catch(function () {});   /* 연결이 끊긴 순간의 거절을 조용히 */
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function onCallSignal(event, msg) {
+    var p = (msg && msg.payload) || {};
+    if (!p.from || p.from === S.me) return;      /* 내가 보낸 신호는 무시 */
+    if (p.to && p.to !== S.me) return;           /* 나에게 온 신호만 */
+    switch (event) {
+      case 'invite': onInvite(p); break;
+      case 'accept': onAcceptSignal(p); break;
+      case 'decline': onDeclineSignal(p); break;
+      case 'busy': onBusySignal(p); break;
+      case 'offer': onOfferSignal(p); break;
+      case 'answer': onAnswerSignal(p); break;
+      case 'ice': onIceSignal(p); break;
+      case 'hangup': onHangupSignal(p); break;
+    }
+  }
+
+  /* ── 통화 화면 ── */
+  function setCallStateText(t) { var n = callEl('callState'); if (n) n.textContent = t; }
+
+  function startCallTimer() {
+    if (call.timer) { clearInterval(call.timer); call.timer = null; }
+    call.startedAt = Date.now();
+    var paint = function () {
+      var sec = Math.max(0, Math.floor((Date.now() - call.startedAt) / 1000));
+      var n = callEl('callTimer');
+      if (n) n.textContent = pad2(Math.floor(sec / 60)) + ':' + pad2(sec % 60);
+    };
+    paint();
+    call.timer = setInterval(paint, 1000);
+  }
+
+  function setMuteUi() {
+    var b = callEl('callMute');
+    if (!b) return;
+    b.classList.toggle('off', !!call.muted);
+    var em = b.querySelector('.em'), lb = b.querySelector('.lb');
+    if (em) em.textContent = call.muted ? '🔇' : '🎙️';
+    if (lb) lb.textContent = call.muted ? '음소거됨' : '음소거';
+    b.setAttribute('aria-pressed', call.muted ? 'true' : 'false');
+  }
+
+  function updateCallNote() {
+    var n = callEl('callNote');
+    if (!n) return;
+    if (call.state === 'incoming') n.textContent = '받기를 누르면 마이크가 켜져요';
+    else if (call.state === 'active') n.textContent = '';
+    else if (call.state === 'connecting') n.textContent = '연결 중이에요…';
+    else if (call.state === 'outgoing') {
+      n.textContent = call.peerOnline
+        ? '상대가 받기를 누르면 연결돼요'
+        : '상대가 앱을 열어 두지 않았어요 · 잠금화면 알림을 보냈어요';
+    } else n.textContent = '';
+  }
+
+  function openCallUi(mode) {
+    var ov = callEl('callOv');
+    if (!ov) return;
+    var accept = callEl('callAccept'), decline = callEl('callDecline');
+    var end = callEl('callEnd'), mute = callEl('callMute'), timer = callEl('callTimer');
+    var ava = callEl('callAva'), who = callEl('callWho');
+    if (who) who.textContent = nickOf(call.peer || partnerSide());
+    if (ava) ava.textContent = '📞';
+    if (accept) accept.hidden = mode !== 'incoming';
+    if (decline) decline.hidden = mode !== 'incoming';
+    if (end) end.hidden = mode === 'incoming';
+    if (mute) mute.hidden = mode === 'incoming';
+    if (timer) { timer.hidden = mode === 'incoming'; timer.textContent = '00:00'; }
+    setMuteUi();
+    ov.hidden = false;
+    ov.classList.add('on');
+    ov.classList.toggle('ringing', mode === 'incoming');
+    ov.setAttribute('aria-hidden', 'false');
+    setCallStateText(mode === 'incoming' ? '음성통화를 걸었어요' : (mode === 'active' ? '통화 중' : '발신 중…'));
+    updateCallNote();
+    if (mode !== 'incoming') startCallTimer();
+    try { $('#hCall').classList.add('busy'); } catch (e) {}
+  }
+
+  function closeCallUi() {
+    var ov = callEl('callOv');
+    if (!ov) return;
+    ov.classList.remove('on', 'ringing');
+    ov.setAttribute('aria-hidden', 'true');
+    ov.hidden = true;
+    try { $('#hCall').classList.remove('busy'); } catch (e) {}
+  }
+
+  /* ── 벨소리 · 진동 ── */
+  function ringBurst() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!call.ringCtx) call.ringCtx = new AC();
+      var ctx = call.ringCtx;
+      if (ctx.state === 'suspended') ctx.resume();
+      var t0 = ctx.currentTime;
+      [0, 0.46].forEach(function (off) {
+        var osc = ctx.createOscillator(), g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, t0 + off);
+        osc.frequency.setValueAtTime(660, t0 + off + 0.18);
+        g.gain.setValueAtTime(0.0001, t0 + off);
+        g.gain.exponentialRampToValueAtTime(0.16, t0 + off + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + off + 0.38);
+        osc.connect(g); g.connect(ctx.destination);
+        osc.start(t0 + off); osc.stop(t0 + off + 0.4);
+      });
+    } catch (e) {}
+  }
+  function startRing() {
+    stopRing();
+    ringBurst();
+    call.ringTimer = setInterval(ringBurst, 1800);
+  }
+  function stopRing() {
+    if (call.ringTimer) { clearInterval(call.ringTimer); call.ringTimer = null; }
+    var ov = callEl('callOv');
+    if (ov) ov.classList.remove('ringing');
+  }
+
+  function notifyIncoming() {
+    try { if (navigator.vibrate) navigator.vibrate([400, 200, 400, 200, 400]); } catch (e) {}
+    if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+      try {
+        new Notification('📞 ' + nickOf(call.peer) + '님의 무료 음성통화', {
+          body: '앱을 열어 받아 주세요', icon: 'icon-192.png', tag: 'cd-call'
+        });
+      } catch (e) {}
+    }
+  }
+
+  /* ── WebRTC 연결 ── */
+  function setupPeer() {
+    if (call.pc) return call.pc;
+    if (!window.RTCPeerConnection) return null;
+    var pc;
+    try { pc = new RTCPeerConnection(CALL_ICE); } catch (e) { return null; }
+    call.pc = pc;
+    if (call.local) {
+      call.local.getTracks().forEach(function (t) { try { pc.addTrack(t, call.local); } catch (e) {} });
+    }
+    pc.addEventListener('track', function (ev) {
+      var au = callEl('remoteAudio');
+      if (!au) return;
+      if (ev.streams && ev.streams[0]) au.srcObject = ev.streams[0];
+      else {
+        if (!call.remote) call.remote = new MediaStream();
+        call.remote.addTrack(ev.track);
+        au.srcObject = call.remote;
+      }
+      try { var pr = au.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {}
+    });
+    pc.addEventListener('icecandidate', function (ev) {
+      if (!ev.candidate) return;
+      var c = ev.candidate;
+      var json = c.toJSON ? c.toJSON() : { candidate: c.candidate, sdpMid: c.sdpMid, sdpMLineIndex: c.sdpMLineIndex };
+      sendCall('ice', { candidate: json });
+    });
+    pc.addEventListener('connectionstatechange', function () {
+      var st = pc.connectionState || pc.iceConnectionState;
+      if (st === 'connected' || st === 'completed') markCallActive();
+      else if (st === 'failed') {
+        toast('통화 연결이 끊겼어요');
+        sendCall('hangup', {});
+        cleanupCall();
+      }
+    });
+    return pc;
+  }
+
+  function markCallActive() {
+    if (call.state === 'active') return;
+    call.state = 'active';
+    setCallStateText('통화 중');
+    var ava = callEl('callAva'); if (ava) ava.textContent = '🎧';
+    updateCallNote();
+    if (call.inviteTimer) { clearTimeout(call.inviteTimer); call.inviteTimer = null; }
+    try { var au = callEl('remoteAudio'); if (au && au.play) { var pr = au.play(); if (pr && pr.catch) pr.catch(function () {}); } } catch (e) {}
+  }
+
+  async function flushIce(pc) {
+    var q = call.pendingIce.splice(0);
+    for (var i = 0; i < q.length; i++) {
+      try { await pc.addIceCandidate(new RTCIceCandidate(q[i])); } catch (e) {}
+    }
+  }
+
+  /* ── 발신 ── */
+  async function startCall() {
+    if (!sb || !S.code) { toast('방에 들어간 뒤에 통화할 수 있어요'); return; }
+    if (call.state !== 'idle') { toast('지금 통화 중이에요'); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      toast('이 브라우저에서는 음성통화를 쓸 수 없어요');
+      return;
+    }
+    if (!callSupported()) { toast('이 브라우저에서는 음성통화를 쓸 수 없어요'); return; }
+    var stream = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      });
+    } catch (e) {
+      var ios = /iPad|iPhone|iPod/.test(navigator.userAgent || '');
+      toast(ios
+        ? '마이크를 켤 수 없어요. 아이폰 설정 › Safari › 마이크에서 허용해 주세요'
+        : '마이크를 켤 수 없어요. 주소창 옆에서 마이크 권한을 허용해 주세요');
+      return;
+    }
+    call.local = stream;
+    call.role = 'caller';
+    call.peer = partnerSide();
+    call.callId = S.me + '-' + Date.now();
+    call.state = 'outgoing';
+    call.muted = false;
+    call.pendingIce = [];
+    openCallUi('outgoing');
+    playChime();
+    await ensureCallChan();
+    var sent = sendCall('invite', {});
+    sendPushToPartner('text', '📞 무료통화 요청이 왔어요! 앱을 열어 받아 주세요');
+    if (!sent) toast('연결이 불안정해요 · 잠금화면 알림은 보냈어요');
+    /* 상대 폰의 Realtime 이 잠깐 끊겨 있어도 걸리도록 두 번까지 다시 부른다 */
+    if (call.retryTimer) clearInterval(call.retryTimer);
+    var tries = 0;
+    call.retryTimer = setInterval(function () {
+      if (call.state !== 'outgoing' || tries >= 2) { clearInterval(call.retryTimer); call.retryTimer = null; return; }
+      tries++;
+      sendCall('invite', {});
+    }, 6000);
+    if (call.inviteTimer) clearTimeout(call.inviteTimer);
+    call.inviteTimer = setTimeout(function () {
+      if (call.state === 'outgoing') {
+        toast(nickOf(call.peer) + '님이 받지 않았어요');
+        cleanupCall();
+      }
+    }, CALL_RING_MS);
+  }
+
+  /* ── 수신 ── */
+  function onInvite(p) {
+    if (call.state === 'incoming' && String(p.call_id) === String(call.callId)) return; /* 같은 요청 중복 */
+    if (call.state !== 'idle') { sendCall('busy', { call_id: p.call_id, to: p.from }); return; }
+    call.state = 'incoming';
+    call.role = 'callee';
+    call.peer = p.from || partnerSide();
+    call.callId = p.call_id || (call.peer + '-' + Date.now());
+    call.pendingIce = [];
+    openCallUi('incoming');
+    startRing();
+    notifyIncoming();
+    if (call.inviteTimer) clearTimeout(call.inviteTimer);
+    call.inviteTimer = setTimeout(function () {
+      if (call.state === 'incoming') {
+        sendCall('decline', {});
+        cleanupCall();
+        toast('통화 요청이 끊겼어요');
+      }
+    }, CALL_RING_MS);
+  }
+
+  async function acceptCall() {
+    if (call.state !== 'incoming') return;
+    stopRing();
+    if (!callSupported()) {
+      toast('이 브라우저에서는 음성통화를 쓸 수 없어요');
+      sendCall('decline', {});
+      cleanupCall();
+      return;
+    }
+    var stream = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      });
+    } catch (e) {
+      toast('마이크를 켤 수 없어서 통화를 받을 수 없어요');
+      sendCall('decline', {});
+      cleanupCall();
+      return;
+    }
+    call.local = stream;
+    call.state = 'connecting';
+    call.muted = false;
+    setCallStateText('연결 중…');
+    var accept = callEl('callAccept'), decline = callEl('callDecline');
+    var end = callEl('callEnd'), mute = callEl('callMute'), timer = callEl('callTimer');
+    if (accept) accept.hidden = true;
+    if (decline) decline.hidden = true;
+    if (end) end.hidden = false;
+    if (mute) mute.hidden = false;
+    if (timer) timer.hidden = false;
+    setMuteUi();
+    updateCallNote();
+    startCallTimer();
+    playChime();
+    sendCall('accept', {});
+    if (call.inviteTimer) clearTimeout(call.inviteTimer);
+    call.inviteTimer = setTimeout(function () {
+      if (call.state === 'connecting') {
+        toast('연결이 잘 안 돼요. 다시 걸어 주세요');
+        cleanupCall();
+      }
+    }, 20000);
+  }
+
+  /* ── 신호 처리 ── */
+  async function onAcceptSignal(p) {
+    if (call.state !== 'outgoing' || call.role !== 'caller') return;
+    if (!sameCall(p)) return;
+    if (call.inviteTimer) { clearTimeout(call.inviteTimer); call.inviteTimer = null; }
+    call.state = 'connecting';
+    setCallStateText('연결 중…');
+    updateCallNote();
+    var pc = setupPeer();
+    if (!pc) { toast('이 브라우저에서는 음성통화를 쓸 수 없어요'); sendCall('hangup', {}); cleanupCall(); return; }
+    try {
+      var offer = await pc.createOffer({});
+      await pc.setLocalDescription(offer);
+      sendCall('offer', { sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } });
+    } catch (e) {
+      toast('통화를 연결하지 못했어요');
+      sendCall('hangup', {});
+      cleanupCall();
+    }
+  }
+
+  async function onOfferSignal(p) {
+    if (call.role !== 'callee' || call.state !== 'connecting') return;
+    if (!sameCall(p) || !p.sdp) return;
+    var pc = setupPeer();
+    if (!pc) return;
+    try {
+      await pc.setRemoteDescription(new RTCSessionDescription(p.sdp));
+      await flushIce(pc);
+      var ans = await pc.createAnswer();
+      await pc.setLocalDescription(ans);
+      sendCall('answer', { sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } });
+    } catch (e) {
+      toast('통화를 연결하지 못했어요');
+      sendCall('hangup', {});
+      cleanupCall();
+    }
+  }
+
+  async function onAnswerSignal(p) {
+    if (call.role !== 'caller' || !call.pc || !p.sdp) return;
+    if (!sameCall(p)) return;
+    if (call.pc.signalingState === 'stable') return;
+    try {
+      await call.pc.setRemoteDescription(new RTCSessionDescription(p.sdp));
+      await flushIce(call.pc);
+    } catch (e) {}
+  }
+
+  async function onIceSignal(p) {
+    if (!p.candidate || !sameCall(p)) return;
+    if (!call.pc || !call.pc.remoteDescription) { call.pendingIce.push(p.candidate); return; }
+    try { await call.pc.addIceCandidate(new RTCIceCandidate(p.candidate)); } catch (e) {}
+  }
+
+  function onDeclineSignal(p) {
+    if (!sameCall(p) || call.state === 'idle') return;
+    toast(nickOf(call.peer) + '님이 통화를 거절했어요');
+    cleanupCall();
+  }
+
+  function onBusySignal(p) {
+    if (!sameCall(p) || call.state === 'idle') return;
+    toast(nickOf(call.peer) + '님이 지금 통화 중이에요');
+    cleanupCall();
+  }
+
+  function onHangupSignal(p) {
+    if (!sameCall(p) || call.state === 'idle') return;
+    if (call.state === 'active') toast(nickOf(call.peer) + '님이 통화를 끊었어요');
+    cleanupCall();
+  }
+
+  /* ── 종료 · 정리 ── */
+  function cleanupCall() {
+    stopRing();
+    if (call.inviteTimer) { clearTimeout(call.inviteTimer); call.inviteTimer = null; }
+    if (call.retryTimer) { clearInterval(call.retryTimer); call.retryTimer = null; }
+    if (call.timer) { clearInterval(call.timer); call.timer = null; }
+    if (call.pc) {
+      try { call.pc.close(); } catch (e) {}
+      call.pc = null;
+    }
+    if (call.local) {
+      try {
+        call.local.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
+      } catch (e) {}
+      call.local = null;
+    }
+    call.remote = null;
+    var au = callEl('remoteAudio');
+    if (au) {
+      try { au.pause(); } catch (e) {}
+      try { au.srcObject = null; } catch (e) {}
+    }
+    call.pendingIce = [];
+    call.state = 'idle';
+    call.role = null;
+    call.peer = null;
+    call.callId = '';
+    call.muted = false;
+    closeCallUi();
+  }
+
+  function hangUp() {
+    if (call.state === 'incoming') {
+      sendCall('decline', {});
+      toast('통화를 거절했어요');
+      cleanupCall();
+      return;
+    }
+    if (call.state !== 'idle') sendCall('hangup', {});
+    cleanupCall();
+  }
+
+  function toggleMute() {
+    if (!call.local) return;
+    call.muted = !call.muted;
+    try {
+      call.local.getAudioTracks().forEach(function (t) { t.enabled = !call.muted; });
+    } catch (e) {}
+    setMuteUi();
+    toast(call.muted ? '🔇 마이크를 껐어요' : '🎙️ 마이크를 켰어요');
+  }
+
   /* ══════════════ 이벤트 ══════════════ */
   function bind() {
     setGateRole('a');
@@ -1828,6 +2354,12 @@
     $('#btnCreate').addEventListener('click', openCreateSheet);
     $('#btnHelp').addEventListener('click', openHelp);
     $('#hSettings').addEventListener('click', openSettings);
+    /* 무료 음성통화 */
+    $('#hCall').addEventListener('click', function () { startCall(); });
+    $('#callAccept').addEventListener('click', function () { acceptCall(); });
+    $('#callDecline').addEventListener('click', function () { hangUp(); });
+    $('#callEnd').addEventListener('click', function () { hangUp(); });
+    $('#callMute').addEventListener('click', function () { toggleMute(); });
     $('#hAlert').addEventListener('click', function () {
       var needPerm = isAlertOn() && pushSupported() && (typeof Notification !== 'undefined' && Notification.permission !== 'granted');
       var next = needPerm ? true : !isAlertOn();

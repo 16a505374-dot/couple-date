@@ -14,7 +14,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="토끼와 흑곰">
-<link rel="stylesheet" href="style.css?v=28">
+<link rel="stylesheet" href="style.css?v=29">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 </head>
 <body data-tab="home">
@@ -60,6 +60,7 @@
     <div class="h-title"><span id="hEmoji">🐰🐻</span><span id="hTitle">토끼와 흑곰</span></div>
     <div class="h-right">
       <span class="pill" id="hPill">D+0</span>
+      <button class="icon-btn" id="hCall" aria-label="무료통화" title="무료 음성통화">📞</button>
       <button class="icon-btn" id="hAlert" aria-label="톡 알림">🔔</button>
       <button class="icon-btn" id="hSettings" aria-label="설정">⚙️</button>
     </div>
@@ -199,10 +200,28 @@
     <div id="sheetBody"></div>
   </div>
   <div class="toast" id="toast"></div>
+
+  <!-- ══════════ 무료 음성통화 (WebRTC) ══════════ -->
+  <div class="call-ov" id="callOv" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-label="무료 음성통화">
+    <div class="call-card">
+      <div class="call-ava" id="callAva">📞</div>
+      <p class="call-who" id="callWho">자기</p>
+      <p class="call-state" id="callState">발신 중…</p>
+      <div class="call-timer" id="callTimer" hidden>00:00</div>
+      <div class="call-acts">
+        <button type="button" class="cbtn mute" id="callMute"><span class="em">🎙️</span><span class="lb">음소거</span></button>
+        <button type="button" class="cbtn accept" id="callAccept" hidden><span class="em">📞</span><span class="lb">받기</span></button>
+        <button type="button" class="cbtn decline" id="callDecline" hidden><span class="em">✕</span><span class="lb">거절</span></button>
+        <button type="button" class="cbtn end" id="callEnd"><span class="em">📴</span><span class="lb">통화 종료</span></button>
+      </div>
+      <p class="call-note" id="callNote"></p>
+    </div>
+    <audio id="remoteAudio" autoplay playsinline></audio>
+  </div>
 </div>
 
-<script src="stickers.js?v=28"></script>
-<script src="korea-map.js?v=28"></script>
-<script src="app.js?v=28"></script>
+<script src="stickers.js?v=29"></script>
+<script src="korea-map.js?v=29"></script>
+<script src="app.js?v=29"></script>
 </body>
 </html>
