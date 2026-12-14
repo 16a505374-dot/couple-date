@@ -1587,10 +1587,16 @@
     init();
   }
 
-  /* PWA 서비스워커 (있으면 등록) */
+  /* PWA 서비스워커 (새 버전 감지 시 자동 새로고침) */
   if ('serviceWorker' in navigator) {
+    var refreshing = false;
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (!refreshing) { refreshing = true; location.reload(); }
+    });
     window.addEventListener('load', function () {
-      navigator.serviceWorker.register('sw.js').catch(function () {});
+      navigator.serviceWorker.register('sw.js').then(function (reg) {
+        if (reg && reg.update) reg.update().catch(function () {});
+      }).catch(function () {});
     });
   }
 })();
