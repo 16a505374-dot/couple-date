@@ -1829,7 +1829,8 @@
     $('#btnHelp').addEventListener('click', openHelp);
     $('#hSettings').addEventListener('click', openSettings);
     $('#hAlert').addEventListener('click', function () {
-      var next = !isAlertOn();
+      var needPerm = isAlertOn() && pushSupported() && (typeof Notification !== 'undefined' && Notification.permission !== 'granted');
+      var next = needPerm ? true : !isAlertOn();
       setAlertOn(next);
       if (next) {
         playChime();
