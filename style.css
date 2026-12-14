@@ -1052,29 +1052,29 @@ body.kb-open .reply-bar{padding-bottom:6px}
    ══════════════════════════════════════════════════ */
 
 /* ── ☀️ 「우리」 탭: 오늘 우리 동네 날씨 ── */
-#weatherCard{margin:12px 16px 0}
-.wx-card{background:#fff;border:1px solid #ffe1e9;border-radius:20px;padding:12px 13px;box-shadow:var(--shadow)}
-.wx-head{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+#weatherCard{margin:16px 16px 14px}
+.wx-card{background:#fff;border:1px solid #ffe1e9;border-radius:20px;padding:16px 16px 14px;box-shadow:var(--shadow)}
+.wx-head{display:flex;align-items:center;gap:8px;margin-bottom:10px}
 .wx-head b{font-size:13.5px;font-weight:900;letter-spacing:-.35px;color:#3a2b33}
 .wx-fresh{margin-left:auto;flex:none;font-size:10.5px;font-weight:900;color:#c24d74;
   background:#fff2f6;border:1px solid #ffdbe5;border-radius:999px;padding:5px 9px;letter-spacing:-.2px}
 .wx-fresh.on{color:#8a6a75;background:#f7f3f5;border-color:#ece4e7}
 .wx-fresh:active{transform:scale(.96)}
-.wx-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 1px;border-top:1px dashed #f7e7ec}
+.wx-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 2px;border-top:1px dashed #f7e7ec}
 .wx-row:first-of-type{border-top:none}
-.wx-row.unset{padding-bottom:6px}
-.wx-em{flex:none;width:32px;height:32px;border-radius:11px;background:#fff6f9;border:1px solid #ffe6ee;
+.wx-row.unset{padding-bottom:8px}
+.wx-em{flex:none;width:34px;height:34px;border-radius:11px;background:#fff6f9;border:1px solid #ffe6ee;
   display:grid;place-items:center;font-size:17px;line-height:1}
 .wx-who{flex:1;min-width:0}
 .wx-who b{display:block;font-size:13px;font-weight:900;color:#33272c;letter-spacing:-.3px;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.wx-who span{display:block;font-size:10.5px;font-weight:800;color:#a08d95;margin-top:1px}
-.wx-main{margin-left:auto;display:flex;align-items:baseline;gap:5px}
+.wx-who span{display:block;font-size:10.5px;font-weight:800;color:#a08d95;margin-top:2px}
+.wx-main{margin-left:auto;display:flex;align-items:baseline;gap:6px}
 .wx-main b{font-size:22px;font-weight:900;color:#1f2937;letter-spacing:-1px;line-height:1}
 .wx-main .wx-ico{font-size:15px;line-height:1}
 .wx-main .wx-tx{font-size:11px;font-weight:800;color:#7c6a72;letter-spacing:-.2px}
-.wx-meta{flex:0 0 100%;display:flex;gap:8px;justify-content:flex-end;
-  font-size:10.5px;font-weight:800;color:#948089;margin-top:-1px}
+.wx-meta{flex:0 0 100%;display:flex;gap:10px;justify-content:flex-end;
+  font-size:10.5px;font-weight:800;color:#948089;margin-top:4px}
 .wx-meta .wx-pop{color:#3b82f6}
 .wx-set{flex:none;font-size:10.5px;font-weight:900;color:#c24d74;background:#fff2f6;
   border:1px solid #ffdbe5;border-radius:999px;padding:6px 10px}
