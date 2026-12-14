@@ -8,13 +8,13 @@
 <title>토끼와 흑곰</title>
 <meta name="description" content="둘만 쓰는 커플 데이트 앱 — 톡, 사진 피드, 생리 주기 캘린더, 여행 자석 지도">
 <link rel="manifest" href="manifest.json">
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=39">
-<link rel="icon" href="favicon-32.png?v=39" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=40">
+<link rel="icon" href="favicon-32.png?v=40" sizes="32x32">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="토끼와 흑곰">
-<link rel="stylesheet" href="style.css?v=39">
+<link rel="stylesheet" href="style.css?v=40">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 </head>
 <body data-tab="home">
@@ -25,7 +25,7 @@
   <!-- ══════════ 입장 게이트 ══════════ -->
   <section id="gate" hidden>
     <div class="g-logo">
-      <img src="icon-192.png?v=39" alt="">
+      <img src="icon-192.png?v=40" alt="">
       <h1>토끼와 흑곰</h1>
       <p class="g-sub">우리 방 코드와 PIN만 알면<br>둘만의 공간이 열려요</p>
     </div>
@@ -110,6 +110,15 @@
       </div>
       <div class="chat-scroll" id="chatScroll"><div id="chatList"></div></div>
       <div class="tray" id="stickerTray" hidden></div>
+      <!-- ↩️ 답장 인용 프리뷰 (v40) -->
+      <div class="reply-bar" id="replyBar" hidden>
+        <span class="rb-arrow" aria-hidden="true">↩️</span>
+        <div class="rb-tx">
+          <b id="replyWho">답장</b>
+          <span id="replyPrev"></span>
+        </div>
+        <button type="button" class="rb-x" id="replyCancel" aria-label="답장 취소">✕</button>
+      </div>
       <div class="chat-input">
         <button class="sticker-btn" id="stickerBtn" aria-label="이모티콘">😊</button>
         <button class="sticker-btn" id="chatPhotoBtn" aria-label="사진 보내기">📷</button>
@@ -140,6 +149,47 @@
       <div class="feed-list" id="feedList"></div>
       <div class="diary-list" id="diaryList"></div>
       <input type="file" id="photoFile" accept="image/*" hidden>
+    </section>
+
+    <!-- ══════════ 📅 다이어리 (v40) ══════════ -->
+    <section id="v-diary" class="view">
+      <div class="dy-hero">
+        <h1>📅 우리 다이어리</h1>
+        <p>약속과 하루 기록을 한 곳에 모았어요</p>
+      </div>
+
+      <div class="cal-card mini-cal">
+        <div class="cal-head">
+          <b id="dyCalTitle">2026년 12월</b>
+          <div class="nav">
+            <button type="button" id="dyCalPrev" aria-label="이전 달">‹</button>
+            <button type="button" id="dyCalToday" aria-label="이번 달" style="font-size:12px">오늘</button>
+            <button type="button" id="dyCalNext" aria-label="다음 달">›</button>
+          </div>
+        </div>
+        <div class="cal-dow"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div>
+        <div class="cal-grid" id="dyCalGrid"></div>
+        <div class="dy-cal-foot">
+          <span><i class="pl"></i>약속</span>
+          <span><i class="di"></i>일기</span>
+        </div>
+      </div>
+
+      <div class="sec dy-plans">
+        <div class="sec-head">
+          <h2 id="dyPlanHead">🗓️ 다가오는 약속</h2>
+          <button type="button" class="dy-add" id="dyPlanAdd">＋ 약속/일정 추가</button>
+        </div>
+        <div class="plan-list" id="dyPlanList"></div>
+      </div>
+
+      <div class="sec dy-notes" style="margin-bottom:22px">
+        <div class="sec-head">
+          <h2>📖 우리 교환일기</h2>
+          <button type="button" class="dy-add note" id="dyDiaryWrite">✍️ 일기 쓰기</button>
+        </div>
+        <div class="diary-list tab-diary-list" id="tabDiaryList"></div>
+      </div>
     </section>
 
     <!-- ══════════ 주기 ══════════ -->
@@ -214,6 +264,7 @@
     <button type="button" data-tab="home" class="on"><span class="em">🏠</span><span class="lb">우리</span></button>
     <button type="button" data-tab="chat"><span class="em">💬</span><span class="lb">톡</span><span class="badge" id="chatBadge" hidden>0</span></button>
     <button type="button" data-tab="feed"><span class="em">📸</span><span class="lb">피드</span></button>
+    <button type="button" data-tab="diary"><span class="em">📅</span><span class="lb">다이어리</span></button>
     <button type="button" data-tab="cycle"><span class="em">🌸</span><span class="lb">주기</span></button>
     <button type="button" data-tab="map"><span class="em">🗺️</span><span class="lb">지도</span></button>
   </nav>
@@ -244,7 +295,7 @@
         <div class="game-panel" id="gameStart">
           <p class="gp-em">🐰🐻</p>
           <h3>토끼와 흑곰 팡!</h3>
-          <p class="gp-sub">같은 블록 3개를 가로·세로로 맞춰 터뜨려요.<br>스와이프하거나 두 칸을 차례로 톡!</p>
+          <p class="gp-sub">같은 블록 3개를 가로·세로로 맞춰 터뜨려요.<br>블록을 손가락으로 밀거나, 두 칸을 차례로 톡!</p>
           <button type="button" class="gs-btn" data-mode="moves">⏱ 25수 도전</button>
           <button type="button" class="gs-btn alt" data-mode="time">⚡ 60초 타임어택</button>
           <p class="gp-best" id="gameBest"></p>
@@ -284,8 +335,8 @@
   </div>
 </div>
 
-<script src="stickers.js?v=39"></script>
-<script src="korea-map.js?v=39"></script>
-<script src="app.js?v=39"></script>
+<script src="stickers.js?v=40"></script>
+<script src="korea-map.js?v=40"></script>
+<script src="app.js?v=40"></script>
 </body>
 </html>

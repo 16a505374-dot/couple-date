@@ -35,8 +35,9 @@
   /* ── 상태 ── */
   var S = {
     room: null, code: '', pin: '', me: 'a', tab: 'home',
-    msgs: [], feed: [], comments: [], bucket: [], mapRows: [], diaries: [],
-    feedFilter: 'all', feedMode: 'photo', calY: 0, calM: 0, chan: null, booted: false, stickerOpen: false
+    msgs: [], feed: [], comments: [], bucket: [], mapRows: [], diaries: [], plans: [],
+    feedFilter: 'all', feedMode: 'photo', calY: 0, calM: 0, chan: null, booted: false, stickerOpen: false,
+    dyY: 0, dyM: -1, dyDate: '', replyTo: null
   };
 
   /* ── 작은 도우미 ── */
@@ -423,7 +424,8 @@
       sb.from('couple_comments').select('*').eq('room_code', code).order('id', { ascending: true }).limit(2000),
       sb.from('couple_bucket').select('*').eq('room_code', code).order('id', { ascending: true }),
       sb.from('couple_map').select('*').eq('room_code', code),
-      sb.from('couple_diaries').select('*').eq('room_code', code).order('id', { ascending: false }).limit(300)
+      sb.from('couple_diaries').select('*').eq('room_code', code).order('id', { ascending: false }).limit(300),
+      sb.from('couple_plans').select('*').eq('room_code', code).order('plan_date', { ascending: true }).order('id', { ascending: true }).limit(400)
     ]);
     S.msgs = (q[0].data || []);
     S.feed = (q[1].data || []);
@@ -431,8 +433,10 @@
     S.bucket = (q[3].data || []);
     S.mapRows = (q[4].data || []);
     S.diaries = (q[5].data || []);
-    /* 교환일기 테이블이 아직 없는 예전 DB 에서도 앱 전체가 멈추지 않게 그 오류만 넘긴다 */
-    var errs = q.filter(function (r, i) { return r.error && i !== 5; });
+    S.plans = (q[6].data || []);
+    /* 교환일기(couple_diaries)·약속(couple_plans) 테이블이 아직 없는 예전 DB 에서도
+       앱 전체가 멈추지 않게 그 두 오류만 넘긴다 */
+    var errs = q.filter(function (r, i) { return r.error && i !== 5 && i !== 6; });
     if (errs.length) { throw new Error(errs[0].error.message || 'fetch failed'); }
     renderAll();
   }
@@ -456,6 +460,11 @@
   async function reloadRoom() {
     var r = await sb.from('couple_rooms').select('*').eq('room_code', S.code).maybeSingle();
     if (!r.error && r.data) { S.room = r.data; renderAll(); refreshAvatarSheet(); }
+  }
+  async function reloadPlans() {
+    var r = await sb.from('couple_plans').select('*').eq('room_code', S.code)
+      .order('plan_date', { ascending: true }).order('id', { ascending: true }).limit(400);
+    if (!r.error) { S.plans = r.data || []; renderPlanCalendar(); renderPlanList(); }
   }
 
   /* ══════════════ 알림 & 연결 유지 ══════════════ */
@@ -661,9 +670,10 @@
       .on('postgres_changes', { event: '*', schema: 'public', table: 'couple_bucket', filter: f }, function () { reloadBucket(); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'couple_map', filter: f }, function () { reloadMap(); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'couple_diaries', filter: f }, function () { reloadDiaries(); })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'couple_plans', filter: f }, function () { reloadPlans(); })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'couple_rooms', filter: f }, function (p) {
         var n = (p && p.new) || {}, prev = S.room;
-        var onlyRead = !!prev && ['room_code', 'pin', 'nick_a', 'nick_b', 'avatar_a', 'avatar_b', 'start_date', 'last_period', 'cycle_len', 'period_len', 'love_days', 'period_days', 'score_a', 'score_b'].every(function (k) {
+        var onlyRead = !!prev && ['room_code', 'pin', 'nick_a', 'nick_b', 'avatar_a', 'avatar_b', 'start_date', 'last_period', 'cycle_len', 'period_len', 'love_days', 'period_days', 'score_a', 'score_b', 'birth_a', 'birth_b'].every(function (k) {
           return n[k] == null || JSON.stringify(n[k]) === JSON.stringify(prev[k]);
         });
         if (onlyRead) {           /* 상대가 톡을 읽은 것뿐이면 화면을 다시 그리지 않고 '1' 만 지운다 */
@@ -746,6 +756,7 @@
     home: { em: '🐰🐻', title: '토끼와 흑곰' },
     chat: { em: '💬', title: '톡' },
     feed: { em: '📸', title: '피드' },
+    diary: { em: '📅', title: '다이어리' },
     cycle: { em: '🌸', title: '주기' },
     map: { em: '🗺️', title: '여행 지도' }
   };
@@ -757,7 +768,7 @@
     if (tab !== 'chat' && document.activeElement === $('#chatInput')) $('#chatInput').blur();
     S.tab = tab;
     document.body.setAttribute('data-tab', tab);
-    ['home', 'chat', 'feed', 'cycle', 'map'].forEach(function (t) {
+    ['home', 'chat', 'feed', 'diary', 'cycle', 'map'].forEach(function (t) {
       $('#v-' + t).classList.toggle('on', t === tab);
     });
     Array.prototype.forEach.call(document.querySelectorAll('#nav button'), function (b) {
@@ -768,6 +779,7 @@
     $('#hTitle').textContent = tab === 'chat' ? (nameOf(partnerSide()) + '와의 톡') : m.title;
     if (tab === 'chat') { renderChat(true); markChatSeen(); showReactHint(); }
     if (tab === 'feed') { renderFeed(); renderDiary(); }
+    if (tab === 'diary') { renderDiaryTab(); }
     if (tab === 'cycle') { renderCycle(); }
     if (tab === 'map') { renderMap(); }
     if (tab === 'home') { renderHome(); }
@@ -786,7 +798,7 @@
   /* ══════════════ 렌더: 전체 ══════════════ */
   function renderAll() {
     updateFeedFilterLabels();
-    renderHome(); renderChat(false); renderFeed(); renderDiary(); renderCycle(); renderMap();
+    renderHome(); renderChat(false); renderFeed(); renderDiary(); renderDiaryTab(); renderCycle(); renderMap();
     $('#hEmoji').textContent = S.tab === 'home' ? (emojiOf('a') + emojiOf('b')) : (TAB_META[S.tab] || TAB_META.home).em;
     $('#hTitle').textContent = S.tab === 'chat' ? (nameOf(partnerSide()) + '와의 톡') : (TAB_META[S.tab] || TAB_META.home).title;
     updateHeaderPill();
@@ -830,6 +842,9 @@
       eb2.addEventListener('click', openSettings);
       box.appendChild(eb2);
     }
+    /* 🎂 서로의 다음 생일 D-day (v40) — 생년월일을 넣어 두면 늘 보인다 */
+    var bd = birthdayChips();
+    if (bd) box.appendChild(bd);
     card.appendChild(box);
 
     $('#stMsgs').textContent = String(S.msgs.length);
@@ -1153,11 +1168,15 @@
     var same = !!(opts && opts.same);
     var tail = !opts || opts.tail !== false;
     var wrap = el('div', 'msg ' + (mine ? 'me' : 'you') + (same ? ' same' : ''));
+    wrap.setAttribute('data-mid', String(m.id));
     /* 아바타에는 그 사람의 프로필 사진을 동그랗게 — 내 톡에도 내 사진이 보인다 */
     wrap.appendChild(avatarNode(m.sender));
     var col = el('div', 'col');
     /* 이름표는 양쪽 모두 — 첫 톡에만 (이어지는 톡은 묶음으로) */
     if (!same) col.appendChild(el('div', 'nm', nameOf(m.sender)));
+    /* ↩️ 카톡식 인용 — 내가 답장한 원본을 말풍선 위에 회색 박스로 붙인다 */
+    var quoted = replyPreview(m);
+    if (quoted) col.appendChild(quoteNode(quoted));
     if (m.kind === 'sticker') {
       var b = el('div', 'bubble sticker');
       var svg = (window.STICKER_SVG && Object.prototype.hasOwnProperty.call(window.STICKER_SVG, m.sticker_id))
@@ -1230,6 +1249,89 @@
     });
   }
 
+  /* ── ↩️ 카톡식 답장 (v40) ──
+     말풍선을 420ms 꾹 누르거나 내 톡의 ⋯ 메뉴에서 「답장」을 고르면,
+     입력창 위에 인용 프리뷰가 뜨고 보낼 때 reply_to {id, sender, text} 가 함께 저장된다.
+     답장 말풍선 위에는 원본을 회색 박스로 붙여 카톡처럼 맥락을 바로 보여 준다. */
+  function replyRaw(m) {
+    var r = m && m.reply_to;
+    if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) { r = null; } }
+    if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
+    if (r.id == null && !r.text) return null;
+    return r;
+  }
+  function snapText(m) {
+    if (!m) return '';
+    if (m.kind === 'photo') return '📷 사진';
+    if (m.kind === 'sticker') return '😊 이모티콘';
+    return String(m.text || '').slice(0, 140);
+  }
+  function replyPreview(m) {
+    var r = replyRaw(m);
+    if (!r) return null;
+    var id = Number(r.id) || 0;
+    var orig = null;
+    S.msgs.forEach(function (x) { if (Number(x.id) === id) orig = x; });
+    var sender = (orig && orig.sender) || r.sender || 'a';
+    var text = orig ? snapText(orig) : String(r.text || '');
+    return { id: id, sender: sender, text: text || '(삭제된 톡)', gone: !orig };
+  }
+  function quoteNode(q) {
+    var qn = el('button', 'quote' + (q.gone ? ' gone' : ''));
+    qn.type = 'button';
+    qn.setAttribute('aria-label', '답장한 원본 톡 보기');
+    qn.appendChild(el('b', null, q.sender === S.me ? '나' : nameOf(q.sender)));
+    qn.appendChild(el('span', null, q.text));
+    qn.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      flashMsg(q.id);
+    });
+    return qn;
+  }
+  function flashMsg(id) {
+    var node = null;
+    var nodes = document.querySelectorAll('#chatList .msg');
+    Array.prototype.forEach.call(nodes, function (n) {
+      if (n.getAttribute('data-mid') === String(id)) node = n;
+    });
+    if (!node) { toast('원본 톡을 찾지 못했어요 (지워졌을 수 있어요)'); return; }
+    try { node.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
+    node.classList.remove('flash');
+    void node.offsetWidth;
+    node.classList.add('flash');
+    setTimeout(function () { node.classList.remove('flash'); }, 1300);
+  }
+  function startReply(m) {
+    if (!m) return;
+    S.replyTo = { id: m.id, sender: m.sender, text: snapText(m) };
+    renderReplyBar();
+    var inp = $('#chatInput');
+    if (inp) {
+      inp.focus();
+      setTimeout(function () {
+        try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) {}
+        applyKeyboardLayout();
+        scrollChatBottom();
+      }, 80);
+    }
+  }
+  function cancelReply() {
+    S.replyTo = null;
+    renderReplyBar();
+  }
+  function renderReplyBar() {
+    var bar = $('#replyBar');
+    if (!bar) return;
+    var r = S.replyTo;
+    if (!r) { bar.hidden = true; return; }
+    var who = $('#replyWho');
+    if (who) who.textContent = (r.sender === S.me ? '나에게' : nameOf(r.sender) + '에게') + ' 답장';
+    var pv = $('#replyPrev');
+    if (pv) pv.textContent = r.text || '';
+    bar.hidden = false;
+  }
+
   /* ── 공감(reactions) : {a:'❤️', b:'🥰'} 처럼 사람별 이모지 하나 ── */
   function reactionsOf(m) {
     var r = (m && m.reactions) || null;
@@ -1298,8 +1400,18 @@
       });
       bar.appendChild(b);
     });
+    bar.appendChild(el('span', 'rb-sep'));
+    var rep = el('button', 'rb rb-reply', '↩️');
+    rep.type = 'button';
+    rep.setAttribute('aria-label', '답장 달기');
+    rep.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeReactionBar();
+      startReply(m);
+    });
+    bar.appendChild(rep);
     if (mine) {
-      bar.appendChild(el('span', 'rb-sep'));
       var more = el('button', 'rb rb-more', '⋯');
       more.type = 'button';
       more.setAttribute('aria-label', '톡 수정·삭제');
@@ -1476,6 +1588,16 @@
       fd.appendChild(inp);
       body.appendChild(fd);
     }
+    /* ↩️ 답장 — 시트 메뉴에서도 바로 고를 수 있게 (v40) */
+    var repBtn = el('button', 'btn-ghost', '↩️ 이 톡에 답장 달기');
+    repBtn.type = 'button';
+    repBtn.style.marginBottom = '10px';
+    repBtn.addEventListener('click', function () {
+      closeSheet();
+      startReply(m);
+    });
+    body.appendChild(repBtn);
+
     var acts = el('div', 'acts');
     var doSave = null;
     if (m.kind === 'text' || !m.kind) {
@@ -1538,9 +1660,12 @@
   }
   async function sendMessage(kind, text, stickerId) {
     if (!sb || !S.code) return;
+    var rep = S.replyTo ? { id: S.replyTo.id, sender: S.replyTo.sender, text: S.replyTo.text } : null;
     var row = { room_code: S.code, sender: S.me, kind: kind, text: text || null, sticker_id: stickerId || null };
+    if (rep) row.reply_to = rep;
     var r = await sb.from('couple_messages').insert(row).select().single();
     if (r.error) { toast('전송 실패: ' + r.error.message); return; }
+    if (rep) cancelReply();
     if (!S.msgs.some(function (m) { return m.id === r.data.id; })) {
       S.msgs.push(r.data);
       renderChat(true);
@@ -2691,6 +2816,29 @@
     f1.appendChild(quick);
     body.appendChild(f1);
 
+    /* 🎂 생년월일 — 띠·별자리 궁합과 생일 D-day (v40) */
+    var fB1 = el('div', 'f');
+    fB1.appendChild(el('label', null, '🎂 내 생년월일 (' + nameOf(meSide) + ')'));
+    var birthMe = el('input');
+    birthMe.type = 'date';
+    birthMe.max = todayStr();
+    birthMe.value = birthOf(meSide);
+    fB1.appendChild(birthMe);
+    body.appendChild(fB1);
+
+    var fB2 = el('div', 'f');
+    fB2.appendChild(el('label', null, '🎂 상대 생년월일 (' + nameOf(youSide) + ')'));
+    var birthYou = el('input');
+    birthYou.type = 'date';
+    birthYou.max = todayStr();
+    birthYou.value = birthOf(youSide);
+    fB2.appendChild(birthYou);
+    body.appendChild(fB2);
+
+    var bNote = el('p', null, '생년월일을 넣으면 「오늘의 커플 운세」가 띠(12간지)·별자리까지 맞춰 더 정밀해지고, 우리 탭에 서로의 생일 D-day 가 보여요.');
+    bNote.style.cssText = 'font-size:11.5px;color:#8d97a3;line-height:1.45;margin:-6px 2px 12px';
+    body.appendChild(bNote);
+
     var f2 = el('div', 'f');
     f2.appendChild(el('label', null, 'PIN (둘만 아는 4자리)'));
     var pin = el('input');
@@ -2734,6 +2882,8 @@
       if (pin.value.trim()) patch.pin = pin.value.trim();
       patch['nick_' + meSide] = nA.value();
       patch['nick_' + youSide] = nB.value();
+      patch['birth_' + meSide] = birthMe.value || '';
+      patch['birth_' + youSide] = birthYou.value || '';
       if (patch.pin) S.pin = patch.pin;
       if (patch.nick_a) S.room.nick_a = patch.nick_a;
       if (patch.nick_b) S.room.nick_b = patch.nick_b;
@@ -3850,6 +4000,7 @@
     };
     $('#chatSend').addEventListener('click', send);
     $('#chatInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); send(); } });
+    if ($('#replyCancel')) $('#replyCancel').addEventListener('click', function () { cancelReply(); });
     $('#stickerBtn').addEventListener('click', function () {
       var tray = $('#stickerTray');
       S.stickerOpen = !S.stickerOpen;
@@ -3886,6 +4037,17 @@
       b.addEventListener('click', function () { setFeedMode(b.getAttribute('data-m')); });
     });
     if ($('#btnNewDiary')) $('#btnNewDiary').addEventListener('click', function () { openDiarySheet(null); });
+
+    /* 📅 다이어리 탭 (v40) */
+    if ($('#dyCalPrev')) $('#dyCalPrev').addEventListener('click', function () { shiftDyMonth(-1); });
+    if ($('#dyCalNext')) $('#dyCalNext').addEventListener('click', function () { shiftDyMonth(1); });
+    if ($('#dyCalToday')) $('#dyCalToday').addEventListener('click', function () {
+      var n = new Date();
+      S.dyY = n.getFullYear(); S.dyM = n.getMonth(); S.dyDate = todayStr();
+      renderPlanCalendar(); renderPlanList();
+    });
+    if ($('#dyPlanAdd')) $('#dyPlanAdd').addEventListener('click', function () { openPlanSheet(null); });
+    if ($('#dyDiaryWrite')) $('#dyDiaryWrite').addEventListener('click', function () { openDiarySheet(null); });
     if ($('#chatAnalyze')) $('#chatAnalyze').addEventListener('click', openTalkReport);
     bindGame();
 
@@ -4099,21 +4261,23 @@
     if (S.feedMode === 'diary') renderDiary(); else renderFeed();
   }
   function renderDiary() {
-    var list = $('#diaryList');
-    if (!list) return;
-    list.textContent = '';
+    var hosts = [$('#diaryList'), $('#tabDiaryList')].filter(Boolean);
+    if (!hosts.length) return;
     var rows = (S.diaries || []).slice().sort(function (x, y) {
       var a = String(x.entry_date || ''), b = String(y.entry_date || '');
       if (a !== b) return a < b ? 1 : -1;
       return Number(y.id) - Number(x.id);
     });
-    if (!rows.length) {
-      var em = el('div', 'empty', '아직 교환일기가 없어요.\n오늘 하루를 한 장씩 남겨 보세요 📖');
-      em.style.whiteSpace = 'pre-wrap';
-      list.appendChild(em);
-      return;
-    }
-    rows.forEach(function (d) { list.appendChild(diaryNode(d)); });
+    hosts.forEach(function (list) {
+      list.textContent = '';
+      if (!rows.length) {
+        var em = el('div', 'empty', '아직 교환일기가 없어요.\n오늘 하루를 한 장씩 남겨 보세요 📖');
+        em.style.whiteSpace = 'pre-wrap';
+        list.appendChild(em);
+        return;
+      }
+      rows.forEach(function (d) { list.appendChild(diaryNode(d)); });
+    });
   }
   function diaryNode(d) {
     var heart = diaryHearts(d);
@@ -4228,7 +4392,264 @@
   }
   async function reloadDiaries() {
     var r = await sb.from('couple_diaries').select('*').eq('room_code', S.code).order('id', { ascending: false }).limit(300);
-    if (!r.error) { S.diaries = r.data || []; renderDiary(); }
+    if (!r.error) { S.diaries = r.data || []; renderDiary(); renderPlanCalendar(); }
+  }
+
+  /* ══════════════ 📅 다이어리 탭 (v40) ══════════════ */
+  /* 미니 달력(약속·일기 있는 날에 점) + 다가오는 약속 리스트 + 교환일기.
+     약속은 couple_plans 테이블에 방 단위로 저장돼서 상대 폰에도 실시간으로 뜬다. */
+  var DOW = ['일', '월', '화', '수', '목', '금', '토'];
+  function shortDow(ds) { var d = parseYMD(ds); return d ? DOW[d.getDay()] : ''; }
+  function mdLabel(ds) {
+    var d = parseYMD(ds);
+    if (!d) return String(ds || '');
+    return (d.getMonth() + 1) + '월 ' + d.getDate() + '일';
+  }
+  function planDaysMap() {
+    var m = {};
+    (S.plans || []).forEach(function (p) { if (p.plan_date) m[p.plan_date] = (m[p.plan_date] || 0) + 1; });
+    return m;
+  }
+  function diaryDaysMap() {
+    var m = {};
+    (S.diaries || []).forEach(function (d) { if (d.entry_date) m[d.entry_date] = true; });
+    return m;
+  }
+  function dyInitCal() {
+    if (S.dyM < 0 || S.dyM > 11) { var n = new Date(); S.dyY = n.getFullYear(); S.dyM = n.getMonth(); }
+  }
+  function shiftDyMonth(n) {
+    dyInitCal();
+    var d = new Date(S.dyY, S.dyM + n, 1);
+    S.dyY = d.getFullYear(); S.dyM = d.getMonth();
+    renderPlanCalendar(); renderPlanList();
+  }
+  function renderDiaryTab() {
+    dyInitCal();
+    renderPlanCalendar();
+    renderPlanList();
+    renderDiary();
+  }
+  function renderPlanCalendar() {
+    var grid = $('#dyCalGrid');
+    if (!grid) return;
+    dyInitCal();
+    var y = S.dyY, mo = S.dyM;
+    var title = $('#dyCalTitle');
+    if (title) title.textContent = y + '년 ' + (mo + 1) + '월';
+    grid.textContent = '';
+    var startPad = new Date(y, mo, 1).getDay();
+    var daysInMonth = new Date(y, mo + 1, 0).getDate();
+    var prevDays = new Date(y, mo, 0).getDate();
+    var pm = planDaysMap(), dm = diaryDaysMap();
+    var today = todayStr();
+    var cells = [];
+    var i, d;
+    for (i = startPad - 1; i >= 0; i--) cells.push({ d: new Date(y, mo - 1, prevDays - i), out: true });
+    for (d = 1; d <= daysInMonth; d++) cells.push({ d: new Date(y, mo, d), out: false });
+    for (var k = 1; cells.length % 7; k++) cells.push({ d: new Date(y, mo + 1, k), out: true });
+    cells.forEach(function (c) {
+      var key = ymd(c.d);
+      var cls = 'cal-cell dy-cell' + (c.out ? ' out' : '') + (key === today ? ' today' : '') + (S.dyDate === key ? ' sel' : '');
+      if (pm[key]) cls += ' has-plan';
+      var cell = el('button', cls);
+      cell.type = 'button';
+      cell.setAttribute('data-date', key);
+      cell.setAttribute('aria-label', mdLabel(key) + (pm[key] ? ' 약속 ' + pm[key] + '개' : '') + (dm[key] ? ' 일기' : ''));
+      cell.appendChild(el('span', 'dy-num', String(c.d.getDate())));
+      if (pm[key] || dm[key]) {
+        var bw = el('span', 'mini-badges');
+        if (pm[key]) bw.appendChild(el('i', 'pl'));
+        if (dm[key]) bw.appendChild(el('i', 'di'));
+        cell.appendChild(bw);
+      }
+      if (pm[key] > 1) cell.appendChild(el('span', 'dy-cnt', String(pm[key])));
+      cell.addEventListener('click', function () {
+        S.dyDate = (S.dyDate === key) ? '' : key;
+        if (c.out) { S.dyY = c.d.getFullYear(); S.dyM = c.d.getMonth(); }
+        renderPlanCalendar(); renderPlanList();
+      });
+      grid.appendChild(cell);
+    });
+  }
+  function planDdayLabel(ds) {
+    var n = dayDiff(todayStr(), ds);
+    if (n == null) return '';
+    if (n === 0) return '오늘';
+    if (n === 1) return '내일';
+    if (n > 1) return 'D-' + n;
+    return 'D+' + Math.abs(n);
+  }
+  function renderPlanList() {
+    var host = $('#dyPlanList');
+    if (!host) return;
+    host.textContent = '';
+    var head = $('#dyPlanHead');
+    var today = todayStr();
+    var rows;
+    if (S.dyDate) {
+      if (head) head.textContent = '🗓️ ' + mdLabel(S.dyDate) + ' (' + shortDow(S.dyDate) + ') 약속';
+      var back = el('button', 'plan-reset', '↩️ 다가오는 약속 보기');
+      back.type = 'button';
+      back.addEventListener('click', function () {
+        S.dyDate = '';
+        renderPlanCalendar();
+        renderPlanList();
+      });
+      host.appendChild(back);
+      rows = (S.plans || []).filter(function (p) { return String(p.plan_date || '') === S.dyDate; });
+    } else {
+      if (head) head.textContent = '🗓️ 다가오는 약속';
+      rows = (S.plans || []).filter(function (p) { return p.plan_date && p.plan_date >= today; })
+        .sort(function (a, b) {
+          if (a.plan_date !== b.plan_date) return a.plan_date < b.plan_date ? -1 : 1;
+          return Number(a.id) - Number(b.id);
+        });
+    }
+    if (!rows.length) {
+      host.appendChild(el('div', 'empty', S.dyDate
+        ? '이 날은 아직 약속이 없어요. 「＋ 약속/일정 추가」로 잡아 볼까요? 🗓️'
+        : '아직 잡힌 약속이 없어요. 「＋ 약속/일정 추가」로 첫 약속을 잡아 봐요 🗓️'));
+      return;
+    }
+    rows.forEach(function (p) { host.appendChild(planNode(p)); });
+  }
+  function planNode(p) {
+    var card = el('div', 'plan-card');
+    var dd = parseYMD(p.plan_date);
+    var left = el('div', 'pc-date');
+    left.appendChild(el('b', null, dd ? String(dd.getDate()) : '?'));
+    left.appendChild(el('span', null, dd ? (dd.getMonth() + 1) + '월 ' + shortDow(p.plan_date) : ''));
+    card.appendChild(left);
+
+    var body = el('div', 'pc-body');
+    var top = el('div', 'pc-top');
+    top.appendChild(el('b', 'pc-title', p.title || '약속'));
+    var lbl = planDdayLabel(p.plan_date);
+    if (lbl) top.appendChild(el('span', 'pc-dd' + (lbl === '오늘' ? ' today' : ''), lbl));
+    body.appendChild(top);
+    if (p.place) body.appendChild(el('div', 'pc-place', '📍 ' + p.place));
+    if (p.memo) body.appendChild(el('div', 'pc-memo', p.memo));
+
+    var foot = el('div', 'pc-foot');
+    foot.appendChild(el('span', 'pc-who', emojiOf(p.sender) + ' ' + nameOf(p.sender)));
+    var edit = el('button', 'pc-btn', '✏️');
+    edit.type = 'button';
+    edit.setAttribute('aria-label', '약속 고치기');
+    edit.addEventListener('click', function (e) { e.stopPropagation(); openPlanSheet(p); });
+    foot.appendChild(edit);
+    var del = el('button', 'pc-btn danger', '🗑');
+    del.type = 'button';
+    del.setAttribute('aria-label', '약속 지우기');
+    del.addEventListener('click', function (e) { e.stopPropagation(); deletePlan(p); });
+    foot.appendChild(del);
+    body.appendChild(foot);
+    card.appendChild(body);
+    card.addEventListener('click', function () { openPlanSheet(p); });
+    return card;
+  }
+
+  /* 약속 추가/고치기 시트 */
+  function openPlanSheet(p, presetDate) {
+    var body = $('#sheetBody');
+    body.textContent = '';
+    var wrap = el('div', 'plan-sheet');
+    wrap.appendChild(el('h3', null, p ? '✏️ 약속 고치기' : '🗓️ 약속/일정 추가'));
+
+    var f1 = el('div', 'f');
+    f1.appendChild(el('label', null, '날짜'));
+    var inDate = document.createElement('input');
+    inDate.type = 'date';
+    inDate.value = (p && p.plan_date) || presetDate || S.dyDate || todayStr();
+    f1.appendChild(inDate);
+    var quick = el('div');
+    quick.style.cssText = 'display:flex;gap:6px;margin-top:6px';
+    [['오늘', 0], ['내일', 1], ['다음 주', 7]].forEach(function (pair) {
+      var b = el('button', 'btn-ghost', pair[0]);
+      b.type = 'button';
+      b.style.cssText = 'padding:8px;font-size:12.5px;flex:1';
+      b.addEventListener('click', function () { inDate.value = addDays(todayStr(), pair[1]); });
+      quick.appendChild(b);
+    });
+    f1.appendChild(quick);
+    wrap.appendChild(f1);
+
+    var f2 = el('div', 'f');
+    f2.appendChild(el('label', null, '무슨 약속?'));
+    var inTitle = document.createElement('input');
+    inTitle.type = 'text';
+    inTitle.placeholder = '예: 경주 나들이, 은지 생일 저녁';
+    inTitle.maxLength = 60;
+    inTitle.value = (p && p.title) || '';
+    f2.appendChild(inTitle);
+    wrap.appendChild(f2);
+
+    var f3 = el('div', 'f');
+    f3.appendChild(el('label', null, '장소 (안 써도 돼요)'));
+    var inPlace = document.createElement('input');
+    inPlace.type = 'text';
+    inPlace.placeholder = '예: 황리단길, 집 앞';
+    inPlace.maxLength = 60;
+    inPlace.value = (p && p.place) || '';
+    f3.appendChild(inPlace);
+    wrap.appendChild(f3);
+
+    var f4 = el('div', 'f');
+    f4.appendChild(el('label', null, '메모 (안 써도 돼요)'));
+    var inMemo = document.createElement('textarea');
+    inMemo.placeholder = '몇 시에 만날지, 준비할 것 같은 것';
+    inMemo.style.minHeight = '76px';
+    inMemo.value = (p && p.memo) || '';
+    f4.appendChild(inMemo);
+    wrap.appendChild(f4);
+
+    var acts = el('div', 'acts');
+    var cancel = el('button', 'no', '취소');
+    cancel.type = 'button';
+    cancel.addEventListener('click', closeSheet);
+    var save = el('button', 'ok', p ? '고치기' : '추가');
+    save.type = 'button';
+    save.addEventListener('click', async function () {
+      var title = (inTitle.value || '').trim();
+      if (!inDate.value) { toast('날짜를 골라 주세요'); return; }
+      if (!title) { toast('무슨 약속인지 적어 주세요'); inTitle.focus(); return; }
+      save.disabled = true;
+      var row = {
+        plan_date: inDate.value,
+        title: title,
+        place: (inPlace.value || '').trim(),
+        memo: (inMemo.value || '').trim(),
+        updated_at: new Date().toISOString()
+      };
+      var r;
+      if (p) r = await sb.from('couple_plans').update(row).eq('id', p.id);
+      else {
+        row.room_code = S.code;
+        row.sender = S.me;
+        r = await sb.from('couple_plans').insert(row);
+      }
+      save.disabled = false;
+      if (r.error) { toast('저장 실패: ' + r.error.message); return; }
+      closeSheet();
+      toast(p ? '✏️ 약속을 고쳤어요' : '🗓️ 약속을 잡았어요');
+      S.dyDate = row.plan_date;
+      renderPlanCalendar();
+      await reloadPlans();
+    });
+    acts.appendChild(cancel); acts.appendChild(save);
+    wrap.appendChild(acts);
+    wrap.appendChild(el('p', 'dg-note', '잡아 둔 약속은 둘 다 보고 고칠 수 있어요. 달력에서 날짜를 톡 치면 그 날 약속만 모아 보여줘요.'));
+
+    body.appendChild(wrap);
+    openSheet();
+  }
+  async function deletePlan(p) {
+    var ok = window.confirm('이 약속을 지울까요?');
+    if (!ok) return;
+    var r = await sb.from('couple_plans').delete().eq('id', p.id);
+    if (r.error) { toast('삭제 실패: ' + r.error.message); return; }
+    toast('🗑 약속을 지웠어요');
+    await reloadPlans();
   }
 
   /* 일기 쓰기/고치기 시트 */
@@ -4333,7 +4754,8 @@
       if (r.error) { toast('저장 실패: ' + r.error.message); return; }
       closeSheet();
       toast(d ? '✏️ 일기를 고쳤어요' : '📖 오늘의 일기를 남겼어요');
-      if (S.feedMode !== 'diary') setFeedMode('diary');
+      if (S.tab === 'feed' && S.feedMode !== 'diary') setFeedMode('diary');
+      if (S.tab === 'diary') { S.dyDate = row.entry_date; renderPlanCalendar(); }
       reloadDiaries();
     });
     acts.appendChild(cancel); acts.appendChild(save);
@@ -4566,6 +4988,137 @@
     openSheet();
   }
 
+  /* ══════════════ 🎂 생년월일 · 띠 · 별자리 (v40) ══════════════ */
+  /* 설정에서 넣은 두 사람의 생년월일(couple_rooms.birth_a / birth_b)로
+     띠(12간지)·양력 별자리를 찾아 궁합 점수와 생일 D-day 를 계산한다.
+     계산은 전부 폰 안에서만 하고, 날짜가 바뀌면 자연히 새 값이 된다. */
+  var ZODIAC_NAMES = ['쥐', '소', '호랑이', '토끼', '용', '뱀', '말', '양', '원숭이', '닭', '개', '돼지'];
+  var ZODIAC_EMOJI = ['🐭', '🐮', '🐯', '🐰', '🐲', '🐍', '🐴', '🐑', '🐵', '🐔', '🐶', '🐷'];
+  /* 삼합(三合) · 육합(六合) · 충(沖) — 12간지 궁합의 기본 */
+  var ZODIAC_TRIAD = [[0, 4, 8], [1, 5, 9], [2, 6, 10], [3, 7, 11]];
+  var ZODIAC_YUKHAP = [[0, 1], [2, 11], [3, 10], [4, 9], [5, 8], [6, 7]];
+  var ZODIAC_CHUNG = [[0, 6], [1, 7], [2, 8], [3, 9], [4, 10], [5, 11]];
+  /* 양력 별자리 시작일 (월·일을 4자리 수로) */
+  var SIGN_STARTS = [
+    { from: 120, n: '물병자리', el: '공기', em: '♒' },
+    { from: 219, n: '물고기자리', el: '물', em: '♓' },
+    { from: 321, n: '양자리', el: '불', em: '♈' },
+    { from: 420, n: '황소자리', el: '흙', em: '♉' },
+    { from: 521, n: '쌍둥이자리', el: '공기', em: '♊' },
+    { from: 622, n: '게자리', el: '물', em: '♋' },
+    { from: 723, n: '사자자리', el: '불', em: '♌' },
+    { from: 823, n: '처녀자리', el: '흙', em: '♍' },
+    { from: 923, n: '천칭자리', el: '공기', em: '♎' },
+    { from: 1023, n: '전갈자리', el: '물', em: '♏' },
+    { from: 1123, n: '사수자리', el: '불', em: '♐' },
+    { from: 1222, n: '염소자리', el: '흙', em: '♑' }
+  ];
+  var EL_ORDER = ['불', '흙', '공기', '물'];
+  /* 원소 궁합 — 키는 EL_ORDER(불·흙·공기·물) 순서로 정렬한 'a-b' */
+  var EL_BOND = {
+    '불-불': { pts: 8, lb: '같은 불 기운 — 뜨겁게 통하지만 가끔 부딪혀요' },
+    '흙-흙': { pts: 8, lb: '같은 흙 기운 — 말없이도 편안한 사이' },
+    '공기-공기': { pts: 8, lb: '같은 공기 기운 — 대화가 끊이지 않는 사이' },
+    '물-물': { pts: 8, lb: '같은 물 기운 — 마음이 깊이 통하는 사이' },
+    '불-흙': { pts: 7, lb: '흙이 불을 품어 주는 사이' },
+    '불-공기': { pts: 10, lb: '공기가 불을 살리는 사이 — 같이 있으면 더 빛나요' },
+    '불-물': { pts: 2, lb: '불과 물 — 부딪히면 크게 타는 날, 말을 고르세요' },
+    '흙-공기': { pts: 4, lb: '공기와 흙 — 속도가 달라 서로 기다려 줘야 해요' },
+    '흙-물': { pts: 10, lb: '물이 흙을 적시는 사이 — 서로를 키워 주는 인연' },
+    '공기-물': { pts: 6, lb: '공기와 물 — 마음은 닿지만 표현이 달라요' }
+  };
+  function birthOf(side) {
+    var v = S.room ? String(S.room[side === 'b' ? 'birth_b' : 'birth_a'] || '') : '';
+    return parseYMD(v) ? v : '';
+  }
+  function zodiacIndexOf(year) { return ((Number(year) - 4) % 12 + 12) % 12; }
+  function zodiacOf(birth) {
+    var d = parseYMD(birth);
+    if (!d) return null;
+    var i = zodiacIndexOf(d.getFullYear());
+    return { i: i, n: ZODIAC_NAMES[i], em: ZODIAC_EMOJI[i], year: d.getFullYear() };
+  }
+  function signOfDate(birth) {
+    var d = parseYMD(birth);
+    if (!d) return null;
+    var md = (d.getMonth() + 1) * 100 + d.getDate();
+    var out = SIGN_STARTS[SIGN_STARTS.length - 1];        /* 1/1~1/19 는 염소자리 */
+    for (var i = 0; i < SIGN_STARTS.length; i++) {
+      if (md >= SIGN_STARTS[i].from) out = SIGN_STARTS[i];
+    }
+    return out;
+  }
+  function zodiacPairIn(pairs, a, b) {
+    for (var i = 0; i < pairs.length; i++) {
+      var p = pairs[i];
+      if ((p[0] === a && p[1] === b) || (p[0] === b && p[1] === a)) return true;
+    }
+    return false;
+  }
+  function sameTriad(a, b) {
+    for (var i = 0; i < ZODIAC_TRIAD.length; i++) {
+      var g = ZODIAC_TRIAD[i];
+      if (g.indexOf(a) >= 0 && g.indexOf(b) >= 0) return true;
+    }
+    return false;
+  }
+  function zodiacBond(a, b) {
+    if (a === b) return { pts: 8, k: 'same', lb: '같은 띠 — 닮아서 편하고, 가끔 고집이 부딪혀요' };
+    if (zodiacPairIn(ZODIAC_YUKHAP, a, b)) return { pts: 12, k: 'yukhap', lb: '육합의 짝 — 서로를 채워 주는 인연이에요' };
+    if (sameTriad(a, b)) return { pts: 14, k: 'triad', lb: '삼합의 인연 — 말이 잘 통하고 함께 있으면 편해요' };
+    if (zodiacPairIn(ZODIAC_CHUNG, a, b)) return { pts: 0, k: 'chung', lb: '충하는 띠 — 오늘은 말보다 행동으로 다가가요' };
+    return { pts: 6, k: 'ok', lb: '무난한 띠 궁합 — 한 발씩 물러서면 더 좋아요' };
+  }
+  function elementBond(a, b) {
+    var ia = EL_ORDER.indexOf(a), ib = EL_ORDER.indexOf(b);
+    if (ia > ib) { var t = a; a = b; b = t; }
+    return EL_BOND[a + '-' + b] || { pts: 5, lb: '무난한 기운' };
+  }
+  function coupleBirth() {
+    var A = birthOf('a'), B = birthOf('b');
+    if (!A || !B) return null;
+    var za = zodiacOf(A), zb = zodiacOf(B);
+    var sa = signOfDate(A), sb = signOfDate(B);
+    if (!za || !zb || !sa || !sb) return null;
+    return { A: A, B: B, za: za, zb: zb, sa: sa, sb: sb,
+      z: zodiacBond(za.i, zb.i), e: elementBond(sa.el, sb.el) };
+  }
+  /* 다음 생일까지 남은 날 (오늘이 생일이면 0) */
+  function nextBirthday(birth) {
+    var b = parseYMD(birth);
+    if (!b) return null;
+    var t = parseYMD(todayStr());
+    var y = t.getFullYear();
+    var cand = new Date(y, b.getMonth(), b.getDate());
+    if (ymd(cand) < todayStr()) cand = new Date(y + 1, b.getMonth(), b.getDate());
+    var days = dayDiff(todayStr(), ymd(cand));
+    return { date: ymd(cand), days: days, md: pad2(b.getMonth() + 1) + '.' + pad2(b.getDate()) };
+  }
+  function bdayShort(birth) {
+    var nb = nextBirthday(birth);
+    if (!nb) return '';
+    if (nb.days === 0) return '생일 오늘!';
+    if (nb.days === 1) return '생일 내일!';
+    return '생일 D-' + nb.days;
+  }
+  function birthdayChips() {
+    var rows = [];
+    ['a', 'b'].forEach(function (side) {
+      var b = birthOf(side);
+      if (!b) return;
+      var nb = nextBirthday(b);
+      var chip = el('span', 'bday-chip' + (side === S.me ? ' me' : '') + (nb && nb.days === 0 ? ' today' : ''));
+      chip.appendChild(el('b', null, '🎂 ' + emojiOf(side) + ' ' + nameOf(side)));
+      chip.appendChild(document.createTextNode(' ' + bdayShort(b)));
+      chip.title = nameOf(side) + ' 생일 ' + b.slice(5).replace('-', '.') + (nb ? ' · ' + nb.date.replace(/-/g, '.') : '');
+      rows.push(chip);
+    });
+    if (!rows.length) return null;
+    var wrap = el('div', 'bdays');
+    rows.forEach(function (r) { wrap.appendChild(r); });
+    return wrap;
+  }
+
   /* ══════════════ 🔮 오늘의 커플 운세 ══════════════ */
   var FORTUNE_COLORS = [
     { n: '코랄 핑크', c: '#ff7a90' }, { n: '라벤더', c: '#b39ddb' }, { n: '민트 그린', c: '#5fd3a8' },
@@ -4598,25 +5151,51 @@
     '연락 한 통이 관계의 온도를 올려요',
     '같이 웃은 일이 오래 기억에 남아요'
   ];
+  var FORTUNE_TIPS = [
+    '오늘은 먼저 안아 주는 쪽이 이겨요',
+    '사과는 짧게, 애정은 길게 말해 보세요',
+    '둘이 같은 걸 먹으면 기분이 맞춰져요',
+    '서운한 건 그날 안에 꺼내 두면 내일이 편해요',
+    '사진 한 장 남겨 두면 일주일 뒤에 또 웃게 돼요',
+    '상대의 말을 한 번 더 듣고 대답하면 오해가 줄어요',
+    '작은 선물보다 함께 있는 시간이 오늘의 약이에요'
+  ];
   function dailyFortune() {
     var day = todayStr();
-    var rnd = seededRandom(hash32(String(S.code || '') + '|' + day + '|v39'));
+    var rnd = seededRandom(hash32(String(S.code || '') + '|' + day + '|v40'));
+    var cb = coupleBirth();
+    var dayPts = 22 + Math.floor(rnd() * 25);            /* 그날의 기운 22~46 */
     var score = 68 + Math.floor(rnd() * 31);
+    /* 생년월일이 있으면 띠(삼합·육합·충) + 별자리 원소 + 그날 기운을 합쳐 58~99점 */
+    if (cb) score = Math.max(58, Math.min(99, 34 + cb.z.pts + cb.e.pts + dayPts));
     var color = pickOne(FORTUNE_COLORS, rnd);
     var item = pickOne(FORTUNE_ITEMS, rnd);
     var date = pickOne(FORTUNE_DATES, rnd);
     var lineA = pickOne(FORTUNE_LINES, rnd);
     var lineB = pickOne(FORTUNE_LINES, rnd);
     if (lineB === lineA) lineB = FORTUNE_LINES[(FORTUNE_LINES.indexOf(lineA) + 7) % FORTUNE_LINES.length];
-    return { day: day, score: score, color: color, item: item, date: date, lineA: lineA, lineB: lineB };
+    var advice = '';
+    if (cb) advice = cb.z.lb + '. ' + cb.e.lb + '. ' + pickOne(FORTUNE_TIPS, rnd);
+    return { day: day, score: score, color: color, item: item, date: date, lineA: lineA, lineB: lineB,
+      cb: cb, dayPts: dayPts, advice: advice };
   }
   function fortuneText(F) {
-    return '🔮 ' + (Number(F.day.slice(5, 7)) + '월 ' + Number(F.day.slice(8, 10)) + '일') + ' 우리 커플 운세\n' +
-      '오늘의 궁합 ' + F.score + '점\n' +
-      '행운 컬러 ' + F.color.n + ' · 행운 아이템 ' + F.item + '\n' +
+    var out = '🔮 ' + (Number(F.day.slice(5, 7)) + '월 ' + Number(F.day.slice(8, 10)) + '일') + ' 우리 커플 운세\n' +
+      '오늘의 궁합 ' + F.score + '점\n';
+    if (F.cb) {
+      out += emojiOf('a') + ' ' + nameOf('a') + ' ' + F.cb.za.year + '년 ' + F.cb.za.n + '띠 ' + F.cb.za.em +
+        ' · ' + F.cb.sa.em + ' ' + F.cb.sa.n + '\n' +
+        emojiOf('b') + ' ' + nameOf('b') + ' ' + F.cb.zb.year + '년 ' + F.cb.zb.n + '띠 ' + F.cb.zb.em +
+        ' · ' + F.cb.sb.em + ' ' + F.cb.sb.n + '\n' +
+        '띠 궁합 · ' + F.cb.z.lb + '\n' +
+        '별자리 궁합 · ' + F.cb.e.lb + '\n';
+    }
+    out += '행운 컬러 ' + F.color.n + ' · 행운 아이템 ' + F.item + '\n' +
       '추천 데이트 ' + F.date + '\n' +
       emojiOf('a') + ' ' + nameOf('a') + ': ' + F.lineA + '\n' +
       emojiOf('b') + ' ' + nameOf('b') + ': ' + F.lineB;
+    if (F.advice) out += '\n오늘의 한마디: ' + F.advice;
+    return out;
   }
   function renderFortune() {
     var host = $('#fortuneCard');
@@ -4633,7 +5212,11 @@
     var sc = el('div', 'fo-score');
     sc.appendChild(el('b', null, String(F.score)));
     sc.appendChild(el('span', null, '점'));
-    var cm = F.score >= 92 ? '오늘은 손잡고 다녀요' : F.score >= 84 ? '기분 좋은 하루' : F.score >= 76 ? '무난하고 포근한 날' : '천천히 가도 좋은 날';
+    var cm = F.score >= 92 ? '오늘은 손잡고 다녀요'
+      : F.score >= 84 ? '기분 좋은 하루'
+      : F.score >= 76 ? '무난하고 포근한 날'
+      : F.score >= 66 ? '천천히 가도 좋은 날'
+      : '오늘은 서로 배려가 필요해요';
     sc.appendChild(el('em', null, cm));
     box.appendChild(sc);
     var bar = el('div', 'fo-bar');
@@ -4641,6 +5224,28 @@
     fill.style.width = F.score + '%';
     bar.appendChild(fill);
     box.appendChild(bar);
+
+    /* 🎂 띠 · 별자리 — 두 사람 생년월일을 넣었을 때만 */
+    if (F.cb) {
+      var zb = el('div', 'fo-birth');
+      [['a', F.cb.za, F.cb.sa], ['b', F.cb.zb, F.cb.sb]].forEach(function (row) {
+        var side = row[0], z = row[1], s = row[2];
+        var line = el('div', 'fb-row');
+        line.appendChild(el('span', 'fb-who', emojiOf(side) + ' ' + nameOf(side)));
+        line.appendChild(el('span', 'fb-zod', z.year + '년 ' + z.n + '띠 ' + z.em));
+        line.appendChild(el('span', 'fb-sign', s.em + ' ' + s.n));
+        var nb = nextBirthday(birthOf(side));
+        if (nb) line.appendChild(el('span', 'fb-dd' + (nb.days === 0 ? ' today' : ''), nb.days === 0 ? '🎂 오늘!' : '🎂 D-' + nb.days));
+        zb.appendChild(line);
+      });
+      var b1 = el('div', 'fb-bond');
+      b1.appendChild(el('span', null, '띠 궁합 · ' + F.cb.z.lb));
+      zb.appendChild(b1);
+      var b2 = el('div', 'fb-bond el');
+      b2.appendChild(el('span', null, '별자리 궁합 · ' + F.cb.e.lb));
+      zb.appendChild(b2);
+      box.appendChild(zb);
+    }
 
     var rows = el('div', 'fo-rows');
     var r1 = el('div');
@@ -4671,6 +5276,21 @@
     lines.appendChild(p2);
     box.appendChild(lines);
 
+    if (F.advice) {
+      var adv = el('div', 'fo-advice');
+      adv.appendChild(el('strong', null, '💌 오늘의 한마디'));
+      adv.appendChild(el('p', null, F.advice));
+      box.appendChild(adv);
+    } else {
+      /* 생년월일이 없으면 넣는 길을 카드 안에서 바로 보여 준다 */
+      var hint = el('button', 'fo-hint');
+      hint.type = 'button';
+      hint.appendChild(el('b', null, '🎂 생년월일을 넣으면 띠·별자리까지 맞춰 봐요'));
+      hint.appendChild(el('span', null, '설정에서 두 사람 생일을 넣으면 궁합이 더 정밀해지고, 생일 D-day 도 함께 보여드려요'));
+      hint.addEventListener('click', openSettings);
+      box.appendChild(hint);
+    }
+
     var cp = el('button', 'fo-share', '📋 오늘의 운세 복사하기');
     cp.type = 'button';
     cp.addEventListener('click', function () {
@@ -4691,8 +5311,11 @@
     R: 7, C: 7, N: 49,
     TYPES: ['🐰', '🐻', '💖', '🍓', '⭐', '🎀'],
     grid: [], cells: [], score: 0, moves: 25, mode: 'moves', left: 60,
-    on: false, started: false, busy: false, sel: -1, combo: 0, timer: null, down: -1
+    on: false, started: false, busy: false, sel: -1, combo: 0, timer: null, down: -1,
+    sx: 0, sy: 0, swiped: false
   };
+  /* 손가락으로 밀면(Swipe) 그 방향 옆 블록과 바로 자리를 바꾸는 거리 (px) */
+  var G_SWIPE = 24;
   function gIdx(r, c) { return r * G.C + c; }
   function gRow(i) { return Math.floor(i / G.C); }
   function gCol(i) { return i % G.C; }
@@ -4895,7 +5518,7 @@
     G.on = true;
     G.started = false;
     G.busy = false;
-    G.score = 0; G.moves = 25; G.left = 60; G.combo = 0; G.sel = -1; G.down = -1;
+    G.score = 0; G.moves = 25; G.left = 60; G.combo = 0; G.sel = -1; G.down = -1; G.swiped = false;
     if (G.timer) { clearInterval(G.timer); G.timer = null; }
     gNewGrid();
     gPaint();
@@ -4918,7 +5541,7 @@
   }
   function gStart(mode) {
     G.mode = mode === 'time' ? 'time' : 'moves';
-    G.score = 0; G.moves = 25; G.left = 60; G.combo = 0; G.sel = -1; G.down = -1;
+    G.score = 0; G.moves = 25; G.left = 60; G.combo = 0; G.sel = -1; G.down = -1; G.swiped = false;
     G.busy = false; G.started = true;
     if (G.timer) { clearInterval(G.timer); G.timer = null; }
     gNewGrid();
@@ -4954,6 +5577,19 @@
       node = node.parentNode;
     }
     return -1;
+  }
+  /* 시작 칸 + 밀린 방향(20~30px)으로 갈 칸을 정한다. 판 밖이면 -1 */
+  function gSwipeTarget(from, dx, dy) {
+    if (from < 0 || from >= G.N) return -1;
+    if (Math.abs(dx) < G_SWIPE && Math.abs(dy) < G_SWIPE) return -1;
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      var c = gCol(from) + (dx > 0 ? 1 : -1);
+      if (c < 0 || c >= G.C) return -1;
+      return gIdx(gRow(from), c);
+    }
+    var r = gRow(from) + (dy > 0 ? 1 : -1);
+    if (r < 0 || r >= G.R) return -1;
+    return gIdx(r, gCol(from));
   }
   function gCollapse() {
     for (var c = 0; c < G.C; c++) {
@@ -5073,6 +5709,9 @@
       if (i < 0) return;
       e.preventDefault();
       G.down = i;
+      G.sx = e.clientX; G.sy = e.clientY; G.swiped = false;
+      /* 손가락이 판 밖으로 빠져나가도 움직임을 놓치지 않게 포인터를 붙잡아 둔다 */
+      try { if (board.setPointerCapture) board.setPointerCapture(e.pointerId); } catch (err) {}
       if (G.sel >= 0 && G.sel !== i && gAdjacent(G.sel, i)) {
         var a = G.sel;
         G.down = -1;
@@ -5082,10 +5721,25 @@
       if (G.sel === i) { gClearSel(); return; }
       gSetSel(i);
     });
+    /* 블록을 누른 채 24px 넘게 밀면 즉시 그 방향으로 교체 — 캔디크러쉬식 스와이프 */
+    board.addEventListener('pointermove', function (e) {
+      if (!G.on || !G.started || G.busy) return;
+      if (G.down < 0 || G.swiped) return;
+      var dx = e.clientX - G.sx, dy = e.clientY - G.sy;
+      var to = gSwipeTarget(G.down, dx, dy);
+      if (to < 0) return;
+      var from = G.down;
+      G.swiped = true;
+      G.down = -1;
+      gClearSel();
+      try { if (navigator.vibrate) navigator.vibrate(8); } catch (err) {}
+      gDoSwap(from, to);
+    });
     board.addEventListener('pointerup', function (e) {
       if (!G.on || !G.started || G.busy) return;
       var from = G.down;
       G.down = -1;
+      if (G.swiped) { G.swiped = false; return; }
       if (from < 0) return;
       var i = gIdxFromPoint(e.clientX, e.clientY);
       if (i >= 0 && i !== from && gAdjacent(from, i)) {
@@ -5093,7 +5747,7 @@
         gDoSwap(from, i);
       }
     });
-    board.addEventListener('pointercancel', function () { G.down = -1; });
+    board.addEventListener('pointercancel', function () { G.down = -1; G.swiped = false; });
     var closeBtn = $('#gameClose');
     if (closeBtn) closeBtn.addEventListener('click', closeGame);
     var again = $('#gameAgain');
