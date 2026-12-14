@@ -4667,6 +4667,7 @@
     if ($('#slotDetail')) $('#slotDetail').addEventListener('click', slotOpenDetail);
     if ($('#chatAnalyze')) $('#chatAnalyze').addEventListener('click', openTalkReport);
     bindGame();
+    bindLot();
     updateSndBtns();
     /* ☀️ 날씨 — 앱을 켜 둔 채 15분이 넘으면 「우리」 탭에서 조용히 다시 받아 온다 */
     setInterval(function () {
@@ -6567,6 +6568,64 @@
     sndBeep(2093, end, 0.55, 0.16, 'sine');
     sndBeep(1046.5, end, 0.5, 0.3, 'triangle');
   }
+  /* ⑦ v52 — 🪙 하트 코인: 반짝이는 세 음 */
+  function sfxCoin() {
+    if (!SND.sfxOn) return;
+    var c = sndCtx();
+    if (!c) return;
+    var t = c.currentTime + 0.01;
+    sndBeep(1318.51, t, 0.16, 0.42, 'triangle');
+    sndBeep(1760, t + 0.06, 0.2, 0.32, 'sine');
+    sndBeep(2637, t + 0.11, 0.22, 0.16, 'sine');
+  }
+  /* ⑧ v52 — 💓 심장 박동: 복권 당첨 두 칸이 먼저 드러날 때 두근두근 (쿵-쿵 · 쿵-쿵) */
+  function sfxHeart() {
+    if (!SND.sfxOn) return;
+    var c = sndCtx();
+    if (!c) return;
+    var t = c.currentTime + 0.01;
+    [0, 0.26, 0.66, 0.92].forEach(function (off, k) {
+      var o = c.createOscillator(), g = c.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(96, t + off);
+      o.frequency.exponentialRampToValueAtTime(42, t + off + 0.2);
+      g.gain.setValueAtTime(0.0001, t + off);
+      g.gain.exponentialRampToValueAtTime(k % 2 === 0 ? 0.6 : 0.42, t + off + 0.018);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + off + 0.28);
+      o.connect(g); g.connect(SND.sfxGain);
+      o.start(t + off); o.stop(t + off + 0.32);
+    });
+  }
+  /* ⑨ v52 — 🎉 복권 당첨: 올라가는 팡파르 + 코인 */
+  function sfxWin() {
+    if (!SND.sfxOn) return;
+    var c = sndCtx();
+    if (!c) return;
+    var t = c.currentTime + 0.02;
+    [783.99, 1046.5, 1318.51, 1567.98].forEach(function (f, i) {
+      sndBeep(f, t + i * 0.075, 0.3, 0.34, 'triangle');
+      sndBeep(f * 2, t + i * 0.075, 0.18, 0.1, 'sine');
+    });
+    sndBeep(2093, t + 0.34, 0.5, 0.16, 'sine');
+    sfxCoin();
+  }
+  /* ⑩ v52 — 아이템 사용: 묵직한 「퉁」 + 반짝 */
+  function sfxItem() {
+    if (!SND.sfxOn) return;
+    var c = sndCtx();
+    if (!c) return;
+    var t = c.currentTime + 0.01;
+    var o = c.createOscillator(), g = c.createGain();
+    o.type = 'square';
+    o.frequency.setValueAtTime(230, t);
+    o.frequency.exponentialRampToValueAtTime(78, t + 0.16);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.34, t + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+    o.connect(g); g.connect(SND.sfxGain);
+    o.start(t); o.stop(t + 0.24);
+    sndBeep(1567.98, t + 0.05, 0.22, 0.22, 'sine');
+  }
 
   /* ── 배경음(BGM): 8마디(64개 8분음표) 루프 — 부드러운 마림바·신스 ── */
   var BGM_BPM = 108;
@@ -6685,6 +6744,845 @@
       s.textContent = SND.sfxOn ? '🔊 효과음' : '🔈 효과음';
       s.setAttribute('aria-pressed', SND.sfxOn ? 'true' : 'false');
     }
+    /* v52 — 복권 화면의 효과음 버튼도 같은 상태를 보여 준다 */
+    var ls = $('#lotSndSfx');
+    if (ls) {
+      ls.classList.toggle('off', !SND.sfxOn);
+      ls.textContent = SND.sfxOn ? '🔊 효과음' : '🔈 효과음';
+      ls.setAttribute('aria-pressed', SND.sfxOn ? 'true' : 'false');
+    }
+  }
+
+  /* ══════════════ 🎟️ 커플 복권 + 🪙 하트 코인 상점 (v52) ══════════════
+     · 복권 6칸 중 같은 그림 2칸이 당첨. 손가락으로 은박을 긁어 65% 넘기면 자동 오픈.
+     · 당첨 그림(6종)마다 하트 코인 액수가 다르고, 코인은 이 기기 localStorage 에만 저장한다
+       (DB 스키마는 건드리지 않는다 — 은지 폰과는 각자 모은다).
+     · 코인으로 흑곰팡 아이템(🖤 흑곰 폭탄 · 🧙‍♀️ 토끼마녀 폭탄 · ⏱️ +3수)을 사서
+       판 위 퀵 바에서 1탭으로 쓴다.
+     · 하루 무료 3장 + 🐻 흑곰팡 1,500점마다 보너스 1장(최대 3장 보관). */
+  var LOT_FREE = 3;              /* 하루 무료 복권 */
+  var LOT_BONUS_MAX = 3;         /* 모아 둘 수 있는 보너스 복권 */
+  var LOT_PANG_SCORE = 1500;     /* 흑곰팡 한 판에서 이 점수를 넘기면 보너스 1장 */
+  var LOT_REVEAL_PCT = 65;       /* 이만큼 긁으면 오픈 */
+  var LOT_PAIR_PCT = 55;         /* 당첨 두 칸이 각각 이만큼 드러나면 심장 박동 */
+  var LOT_BRUSH = 30;            /* 손가락 브러시 지름(px) */
+  var LOT_HOLD_MAX = 9;          /* 아이템 종류별 최대 보유 */
+  /* 복권 그림 6종 = 팡 블록 일러스트 그대로 (토끼·흑곰·하트·딸기·별·리본) */
+  var LOT_SYM = [
+    { art: 'assets/tile-0.png', name: '토끼', coins: 20, tier: '토끼 럭키', w: 26 },
+    { art: 'assets/tile-1.png', name: '흑곰', coins: 35, tier: '흑곰 꿀단지', w: 22 },
+    { art: 'assets/tile-2.png', name: '하트', coins: 50, tier: '하트 두근두근', w: 18 },
+    { art: 'assets/tile-3.png', name: '딸기', coins: 65, tier: '딸기 스윗', w: 14 },
+    { art: 'assets/tile-4.png', name: '별', coins: 100, tier: '별빛 잭팟', w: 12 },
+    { art: 'assets/tile-5.png', name: '리본', coins: 150, tier: '리본 대박', w: 8 }
+  ];
+  var LOT_MSG = [
+    '토끼가 두 마리! 가볍게 럭키한 한 장이에요',
+    '흑곰이 두 마리! 꿀단지가 통째로 터졌어요',
+    '하트가 두 개! 두근두근 당첨이에요',
+    '딸기가 두 알! 달콤한 코인이 쌓여요',
+    '별이 두 개! 오늘은 별빛 잭팟이에요',
+    '리본이 두 개! 오늘 제일 큰 대박이에요'
+  ];
+  /* 상점 3종 — 흑곰팡에서 바로 쓰는 아이템 */
+  var LOT_ITEM = [
+    { id: 'bear', name: '흑곰 폭탄', price: 40, art: 'assets/bomb-bear.png',
+      lb: '흑곰', desc: '보드에 흑곰 폭탄 즉시 투하 · 한 줄 통째로 쾅!' },
+    { id: 'witch', name: '토끼마녀 폭탄', price: 90, art: 'assets/bomb-witch.png',
+      lb: '마녀', desc: '3×3 + 같은 블록 전부 대폭발!' },
+    { id: 'moves', name: '+3수 추가', price: 60, art: '', em: '⏱️',
+      lb: '+3수', desc: '남은 이동 +3회 즉시 충전 (타임어택은 +5초)' }
+  ];
+  var LOT = {
+    key: '', coins: 0, inv: { bear: 0, witch: 0, moves: 0 },
+    day: '', used: 0, bonus: 0, total: 0, best: 0,
+    cells: [], pair: 0, started: false, revealed: false, glow: false, spent: false,
+    w: 0, h: 0, gw: 0, gh: 0, grid: null, dpr: 1, drawn: 0, tickAt: 0
+  };
+  var LOT_ART = {};
+  (function lotPreload() {
+    if (typeof Image === 'undefined') return;     /* quickjs 점검 스크립트에서는 그림 없이도 돈다 */
+    ['avatar-rabbit', 'avatar-bear', 'pang-icon'].forEach(function (n) {
+      var im = new Image();
+      im.onload = function () {
+        LOT_ART[n] = im;
+        /* 아직 한 번도 안 긁은 카드면 커플 일러스트까지 다시 그린다 */
+        if (LOT.started && !LOT.drawn) lotFoilPaint();
+      };
+      im.src = 'assets/' + n + '.png?v=52';
+    });
+  })();
+
+  function lotById(id) { return document.getElementById(id); }
+  function lotKey() { return 'cd_lot52_' + safeRoomKey(S.code || 'room') + '_' + (S.me === 'b' ? 'b' : 'a'); }
+  function lotEnsure() {
+    var k = lotKey();
+    if (LOT.key === k) { lotRollDay(); return; }
+    LOT.key = k;
+    var j = null;
+    try { j = JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { j = null; }
+    LOT.coins = j && j.coins > 0 ? Math.floor(j.coins) : 0;
+    LOT.inv = { bear: 0, witch: 0, moves: 0 };
+    if (j && j.inv) ['bear', 'witch', 'moves'].forEach(function (t) {
+      LOT.inv[t] = Math.max(0, Math.min(LOT_HOLD_MAX, Math.floor(j.inv[t] || 0)));
+    });
+    LOT.day = j && typeof j.day === 'string' ? j.day : '';
+    LOT.used = j && j.used > 0 ? Math.floor(j.used) : 0;
+    LOT.bonus = j && j.bonus > 0 ? Math.min(LOT_BONUS_MAX, Math.floor(j.bonus)) : 0;
+    LOT.total = j && j.total > 0 ? Math.floor(j.total) : 0;
+    LOT.best = j && j.best > 0 ? Math.floor(j.best) : 0;
+    lotRollDay();
+  }
+  function lotSave() {
+    try {
+      localStorage.setItem(LOT.key || lotKey(), JSON.stringify({
+        coins: LOT.coins, inv: LOT.inv, day: LOT.day, used: LOT.used,
+        bonus: LOT.bonus, total: LOT.total, best: LOT.best
+      }));
+    } catch (e) {}
+  }
+  function lotRollDay() {
+    var t = todayStr();
+    if (LOT.day !== t) { LOT.day = t; LOT.used = 0; lotSave(); }
+  }
+  function lotFreeLeft() { lotEnsure(); return Math.max(0, LOT_FREE - LOT.used); }
+  function lotTickets() { return lotFreeLeft() + LOT.bonus; }
+  function lotTakeTicket() {
+    lotEnsure();
+    if (LOT.used < LOT_FREE) { LOT.used++; lotSave(); lotSync(); return 'free'; }
+    if (LOT.bonus > 0) { LOT.bonus--; lotSave(); lotSync(); return 'bonus'; }
+    return '';
+  }
+  function lotAddCoins(n) {
+    lotEnsure();
+    LOT.coins = Math.max(0, LOT.coins + Math.round(n || 0));
+    lotSave(); lotSync();
+  }
+  /* 🐻 흑곰팡 한 판이 끝날 때 — 1,500점을 넘기면 보너스 복권 1장 */
+  function lotGrantBonus(n) {
+    lotEnsure();
+    if (LOT.bonus >= LOT_BONUS_MAX) return false;
+    LOT.bonus = Math.min(LOT_BONUS_MAX, LOT.bonus + (n || 1));
+    lotSave(); lotSync();
+    return true;
+  }
+  function lotTakeItem(kind) {
+    lotEnsure();
+    if (!LOT.inv[kind]) return false;
+    LOT.inv[kind]--;
+    lotSave(); lotSync();
+    return true;
+  }
+
+  /* ── 카드 한 장 뽑기: 같은 그림 2칸 + 서로 다른 그림 4칸 ── */
+  function lotPickPair() {
+    var tot = 0, i;
+    for (i = 0; i < LOT_SYM.length; i++) tot += LOT_SYM[i].w;
+    var r = Math.random() * tot;
+    for (i = 0; i < LOT_SYM.length; i++) { r -= LOT_SYM[i].w; if (r < 0) return i; }
+    return 0;
+  }
+  function lotRoll() {
+    var pair = lotPickPair(), others = [], i;
+    for (i = 0; i < LOT_SYM.length; i++) if (i !== pair) others.push(i);
+    for (i = others.length - 1; i > 0; i--) {            /* 나머지 4칸은 서로 다른 그림 — 두 쌍이 생기지 않게 */
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = others[i]; others[i] = others[j]; others[j] = t;
+    }
+    var cells = [pair, pair].concat(others.slice(0, 4));
+    for (i = cells.length - 1; i > 0; i--) {
+      var k = Math.floor(Math.random() * (i + 1));
+      var tmp = cells[i]; cells[i] = cells[k]; cells[k] = tmp;
+    }
+    LOT.cells = cells;
+    LOT.pair = pair;
+    return cells;
+  }
+
+  /* ── 긁힌 면적 계산용 격자 (캔버스 픽셀 대신 눈금으로 — 가볍고 검증이 쉽다) ── */
+  function lotGridReset() {
+    var cv = lotById('lotFoil');
+    LOT.w = cv ? Math.max(1, Math.round(cv.clientWidth)) : 320;
+    LOT.h = cv ? Math.max(1, Math.round(cv.clientHeight)) : 300;
+    LOT.gw = 30;
+    LOT.gh = Math.max(8, Math.round(LOT.gw * LOT.h / LOT.w));
+    LOT.grid = new Uint8Array(LOT.gw * LOT.gh);
+    LOT.drawn = 0;
+    LOT.tickAt = 0;
+  }
+  function lotMarkDot(x, y, r) {
+    if (!LOT.grid) return;
+    var cw = LOT.w / LOT.gw, ch = LOT.h / LOT.gh;
+    var c0 = Math.max(0, Math.floor((x - r) / cw)), c1 = Math.min(LOT.gw - 1, Math.floor((x + r) / cw));
+    var r0 = Math.max(0, Math.floor((y - r) / ch)), r1 = Math.min(LOT.gh - 1, Math.floor((y + r) / ch));
+    for (var gy = r0; gy <= r1; gy++) {
+      for (var gx = c0; gx <= c1; gx++) {
+        var dx = (gx + 0.5) * cw - x, dy = (gy + 0.5) * ch - y;
+        if (dx * dx + dy * dy > r * r) continue;
+        var gi = gy * LOT.gw + gx;
+        if (!LOT.grid[gi]) { LOT.grid[gi] = 1; LOT.drawn++; }
+      }
+    }
+  }
+  /* 선분 위를 일정 간격으로 찍어 손가락 궤적 전체를 칠한다 */
+  function lotMarkLine(x0, y0, x1, y1, r) {
+    var dx = x1 - x0, dy = y1 - y0;
+    var dist = Math.sqrt(dx * dx + dy * dy);
+    var step = Math.max(3, r * 0.6);
+    var n = Math.max(1, Math.ceil(dist / step));
+    for (var i = 0; i <= n; i++) lotMarkDot(x0 + dx * i / n, y0 + dy * i / n, r);
+  }
+  function lotPct() {
+    var n = LOT.gw * LOT.gh;
+    if (!n || !LOT.grid) return 0;
+    return Math.round((LOT.drawn / n) * 1000) / 10;
+  }
+  function lotCellPct(i) {
+    if (!LOT.grid || i < 0 || i > 5) return 0;
+    var cols = LOT.gw / 3, rows = LOT.gh / 2;
+    var cx = i % 3, cy = Math.floor(i / 3);
+    var x0 = Math.round(cx * cols), x1 = Math.round((cx + 1) * cols);
+    var y0 = Math.round(cy * rows), y1 = Math.round((cy + 1) * rows);
+    var hit = 0, tot = 0;
+    for (var y = y0; y < y1; y++) {
+      for (var x = x0; x < x1; x++) { tot++; if (LOT.grid[y * LOT.gw + x]) hit++; }
+    }
+    return tot ? Math.round((hit / tot) * 1000) / 10 : 0;
+  }
+  function lotPairPct() {
+    var a = -1, b = -1, i;
+    for (i = 0; i < 6; i++) {
+      if (LOT.cells[i] !== LOT.pair) continue;
+      if (a < 0) a = i; else if (b < 0) b = i;
+    }
+    if (a < 0 || b < 0) return 0;
+    return Math.min(lotCellPct(a), lotCellPct(b));
+  }
+
+  /* ── 은박(포일) 그리기 — 로즈골드 + 커플 일러스트 ── */
+  function lotRoundRect(x, rx, ry, rw, rh, r) {
+    x.beginPath();
+    x.moveTo(rx + r, ry);
+    x.lineTo(rx + rw - r, ry); x.quadraticCurveTo(rx + rw, ry, rx + rw, ry + r);
+    x.lineTo(rx + rw, ry + rh - r); x.quadraticCurveTo(rx + rw, ry + rh, rx + rw - r, ry + rh);
+    x.lineTo(rx + r, ry + rh); x.quadraticCurveTo(rx, ry + rh, rx, ry + rh - r);
+    x.lineTo(rx, ry + r); x.quadraticCurveTo(rx, ry, rx + r, ry);
+    x.closePath();
+  }
+  function lotStar(x, cx, cy, r, fill) {
+    x.save();
+    x.beginPath();
+    for (var i = 0; i < 8; i++) {
+      var ang = (Math.PI / 4) * i - Math.PI / 2;
+      var rad = i % 2 ? r * 0.36 : r;
+      var px = cx + Math.cos(ang) * rad, py = cy + Math.sin(ang) * rad;
+      if (i === 0) x.moveTo(px, py); else x.lineTo(px, py);
+    }
+    x.closePath();
+    x.fillStyle = fill || 'rgba(255,255,255,.8)';
+    x.fill();
+    x.restore();
+  }
+  function lotArt(x, img, cx, cy, size, rot, alpha) {
+    if (!img) return;
+    x.save();
+    x.globalAlpha = alpha;
+    x.translate(cx, cy);
+    if (rot) x.rotate(rot);
+    lotRoundRect(x, -size / 2, -size / 2, size, size, size * 0.3);
+    x.clip();                                   /* 네모 난 사진 배경이 보이지 않게 둥글게 */
+    try { x.drawImage(img, -size / 2, -size / 2, size, size); } catch (e) {}
+    x.restore();
+  }
+  function lotFoilPaint() {
+    var cv = lotById('lotFoil');
+    if (!cv) return;
+    var w = LOT.w = Math.max(1, Math.round(cv.clientWidth));
+    var h = LOT.h = Math.max(1, Math.round(cv.clientHeight));
+    if (w < 40 || h < 40) return;                 /* 아직 화면에 안 붙었으면 다음 기회에 */
+    var dpr = LOT.dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+    cv.width = Math.round(w * dpr);
+    cv.height = Math.round(h * dpr);
+    var x = cv.getContext('2d');
+    if (!x) return;
+    x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    x.clearRect(0, 0, w, h);
+    /* ① 로즈골드 그라데이션 */
+    var g = x.createLinearGradient(0, 0, w * 0.85, h);
+    g.addColorStop(0, '#ffd6e8');
+    g.addColorStop(0.26, '#f2a6c6');
+    g.addColorStop(0.5, '#ffe0b6');
+    g.addColorStop(0.74, '#eba0c4');
+    g.addColorStop(1, '#ffcba6');
+    x.fillStyle = g;
+    x.fillRect(0, 0, w, h);
+    /* ② 대각선 광택 밴드 */
+    for (var i = -2; i < 7; i++) {
+      var bx = i * (w / 3.2);
+      x.beginPath();
+      x.moveTo(bx, 0); x.lineTo(bx + w * 0.14, 0);
+      x.lineTo(bx + w * 0.14 - h * 0.42, h); x.lineTo(bx - h * 0.42, h);
+      x.closePath();
+      x.fillStyle = (i % 2 === 0) ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.09)';
+      x.fill();
+    }
+    /* ③ 금속 점결 (아주 옅은 점 — 은박 느낌) */
+    x.fillStyle = 'rgba(255,255,255,0.16)';
+    for (var d = 0; d < 520; d++) {
+      var dx = ((d * 71) % 100) / 100 * w, dy = ((d * 37) % 100) / 100 * h;
+      x.fillRect(dx, dy, 1.2, 1.2);
+    }
+    /* ④ 반짝이 */
+    for (var s = 0; s < 24; s++) {
+      var sx = ((s * 97) % 100) / 100 * w, sy = ((s * 61) % 100) / 100 * h;
+      var r = 2.5 + ((s * 37) % 5);
+      lotStar(x, sx, sy, r, 'rgba(255,255,255,' + (0.34 + (s % 4) * 0.11).toFixed(2) + ')');
+    }
+    /* ⑤ 가장자리 비네트 — 가운데가 밝게 보이도록 살짝 눌러 준다 */
+    var vg = x.createRadialGradient(w * 0.5, h * 0.45, Math.min(w, h) * 0.18, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
+    vg.addColorStop(0, 'rgba(214,110,155,0)');
+    vg.addColorStop(1, 'rgba(196,86,133,0.32)');
+    x.fillStyle = vg;
+    x.fillRect(0, 0, w, h);
+    /* ⑤-1 토끼·흑곰 얼굴을 은은하게 (커플 테마) */
+    lotArt(x, LOT_ART['avatar-rabbit'], w * 0.13, h * 0.18, Math.min(66, w * 0.21), -0.16, 0.46);
+    lotArt(x, LOT_ART['avatar-bear'], w * 0.87, h * 0.2, Math.min(66, w * 0.21), 0.15, 0.46);
+    lotArt(x, LOT_ART['avatar-rabbit'], w * 0.11, h * 0.84, Math.min(48, w * 0.16), 0.12, 0.3);
+    lotArt(x, LOT_ART['avatar-bear'], w * 0.89, h * 0.82, Math.min(48, w * 0.16), -0.12, 0.3);
+    /* ⑥ 가운데 커플 배지 */
+    var bw = Math.min(w * 0.76, 250), bh = Math.min(66, h * 0.22);
+    var bxx = (w - bw) / 2, byy = (h - bh) / 2;
+    lotRoundRect(x, bxx, byy, bw, bh, 18);
+    x.fillStyle = 'rgba(255,255,255,0.74)';
+    x.fill();
+    x.strokeStyle = 'rgba(255,255,255,0.96)';
+    x.lineWidth = 1.5;
+    x.stroke();
+    var icSize = Math.min(44, bh - 18);
+    if (LOT_ART['pang-icon']) {
+      x.save();
+      lotRoundRect(x, bxx + 9, byy + (bh - icSize) / 2, icSize, icSize, 12);
+      x.clip();
+      try { x.drawImage(LOT_ART['pang-icon'], bxx + 9, byy + (bh - icSize) / 2, icSize, icSize); } catch (e) {}
+      x.restore();
+      lotRoundRect(x, bxx + 9, byy + (bh - icSize) / 2, icSize, icSize, 12);
+      x.strokeStyle = 'rgba(255,255,255,0.9)'; x.lineWidth = 1.2; x.stroke();
+    }
+    x.textAlign = 'left';
+    x.textBaseline = 'middle';
+    x.fillStyle = '#a3265b';
+    x.font = '900 13.5px -apple-system, system-ui, "Helvetica Neue", sans-serif';
+    x.fillText('토끼와 흑곰', bxx + icSize + 20, byy + bh * 0.38);
+    x.fillStyle = 'rgba(163,38,91,0.68)';
+    x.font = '800 9px -apple-system, system-ui, "Helvetica Neue", sans-serif';
+    x.fillText('LUCKY COUPLE TICKET', bxx + icSize + 20, byy + bh * 0.66);
+  }
+
+  /* ── 복권 화면 뼈대 (한 번만 만든다) ── */
+  function lotBuild() {
+    var host = lotById('lotBody');
+    if (!host || host.getAttribute('data-built')) return;
+    host.setAttribute('data-built', '1');
+    host.textContent = '';
+    var head = el('div', 'lot-head');
+    head.appendChild(el('b', 'lot-tick', '🎟️ 오늘 무료 3/3장'));
+    head.firstChild.id = 'lotTickTop';
+    host.appendChild(head);
+    host.appendChild(el('p', 'lot-sub', '6칸 중 같은 그림 2칸이 나오면 당첨! 긁어서 🪙 하트 코인을 모아요.'));
+    var card = el('div', 'lot-card');
+    card.id = 'lotCard';
+    var grid = el('div', 'lot-grid');
+    grid.id = 'lotGrid';
+    grid.setAttribute('role', 'group');
+    grid.setAttribute('aria-label', '복권 6칸');
+    card.appendChild(grid);
+    var cv = document.createElement('canvas');
+    cv.className = 'lot-foil';
+    cv.id = 'lotFoil';
+    cv.setAttribute('aria-label', '은박을 긁는 화면');
+    card.appendChild(cv);
+    var emp = el('div', 'lot-empty');
+    emp.id = 'lotEmpty';
+    emp.hidden = true;
+    card.appendChild(emp);
+    var hint = el('div', 'lot-hint', '✋ 손가락으로 긁어 주세요 · 65% 넘으면 오픈!');
+    hint.id = 'lotHint';
+    card.appendChild(hint);
+    host.appendChild(card);
+
+    var res = el('div', 'lot-result');
+    res.id = 'lotResult';
+    res.hidden = true;
+    res.setAttribute('aria-live', 'polite');
+    host.appendChild(res);
+
+    var acts = el('div', 'lot-acts');
+    var sweep = el('button', 'lot-btn sweep', '⚡ 쓱 긁기');
+    sweep.type = 'button'; sweep.id = 'lotSweep';
+    sweep.setAttribute('data-bound', '1');
+    sweep.addEventListener('click', lotSweepAll);
+    acts.appendChild(sweep);
+    var next = el('button', 'lot-btn next', '🎟️ 한 장 더');
+    next.type = 'button'; next.id = 'lotNext'; next.hidden = true;
+    next.setAttribute('data-bound', '1');
+    next.addEventListener('click', lotNextCard);
+    acts.appendChild(next);
+    host.appendChild(acts);
+
+    var shop = el('div', 'lot-shop');
+    shop.id = 'lotShop';
+    var sh = el('div', 'lot-sh-head');
+    sh.appendChild(el('h3', null, '🪙 하트 코인 상점'));
+    sh.appendChild(el('span', null, '흑곰팡에서 1탭으로 쓰는 아이템'));
+    shop.appendChild(sh);
+    var list = el('div');
+    list.id = 'lotShopList';
+    LOT_ITEM.forEach(function (it) {
+      var row = el('div', 'lot-item');
+      row.setAttribute('data-item', it.id);
+      if (it.art) {
+        var im = document.createElement('img');
+        im.src = it.art + '?v=52';
+        im.alt = '';
+        im.draggable = false;
+        row.appendChild(im);
+      } else {
+        row.appendChild(el('span', 'li-em', it.em || '⏱️'));
+      }
+      var tx = el('div', 'li-tx');
+      tx.appendChild(el('b', null, it.name));
+      tx.appendChild(el('span', null, it.desc));
+      var hv = el('i', 'li-have', '보유 0개');
+      hv.id = 'lotHave-' + it.id;
+      tx.appendChild(hv);
+      row.appendChild(tx);
+      var buy = el('button', null, '🪙 ' + it.price);
+      buy.type = 'button';
+      buy.id = 'lotBuy-' + it.id;
+      buy.setAttribute('aria-label', it.name + ' ' + it.price + '코인에 사기');
+      buy.addEventListener('click', function () { lotBuy(it.id); });
+      row.appendChild(buy);
+      list.appendChild(row);
+    });
+    shop.appendChild(list);
+    host.appendChild(shop);
+    host.appendChild(el('p', 'lot-foot',
+      '코인과 아이템은 이 폰에 저장돼요(방·사람별). 🐻 흑곰팡에서 한 판에 1,500점을 넘기면 보너스 복권 +1장 — 하루 무료 3장과 따로 모여요(최대 3장).'));
+  }
+
+  /* ── 화면 상태 맞추기 (코인·복권 수·상점 버튼·퀵 바) ── */
+  function lotSync() {
+    lotEnsure();
+    var coins = fmtNum(LOT.coins);
+    ['gameCoins', 'lotCoins'].forEach(function (id) {
+      var n = lotById(id);
+      if (n) n.textContent = '🪙 ' + coins;
+    });
+    var free = lotFreeLeft(), ticket = lotTickets();
+    var top = lotById('lotTickTop');
+    if (top) {
+      top.textContent = ticket > 0
+        ? ('🎟️ 오늘 무료 ' + free + '/' + LOT_FREE + '장' + (LOT.bonus ? ' · 보너스 ' + LOT.bonus + '장' : ''))
+        : '🎟️ 오늘 복권을 다 썼어요';
+      top.classList.toggle('low', ticket === 0);
+    }
+    LOT_ITEM.forEach(function (it) {
+      var have = lotById('lotHave-' + it.id);
+      if (have) have.textContent = '보유 ' + LOT.inv[it.id] + '개';
+      var buy = lotById('lotBuy-' + it.id);
+      if (buy) buy.disabled = LOT.inv[it.id] >= LOT_HOLD_MAX;
+    });
+    renderQuickBar();
+  }
+  function lotCoinPulse() {
+    ['gameCoins', 'lotCoins'].forEach(function (id) {
+      var n = lotById(id);
+      if (!n) return;
+      n.classList.remove('hit');
+      void n.offsetWidth;
+      n.classList.add('hit');
+      setTimeout(function () { n.classList.remove('hit'); }, 520);
+    });
+  }
+
+  /* ── 카드 한 장 깔기 ── */
+  function lotDeal() {
+    lotBuild();
+    lotEnsure();
+    var grid = lotById('lotGrid');
+    var card = lotById('lotCard');
+    if (!grid || !card) return false;
+    var cells = lotRoll();
+    grid.textContent = '';
+    cells.forEach(function (t, i) {
+      var c = el('div', 'lot-cell');
+      c.setAttribute('data-i', String(i));
+      var im = document.createElement('img');
+      im.src = LOT_SYM[t].art + '?v=52';
+      im.alt = LOT_SYM[t].name;
+      im.draggable = false;
+      c.appendChild(im);
+      c.appendChild(el('span', 'lc-pt', '🪙 ' + LOT_SYM[t].coins));
+      grid.appendChild(c);
+    });
+    var emp = lotById('lotEmpty');
+    if (emp) emp.hidden = true;
+    var cv = lotById('lotFoil');
+    if (cv) cv.classList.remove('gone');
+    card.classList.remove('glow', 'locked', 'empty');
+    LOT.started = true;
+    LOT.revealed = false;
+    LOT.glow = false;
+    LOT.spent = false;
+    lotGridReset();
+    lotFoilPaint();
+    var hint = lotById('lotHint');
+    if (hint) hint.classList.remove('gone');
+    var res = lotById('lotResult');
+    if (res) { res.hidden = true; res.textContent = ''; }
+    var sweep = lotById('lotSweep');
+    if (sweep) sweep.hidden = false;
+    var next = lotById('lotNext');
+    if (next) next.hidden = true;
+    lotBindFoil();
+    lotSync();
+    return true;
+  }
+  function lotNoTicket() {
+    var grid = lotById('lotGrid');
+    if (grid) grid.textContent = '';
+    var card0 = lotById('lotCard');
+    if (card0) card0.classList.add('empty');
+    var cv = lotById('lotFoil');
+    if (cv) cv.classList.add('gone');
+    var emp = lotById('lotEmpty');
+    if (emp) {
+      emp.hidden = false;
+      emp.textContent = '';
+      emp.appendChild(el('b', null, '오늘 복권을 다 썼어요'));
+      emp.appendChild(el('span', null, '🐻 흑곰팡에서 한 판에 1,500점을 넘기면 보너스 복권 +1장 (최대 3장)'));
+      emp.appendChild(el('span', null, '무료 3장은 내일 0시에 다시 채워져요'));
+    }
+    var sweep = lotById('lotSweep');
+    if (sweep) sweep.hidden = true;
+    var next = lotById('lotNext');
+    if (next) next.hidden = true;
+    var hint = lotById('lotHint');
+    if (hint) hint.classList.add('gone');
+    LOT.started = false;
+    LOT.revealed = false;
+    lotSync();
+  }
+
+  /* ── 긁기: PointerEvent + setPointerCapture (아이폰 사파리 포함) ── */
+  function lotBindFoil() {
+    var cv = lotById('lotFoil');
+    if (!cv || cv.getAttribute('data-bound')) return;
+    cv.setAttribute('data-bound', '1');
+    var drawing = false, lx = 0, ly = 0, ctx = null;
+    function pos(e) {
+      var r = cv.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    }
+    function paint(p) {
+      if (!ctx) return;
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = LOT_BRUSH;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, LOT_BRUSH / 2, 0, Math.PI * 2);
+      ctx.fillStyle = '#000';
+      ctx.fill();
+    }
+    cv.addEventListener('pointerdown', function (e) {
+      if (!LOT.started || LOT.revealed) return;
+      if (!lotBegin()) return;
+      e.preventDefault();
+      sndUnlock();
+      try { if (cv.setPointerCapture) cv.setPointerCapture(e.pointerId); } catch (err) {}
+      drawing = true;
+      ctx = cv.getContext('2d');
+      if (ctx) ctx.setTransform(LOT.dpr, 0, 0, LOT.dpr, 0, 0);
+      var p = pos(e);
+      lx = p.x; ly = p.y;
+      paint(p);
+      lotMarkDot(p.x, p.y, LOT_BRUSH / 2);
+      lotScratchTick(true);
+    });
+    cv.addEventListener('pointermove', function (e) {
+      if (!drawing || !LOT.started || LOT.revealed) return;
+      if (e.cancelable) e.preventDefault();
+      var p = pos(e);
+      var dx = p.x - lx, dy = p.y - ly;
+      if (dx * dx + dy * dy < 3) return;
+      if (ctx) {
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = LOT_BRUSH;
+        ctx.beginPath();
+        ctx.moveTo(lx, ly);
+        ctx.lineTo(p.x, p.y);
+        ctx.strokeStyle = '#000';
+        ctx.stroke();
+      }
+      lotMarkLine(lx, ly, p.x, p.y, LOT_BRUSH / 2);
+      lx = p.x; ly = p.y;
+      lotScratchTick(false);
+    });
+    function stop(e) {
+      if (!drawing) return;
+      drawing = false;
+      if (e && e.pointerId != null) { try { if (cv.releasePointerCapture) cv.releasePointerCapture(e.pointerId); } catch (err) {} }
+      lotScratchTick(true);
+    }
+    cv.addEventListener('pointerup', stop);
+    cv.addEventListener('pointercancel', stop);
+    cv.addEventListener('pointerleave', function () { if (drawing) lotScratchTick(true); });
+  }
+  /* 긁기 시작 = 그때 복권 1장 소모 */
+  function lotBegin() {
+    if (LOT.spent) return true;
+    if (!LOT.started || LOT.revealed) return false;
+    if (!lotTakeTicket()) {
+      toast('🎟️ 오늘 복권을 다 썼어요 · 흑곰팡 1,500점마다 보너스 1장!');
+      return false;
+    }
+    LOT.spent = true;
+    var sweep = lotById('lotSweep');
+    if (sweep) sweep.textContent = '⚡ 쓱 긁기';
+    return true;
+  }
+  function lotScratchTick(force) {
+    if (!LOT.started || LOT.revealed) return;
+    var now = Date.now();
+    if (!force && now - LOT.tickAt < 80) return;
+    LOT.tickAt = now;
+    if (!LOT.glow && lotPairPct() >= LOT_PAIR_PCT) {
+      LOT.glow = true;
+      lotHeartFx();
+    }
+    if (lotPct() >= LOT_REVEAL_PCT) lotReveal();
+  }
+  /* 💓 당첨 두 칸이 먼저 드러났을 때 — 테두리 반짝 + 심장 박동 */
+  function lotHeartFx() {
+    var card = lotById('lotCard');
+    if (card) {
+      card.classList.remove('glow');
+      void card.offsetWidth;
+      card.classList.add('glow');
+      setTimeout(function () { card.classList.remove('glow'); }, 1200);
+    }
+    var grid = lotById('lotGrid');
+    if (grid) {
+      for (var i = 0; i < 6; i++) {
+        if (LOT.cells[i] !== LOT.pair) continue;
+        var n = grid.children[i];
+        if (n) n.classList.add('on');
+      }
+    }
+    sfxHeart();
+    try { if (navigator.vibrate) navigator.vibrate([16, 70, 16]); } catch (e) {}
+  }
+  function lotSweepAll() {
+    if (!LOT.started || LOT.revealed) return;
+    if (!lotBegin()) return;
+    if (LOT.grid) { LOT.grid.fill(1); LOT.drawn = LOT.gw * LOT.gh; }
+    if (!LOT.glow) { LOT.glow = true; lotHeartFx(); }
+    var cv = lotById('lotFoil');
+    if (cv) cv.classList.add('gone');
+    setTimeout(function () { lotReveal(); }, 380);
+  }
+  function lotReveal() {
+    if (!LOT.started || LOT.revealed) return;
+    LOT.revealed = true;
+    LOT.started = false;
+    var cv = lotById('lotFoil');
+    if (cv) cv.classList.add('gone');
+    var card = lotById('lotCard');
+    if (card) card.classList.add('locked');
+    var hint = lotById('lotHint');
+    if (hint) hint.classList.add('gone');
+    var grid = lotById('lotGrid');
+    if (grid) {
+      for (var i = 0; i < 6; i++) {
+        if (LOT.cells[i] !== LOT.pair) continue;
+        var n = grid.children[i];
+        if (n) n.classList.add('on');
+      }
+    }
+    lotResolve();
+  }
+  function lotResolve() {
+    lotEnsure();
+    var sym = LOT_SYM[LOT.pair];
+    var gain = sym.coins;
+    LOT.total += 1;
+    if (gain > LOT.best) LOT.best = gain;
+    LOT.coins += gain;
+    lotSave();
+    sfxWin();
+    var res = lotById('lotResult');
+    if (res) {
+      res.textContent = '';
+      var art = document.createElement('img');
+      art.className = 'lr-art';
+      art.src = sym.art + '?v=52';
+      art.alt = '';
+      art.draggable = false;
+      res.appendChild(art);
+      res.appendChild(el('span', 'lr-tier', sym.tier + ' · ' + sym.name + ' 2칸!'));
+      var line = el('span', 'lr-coin');
+      line.appendChild(document.createTextNode('🪙 하트 코인 '));
+      line.appendChild(el('b', null, '+' + fmtNum(gain)));
+      res.appendChild(line);
+      res.appendChild(el('span', 'lr-msg', LOT_MSG[LOT.pair] || ''));
+      res.hidden = false;
+    }
+    var sweep = lotById('lotSweep');
+    if (sweep) sweep.hidden = true;
+    var left = lotTickets();
+    var next = lotById('lotNext');
+    if (next) {
+      next.hidden = false;
+      next.textContent = left > 0 ? ('🎟️ 한 장 더 (' + left + '장)') : '🎟️ 오늘은 여기까지';
+      next.disabled = left <= 0;
+    }
+    lotSync();
+    lotCoinPulse();
+  }
+  function lotNextCard() {
+    if (lotTickets() <= 0) {
+      toast('🎟️ 오늘 복권을 다 썼어요 · 흑곰팡 1,500점마다 보너스 1장!');
+      lotSync();
+      return;
+    }
+    lotDeal();
+    var body = lotById('lotBody');
+    if (body) body.scrollTop = 0;
+  }
+  /* ── 상점 구매 ── */
+  function lotBuy(id) {
+    lotEnsure();
+    var it = null, i;
+    for (i = 0; i < LOT_ITEM.length; i++) if (LOT_ITEM[i].id === id) it = LOT_ITEM[i];
+    if (!it) return;
+    if (LOT.inv[id] >= LOT_HOLD_MAX) { toast('📦 ' + it.name + '은(는) ' + LOT_HOLD_MAX + '개까지 쌓을 수 있어요'); return; }
+    if (LOT.coins < it.price) {
+      toast('🪙 코인이 ' + fmtNum(it.price - LOT.coins) + '개 모자라요 · 복권을 더 긁어요!');
+      return;
+    }
+    LOT.coins -= it.price;
+    LOT.inv[id]++;
+    lotSave();
+    sfxCoin();
+    toast('🛍️ ' + it.name + ' 구매 완료 · 흑곰팡 퀵 바에 담았어요');
+    lotSync();
+    lotCoinPulse();
+    var have = lotById('lotHave-' + id);
+    if (have) { have.classList.remove('on'); void have.offsetWidth; have.classList.add('on'); }
+  }
+  /* ── 흑곰팡 퀵 바 (보유 아이템 1탭 사용) ── */
+  function renderQuickBar() {
+    var host = lotById('gameQuick');
+    if (!host) return;
+    var show = !!(G && G.on && G.started);
+    host.hidden = !show;
+    host.textContent = '';
+    if (!show) return;
+    LOT_ITEM.forEach(function (it) {
+      var n = LOT.inv[it.id] || 0;
+      var b = el('button', 'gq' + (n ? '' : ' empty'));
+      b.type = 'button';
+      b.setAttribute('data-item', it.id);
+      b.setAttribute('aria-label', it.name + ' 사용 (' + n + '개)');
+      if (it.art) {
+        var im = document.createElement('img');
+        im.src = it.art + '?v=52';
+        im.alt = '';
+        im.draggable = false;
+        b.appendChild(im);
+      } else {
+        b.appendChild(el('span', 'gq-em', it.em || '⏱️'));
+      }
+      b.appendChild(el('span', 'gq-lb', it.lb));
+      b.appendChild(el('span', 'gq-n' + (n ? '' : ' zero'), '×' + n));
+      b.addEventListener('click', function () { gUseItem(it.id); });
+      host.appendChild(b);
+    });
+  }
+
+  /* ── 복권 화면 열기/닫기 ── */
+  function openLot(focusShop) {
+    lotBuild();
+    lotEnsure();
+    if (G && G.on) { if (G.started) pauseGame(); else closeGame(); }
+    var ov = lotById('lotOv');
+    if (!ov) return;
+    ov.hidden = false;
+    ov.setAttribute('aria-hidden', 'false');
+    updateSndBtns();
+    if (!LOT.started && !LOT.revealed) {
+      if (lotTickets() > 0) lotDeal(); else lotNoTicket();
+    }
+    lotSync();
+    if (focusShop) {
+      /* 화면 안쪽(#lotBody)만 굴린다 — 바깥 페이지까지 스크롤되면 아래가 하얗게 비친다 */
+      setTimeout(function () {
+        var s = lotById('lotShop'), body = lotById('lotBody');
+        if (s && body) body.scrollTop = Math.max(0, s.offsetTop - 10);
+      }, 80);
+    }
+  }
+  function closeLot() {
+    var ov = lotById('lotOv');
+    if (!ov) return;
+    ov.hidden = true;
+    ov.setAttribute('aria-hidden', 'true');
+    renderGameCard();
+  }
+  function bindLot() {
+    var ov = lotById('lotOv');
+    if (!ov) return;
+    var close = lotById('lotClose');
+    if (close) close.addEventListener('click', closeLot);
+    Array.prototype.forEach.call(document.querySelectorAll('#gameSwitch button[data-gm]'), function (b) {
+      b.addEventListener('click', function () {
+        if (b.getAttribute('data-gm') === 'lot') openLot();
+        else { toast('🐻 흑곰팡은 이 화면이에요'); }
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#lotSwitch button[data-gm]'), function (b) {
+      b.addEventListener('click', function () {
+        if (b.getAttribute('data-gm') !== 'pang') return;
+        closeLot();
+        reopenGame();
+      });
+    });
+    var sfs = lotById('lotSndSfx');
+    if (sfs) sfs.addEventListener('click', function () {
+      SND.sfxOn = !SND.sfxOn;
+      sndSavePrefs(); updateSndBtns(); sndUnlock();
+      if (SND.sfxOn) sfxCoin();
+      toast(SND.sfxOn ? '🔊 효과음 켜짐' : '🔈 효과음 꺼짐');
+    });
+    var sweep = lotById('lotSweep');
+    if (sweep && !sweep.getAttribute('data-bound')) {
+      sweep.setAttribute('data-bound', '1');
+      sweep.addEventListener('click', lotSweepAll);
+    }
+    var nextBtn = lotById('lotNext');
+    if (nextBtn && !nextBtn.getAttribute('data-bound')) {
+      nextBtn.setAttribute('data-bound', '1');
+      nextBtn.addEventListener('click', lotNextCard);
+    }
+    /* 화면이 돌아가거나 커지면 아직 안 긁은 카드의 은박을 다시 그린다 */
+    window.addEventListener('resize', function () {
+      if (ov.hidden || !LOT.started || LOT.drawn) return;
+      lotGridReset();
+      lotFoilPaint();
+    });
   }
 
   /* ══════════════ 🎮 미니게임 「토끼와 흑곰 팡!」 ══════════════ */
@@ -6712,8 +7610,6 @@
      이모지 대신 bomb-bear/bomb-witch 와 같은 파스텔 SD 아이콘을 쓴다. */
   var G_TILE_V = '46';
   var G_TILE_SRC = G.TYPES.map(function (_, i) { return 'assets/tile-' + i + '.png?v=' + G_TILE_V; });
-  /* 점검용 상태 노출 — 앱 동작에는 관여하지 않는다 (소리·보드·폭탄 상태를 밖에서 확인할 때만) */
-  if (typeof window !== 'undefined') window.__CD = { snd: SND, G: G, paint: gPaint };
   /* 손가락으로 밀면(Swipe) 그 방향 옆 블록과 바로 자리를 바꾸는 거리 (px) */
   var G_SWIPE = 24;
   function gIdx(r, c) { return r * G.C + c; }
@@ -7025,6 +7921,10 @@
       }
     }
     tx.appendChild(vs);
+    /* v52 — 이 폰에 모은 하트 코인과 남은 복권 (복권·상점으로 이어지는 입구) */
+    if (S.code) {
+      tx.appendChild(el('span', 'mc-coin', '🪙 ' + fmtNum(LOT.coins) + ' 하트 코인 · 🎟️ 복권 ' + lotTickets() + '장'));
+    }
     btn.appendChild(tx);
     btn.appendChild(el('span', 'mc-go', '놀기'));
     host.appendChild(btn);
@@ -7064,11 +7964,13 @@
     $('#gameScore').textContent = '0';
     updateSndBtns();
     gHud();
+    renderQuickBar();
     ov.hidden = false;
     ov.setAttribute('aria-hidden', 'false');
   }
   function closeGame() {
     G.on = false; G.started = false; G.busy = false; G.sel = -1; G.down = -1;
+    renderQuickBar();
     if (G.timer) { clearInterval(G.timer); G.timer = null; }
     bgmStop(true);                 /* 게임 화면을 벗어나면 배경음은 바로 멈춘다 */
     gSlideResetAll();
@@ -7093,14 +7995,41 @@
     sndUnlock();                   /* 이 터치가 iOS 오디오 잠금을 푸는 순간 */
     if (SND.bgmOn) bgmStart();
     gHud();
-    if (G.mode === 'time') {
-      G.timer = setInterval(function () {
-        if (!G.on || !G.started) return;
-        G.left--;
-        if (G.left <= 0) { G.left = 0; gHud(); gEnd(); return; }
-        gHud();
-      }, 1000);
-    }
+    renderQuickBar();
+    gTimeTimerStart();
+  }
+  /* ⚡60초 타임어택 시계 — 복권 화면에 다녀오면 멈췄던 자리에서 다시 건다 */
+  function gTimeTimerStart() {
+    if (G.timer) { clearInterval(G.timer); G.timer = null; }
+    if (G.mode !== 'time') return;
+    G.timer = setInterval(function () {
+      if (!G.on || !G.started) return;
+      G.left--;
+      if (G.left <= 0) { G.left = 0; gHud(); gEnd(); return; }
+      gHud();
+    }, 1000);
+  }
+  /* 🎟️ 복권 화면으로 잠깐 비켜 줄 때 — 판·점수·남은 수는 그대로 두고 소리와 시계만 멈춘다 */
+  function pauseGame() {
+    if (!G.on) return;
+    if (G.timer) { clearInterval(G.timer); G.timer = null; }
+    bgmStop(false);
+    var ov = $('#gameOv');
+    if (ov) { ov.hidden = true; ov.setAttribute('aria-hidden', 'true'); }
+    renderQuickBar();
+  }
+  /* 돌아왔을 때 — 새 판을 깔지 않고 하던 판을 그대로 이어 준다 */
+  function reopenGame() {
+    var ov = $('#gameOv');
+    if (!ov) return;
+    if (!G.on) { openGame(); return; }
+    ov.hidden = false;
+    ov.setAttribute('aria-hidden', 'false');
+    updateSndBtns();
+    gHud();
+    renderQuickBar();
+    if (G.started && SND.bgmOn) bgmStart();
+    if (G.mode === 'time' && G.started) gTimeTimerStart();
   }
   function gSetSel(i) {
     G.sel = i;
@@ -7328,6 +8257,69 @@
     G.busy = false;
     if (G.mode === 'moves' && G.moves <= 0) gEnd();
   }
+  /* ══════════════ 🪙 v52: 상점 아이템을 판에서 1탭 사용 ══════════════ */
+  /* 흑곰 폭탄은 「그 줄에 같은 블록이 제일 많은 칸」, 토끼마녀 폭탄은 「제일 많은 종류의
+     가운데 칸」에 놓아 한 번에 최대한 터지게 한다. */
+  function gBombPlan(kind) {
+    var i, k, t, bestI = -1, bestN = -1, bestDir = 'bear-r';
+    if (kind === 'witch') {
+      var counts = [0, 0, 0, 0, 0, 0];
+      for (i = 0; i < G.N; i++) { t = G.grid[i]; if (t != null && counts[t] != null) counts[t]++; }
+      var want = -1, wantN = -1;
+      for (t = 0; t < counts.length; t++) if (counts[t] > wantN) { wantN = counts[t]; want = t; }
+      var cand = [];
+      for (i = 0; i < G.N; i++) if (G.grid[i] === want) cand.push(i);
+      if (!cand.length) return null;
+      cand.sort(function (a, b) {
+        return (Math.abs(gRow(a) - 3) + Math.abs(gCol(a) - 3)) - (Math.abs(gRow(b) - 3) + Math.abs(gCol(b) - 3));
+      });
+      return { i: cand[0], dir: 'witch' };
+    }
+    for (i = 0; i < G.N; i++) {
+      t = G.grid[i];
+      if (t == null) continue;
+      var rc = 0, cc = 0;
+      for (k = 0; k < G.C; k++) if (G.grid[gIdx(gRow(i), k)] === t) rc++;
+      for (k = 0; k < G.R; k++) if (G.grid[gIdx(k, gCol(i))] === t) cc++;
+      if (rc > bestN) { bestN = rc; bestI = i; bestDir = 'bear-r'; }
+      if (cc > bestN) { bestN = cc; bestI = i; bestDir = 'bear-c'; }
+    }
+    if (bestI < 0) return null;
+    return { i: bestI, dir: bestDir };
+  }
+  async function gUseItem(kind) {
+    lotEnsure();
+    if (!G.on) return;
+    if (!G.started) { toast('🎮 게임을 시작하면 아이템을 쓸 수 있어요'); return; }
+    if (G.busy) return;
+    if (!LOT.inv[kind]) { toast('🪙 상점에서 아이템을 먼저 사 주세요'); openLot(true); return; }
+    if (kind === 'moves') {
+      lotTakeItem('moves');
+      if (G.mode === 'time') { G.left += 5; sfxFloat('⏱️ 시간 +5초!', 'combo'); }
+      else { G.moves += 3; sfxFloat('⏱️ 이동 +3회!', 'combo'); }
+      sfxItem();
+      gHud();
+      return;
+    }
+    var plan = gBombPlan(kind);
+    if (!plan) { toast('놓을 자리가 없어요'); return; }
+    lotTakeItem(kind);
+    G.busy = true;
+    G.spec[plan.i] = plan.dir;
+    gPaint();
+    gCellAnim(plan.i, 'made', 360);
+    sfxItem();
+    sfxFloat(kind === 'witch' ? '🧙‍♀️ 토끼마녀 폭탄 투하!' : '🖤 흑곰 폭탄 투하!', 'pop');
+    await waitMs(260);
+    if (!G.on) { G.busy = false; return; }
+    await gDetonate([plan.i]);
+    if (!G.on) { G.busy = false; return; }
+    if (!gHasMove()) await gShuffle();
+    if (!G.on) { G.busy = false; return; }
+    G.busy = false;
+    if (G.mode === 'moves' && G.moves <= 0) gEnd();
+  }
+
   async function gResolve() {
     var m = gFindMatches();
     while (m.length) {
@@ -7508,12 +8500,18 @@
     else if (isNew) msg = '내 최고점을 넘었어요! ' + (other > mine ? otherName + '님 기록까지 ' + fmtNum(other - mine) + '점 남았어요' : '이미 ' + otherName + '님보다 앞서요 🏆');
     else if (other > G.score) msg = otherName + '님 최고점까지 ' + fmtNum(other - G.score) + '점! 한 판 더면 넘어요';
     else msg = '오늘도 좋은 판이었어요. 최고점은 ' + fmtNum(before) + '점!';
+    /* v52 — 한 판에 1,500점을 넘기면 🎟️ 보너스 복권 1장 */
+    if (G.score >= LOT_PANG_SCORE) {
+      if (lotGrantBonus(1)) msg += ' · 🎟️ 보너스 복권 +1장!';
+      else msg += ' · 🎟️ 보너스 복권은 이미 ' + LOT_BONUS_MAX + '장 가득!';
+    }
     $('#gameOverMsg').textContent = msg;
     var board = $('#gameOverBoard');
     board.textContent = '';
     board.appendChild(gBoardRows(true));
     $('#gameOver').hidden = false;
     gHud();
+    renderQuickBar();
     renderGameCard();
     G.busy = false;
   }
@@ -7602,6 +8600,16 @@
       b.addEventListener('click', function () { gStart(b.getAttribute('data-mode')); });
     });
   }
+
+  /* 점검용 상태 노출 — 앱 동작에는 관여하지 않는다 (보드·폭탄·복권 상태를 밖에서 확인할 때만) */
+  if (typeof window !== 'undefined') window.__CD = Object.assign(window.__CD || {}, {
+    snd: SND, G: G, paint: gPaint, lot: LOT,
+    lotApi: {
+      pct: lotPct, cellPct: lotCellPct, pairPct: lotPairPct, sync: lotSync,
+      deal: lotDeal, reveal: lotReveal, sweep: lotSweepAll, mark: lotMarkLine,
+      tickets: lotTickets, free: lotFreeLeft, plan: gBombPlan, use: gUseItem
+    }
+  });
 
   /* ══════════════ 시작 ══════════════ */
   async function init() {

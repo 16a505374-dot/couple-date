@@ -1382,3 +1382,145 @@ body.kb-open .reply-bar{padding-bottom:6px}
   .dy-cell.has-auth .mini-badges{bottom:2px}
   .dy-cell.has-auth .dy-hol{display:none}
 }
+
+/* ══════════════ v52 · 🎟️ 커플 복권 & 🪙 하트 코인 상점 ══════════════ */
+
+/* ── 🐻 흑곰팡 ↔ 🎟️ 복권·상점 전환 바 ── */
+.game-switch{display:flex;align-items:center;gap:6px;flex:none;padding:0 2px}
+.game-switch button{flex:1;min-width:0;display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  padding:8px 6px;border-radius:12px;font-size:12.5px;font-weight:900;letter-spacing:-.3px;
+  color:rgba(255,255,255,.74);background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.14);
+  transition:transform .12s ease,background .16s ease,color .16s ease}
+.game-switch button .gs-em{font-size:13px;line-height:1}
+.game-switch button.on{color:#4a1d33;background:linear-gradient(135deg,#ffe6a8,#ffb6cd);border-color:rgba(255,255,255,.6);
+  box-shadow:0 10px 20px -16px rgba(255,182,205,.95)}
+.game-switch button:active{transform:scale(.97)}
+.gsw-coin{flex:none;min-width:66px;text-align:center;font-size:11.5px;font-weight:900;letter-spacing:-.3px;
+  color:#ffe6a8;background:rgba(0,0,0,.24);border:1px solid rgba(255,230,168,.35);border-radius:11px;padding:7px 7px}
+.gsw-coin.hit{animation:coinHit .5s ease}
+@keyframes coinHit{0%{transform:scale(1)}35%{transform:scale(1.14);color:#fff}100%{transform:scale(1)}}
+
+/* ── 🪙 아이템 퀵 바 (흑곰팡 플레이 중) ── */
+.game-quick{display:flex;gap:6px;flex:none;padding:0 2px}
+.game-quick[hidden]{display:none !important}
+.gq{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:5px;padding:6px 4px;border-radius:12px;
+  background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.16);color:#fff;
+  font-size:10.5px;font-weight:900;letter-spacing:-.4px;white-space:nowrap;
+  transition:transform .12s ease,opacity .16s ease}
+.gq img{width:22px;height:22px;border-radius:7px;object-fit:cover;flex:none}
+.gq .gq-em{font-size:15px;line-height:1}
+.gq .gq-n{font-size:11px;font-weight:900;color:#ffd76e}
+.gq .gq-n.zero{color:rgba(255,255,255,.45)}
+.gq.empty{opacity:.62}
+.gq:active{transform:scale(.96)}
+.gq.use{animation:gqUse .42s ease}
+@keyframes gqUse{0%{transform:scale(1)}40%{transform:scale(1.07);background:rgba(255,215,110,.34)}100%{transform:scale(1)}}
+
+/* ── 복권 화면 ── */
+.lot-shell{gap:8px}
+.lot-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:2px 2px 16px;
+  -webkit-overflow-scrolling:touch}
+.lot-body::-webkit-scrollbar{width:0}
+.lot-head{display:flex;align-items:center;gap:8px;margin:2px 0 7px;flex-wrap:wrap}
+.lot-tick{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:900;letter-spacing:-.4px;
+  color:#ffe6a8;background:rgba(255,255,255,.12);border:1px solid rgba(255,230,168,.32);border-radius:999px;padding:5px 10px}
+.lot-tick b{color:#fff}
+.lot-tick.low{color:rgba(255,255,255,.6);border-color:rgba(255,255,255,.16)}
+.lot-sub{font-size:11px;line-height:1.5;color:rgba(255,255,255,.66);margin:0 0 9px;letter-spacing:-.2px;word-break:keep-all}
+
+.lot-card{position:relative;border-radius:22px;overflow:hidden;touch-action:none;
+  background:linear-gradient(160deg,#fff2f7,#ffe7ef 55%,#fff6ea);
+  border:1px solid rgba(255,255,255,.55);
+  box-shadow:0 20px 40px -26px rgba(0,0,0,.75),inset 0 0 0 3px rgba(255,255,255,.5);
+  aspect-ratio:1/.94;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.lot-grid{position:absolute;inset:0;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(2,1fr);
+  gap:6px;padding:9px}
+.lot-cell{position:relative;display:grid;place-items:center;border-radius:15px;overflow:hidden;
+  background:radial-gradient(120% 110% at 50% 0%,#fff 0%,#fff4f8 52%,#ffe3ee 100%);
+  border:1px solid rgba(236,72,153,.16);box-shadow:inset 0 1px 0 #fff}
+.lot-cell img{width:78%;max-width:76px;height:auto;display:block;pointer-events:none;
+  filter:drop-shadow(0 3px 5px rgba(190,72,120,.18))}
+.lot-cell .lc-pt{position:absolute;bottom:5px;left:0;right:0;text-align:center;font-size:9.5px;font-weight:900;
+  letter-spacing:-.3px;color:#be3f6b}
+.lot-cell.on{border-color:#ff9ec4;
+  box-shadow:0 0 0 2.5px rgba(255,158,196,.95) inset,0 0 18px rgba(255,158,196,.55)}
+.lot-cell.on img{animation:lcPop .62s ease}
+@keyframes lcPop{0%{transform:scale(1)}40%{transform:scale(1.16)}100%{transform:scale(1)}}
+
+.lot-foil{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none;
+  transition:opacity .42s ease,transform .42s ease}
+.lot-foil.gone{opacity:0;transform:scale(1.03);pointer-events:none}
+.lot-card.locked .lot-foil{pointer-events:none}
+.lot-card.glow{animation:lotGlow 1.15s ease}
+@keyframes lotGlow{
+  0%,100%{box-shadow:0 20px 40px -26px rgba(0,0,0,.75),inset 0 0 0 3px rgba(255,255,255,.5)}
+  45%{box-shadow:0 0 0 4px rgba(255,214,110,.95),0 0 32px rgba(255,158,196,.8),inset 0 0 0 3px #fff}}
+.lot-hint{position:absolute;left:0;right:0;top:0;height:26px;display:flex;align-items:center;justify-content:center;
+  font-size:10.5px;font-weight:900;letter-spacing:-.3px;color:#8e2b52;
+  pointer-events:none;background:linear-gradient(180deg,rgba(255,255,255,.66),rgba(255,255,255,0))}
+.lot-hint.gone{display:none}
+.lot-empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:7px;padding:26px 22px;text-align:center;background:linear-gradient(160deg,#fff3f8,#ffe6ef)}
+.lot-empty[hidden]{display:none !important}
+.lot-empty b{font-size:14px;font-weight:900;letter-spacing:-.5px;color:#a3265b}
+.lot-empty span{font-size:11px;font-weight:800;line-height:1.5;color:#b06080;word-break:keep-all}
+
+.lot-acts{display:flex;gap:8px;margin:11px 0 3px}
+.lot-btn{flex:1;padding:13px 10px;border-radius:15px;font-size:13.5px;font-weight:900;letter-spacing:-.4px;
+  transition:transform .12s ease,opacity .16s ease}
+.lot-btn:active{transform:scale(.98)}
+.lot-btn.sweep{color:#4a1d33;background:linear-gradient(135deg,#ffe08a,#ffaf9b);
+  box-shadow:0 16px 30px -20px rgba(255,175,155,.95)}
+.lot-btn.next{color:#fff;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.2)}
+.lot-btn[disabled]{opacity:.44}
+.lot-btn[hidden]{display:none !important}
+
+.lot-result{margin:9px 0 2px;padding:12px 14px;border-radius:16px;text-align:center;
+  background:linear-gradient(160deg,rgba(255,255,255,.17),rgba(255,255,255,.07));
+  border:1px solid rgba(255,255,255,.18);color:#fff;animation:lotIn .34s ease}
+.lot-result[hidden]{display:none !important}
+@keyframes lotIn{0%{opacity:0;transform:translateY(8px)}100%{opacity:1;transform:none}}
+.lot-result .lr-em{display:block;font-size:26px;line-height:1;margin-bottom:3px}
+.lot-result .lr-tier{display:block;font-size:13.5px;font-weight:900;letter-spacing:-.4px;color:#ffe6a8}
+.lot-result .lr-coin{display:block;font-size:11.5px;font-weight:900;color:#fff;margin-top:4px}
+.lot-result .lr-coin b{font-size:17px;color:#ffd76e;letter-spacing:-.5px}
+.lot-result .lr-msg{display:block;font-size:10.5px;font-weight:700;color:rgba(255,255,255,.72);margin-top:4px;line-height:1.5}
+
+/* ── 🪙 하트 코인 상점 ── */
+.lot-shop{margin-top:15px}
+.lot-sh-head{display:flex;align-items:baseline;gap:6px;margin:0 2px 8px}
+.lot-sh-head h3{margin:0;font-size:13.5px;font-weight:900;letter-spacing:-.5px;color:#fff}
+.lot-sh-head span{font-size:10.5px;font-weight:800;color:rgba(255,255,255,.6);letter-spacing:-.3px}
+.lot-item{display:flex;align-items:center;gap:10px;padding:10px 11px;border-radius:16px;margin-bottom:7px;
+  background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.16)}
+.lot-item img{width:40px;height:40px;border-radius:12px;object-fit:cover;flex:none;background:#fff}
+.lot-item .li-em{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;flex:none;
+  font-size:20px;background:linear-gradient(140deg,#ffe9b8,#ffc7dd)}
+.lot-item .li-tx{flex:1;min-width:0}
+.lot-item .li-tx b{display:block;font-size:12.5px;font-weight:900;letter-spacing:-.4px;color:#fff}
+.lot-item .li-tx span{display:block;font-size:10.5px;font-weight:700;line-height:1.45;color:rgba(255,255,255,.66);
+  margin-top:2px;word-break:keep-all}
+.lot-item .li-have{display:inline-block;margin-top:3px;font-size:10px;font-weight:900;letter-spacing:-.2px;font-style:normal;
+  color:#ffe6a8;background:rgba(0,0,0,.22);border-radius:999px;padding:2px 7px}
+.lot-item .li-have.on{animation:coinHit .5s ease}
+.lot-item button{flex:none;padding:9px 11px;border-radius:12px;font-size:11.5px;font-weight:900;letter-spacing:-.3px;
+  color:#4a1d33;background:linear-gradient(135deg,#ffe08a,#ffb6cd);box-shadow:0 12px 24px -18px rgba(255,182,205,.95)}
+.lot-item button[disabled]{opacity:.42;box-shadow:none}
+.lot-item button:active{transform:scale(.96)}
+.lot-foot{margin:11px 2px 0;font-size:10.5px;line-height:1.6;font-weight:700;color:rgba(255,255,255,.5);letter-spacing:-.2px}
+
+/* ── 🏠 「우리」 탭 게임 카드의 코인 줄 ── */
+.mc-coin{display:block;font-size:11px;font-weight:900;letter-spacing:-.3px;color:#b45309;margin-top:5px}
+
+@media (max-width:360px){
+  .game-switch button{font-size:11.5px;padding:7px 4px}
+  .gsw-coin{min-width:58px;font-size:10.5px;padding:6px 5px}
+  .gq{font-size:9.5px;gap:3px;padding:5px 3px}
+  .gq img{width:19px;height:19px}
+  .lot-item .li-tx span{font-size:10px}
+}
+.lot-result .lr-art{display:block;width:38px;height:38px;margin:0 auto 5px;border-radius:12px;object-fit:cover;
+  box-shadow:0 8px 16px -10px rgba(0,0,0,.7),0 0 0 2px rgba(255,255,255,.55)}
+.lot-cell img{border-radius:13px}
+.lot-card.empty{aspect-ratio:auto;min-height:164px}
+.lot-card.empty .lot-empty{position:static;padding:30px 20px}
