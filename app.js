@@ -11,6 +11,18 @@
   var SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5qeWR2cW56ZGZ1ZWNmZmFuZG9qIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcyMjU5MzksImV4cCI6MjExMjgwMTkzOX0.FPFg3Aa5L7PxBHAjquo_qsVbaenABv91PKgBZBHADwE';
   var BUCKET = 'couple-photos';
   var NS = 'http://www.w3.org/2000/svg';
+
+  function safeRoomKey(code) {
+    var s = String(code || 'room');
+    var h = 0;
+    for (var i = 0; i < s.length; i++) {
+      h = ((h << 5) - h) + s.charCodeAt(i);
+      h |= 0;
+    }
+    var hex = Math.abs(h).toString(16);
+    while (hex.length < 8) hex = '0' + hex;
+    return 'r_' + hex;
+  }
   /* 웹 푸시(VAPID) 공개키 — 잠금화면 알림용. 짝이 되는 비공개키는 Supabase Edge Function Secrets 에만 있다. */
   var VAPID_PUBLIC_KEY = 'BOH7Jg_4ZkzoRPuue1Zp9998f7x_US0FMAM2WRmB7BaWCm18HGmPG844PIjRhcWxAN5xYWs-rCTAlx3WkJWa2qg';
 
@@ -803,7 +815,7 @@
     try {
       toast('📷 사진 보내는 중…');
       var blob = await compressImage(file, 1200);
-      var path = S.code + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.jpg';
+      var path = safeRoomKey(S.code) + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.jpg';
       var up = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: false });
       if (up.error) throw new Error('사진 업로드 실패: ' + up.error.message);
       var pub = sb.storage.from(BUCKET).getPublicUrl(path);
@@ -992,7 +1004,7 @@
 
   async function uploadPhoto(file, caption) {
     var blob = await compressImage(file, 1400);
-    var path = S.code + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.jpg';
+    var path = safeRoomKey(S.code) + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.jpg';
     var up = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: false });
     if (up.error) throw new Error('사진 업로드 실패: ' + up.error.message);
     var pub = sb.storage.from(BUCKET).getPublicUrl(path);
