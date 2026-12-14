@@ -648,6 +648,7 @@
   /* ══════════════ 톡 ══════════════ */
   function renderChat(scroll) {
     var list = $('#chatList');
+    closeReactionBar();
     list.textContent = '';
     if (!S.msgs.length) {
       list.appendChild(el('div', 'empty', '첫 톡을 보내보세요 💌'));
@@ -834,17 +835,19 @@
     reactScrimEl = scrim;
     reactAnchor = anchor;
     reactOpenedAt = Date.now();
-    /* 말풍선 위쪽에 띄우고, 자리가 없으면 아래쪽 */
+    /* 말풍선 위쪽에 띄우고, 자리가 없으면 아래쪽 (헤더는 가리지 않는다) */
     var r = anchor.getBoundingClientRect();
     var bw = bar.offsetWidth, bh = bar.offsetHeight;
     var vw = window.innerWidth, vh = window.innerHeight;
+    var sc = $('#chatScroll');
+    var areaTop = sc ? sc.getBoundingClientRect().top + 4 : 8;
     var left = Math.round(r.left + r.width / 2 - bw / 2);
     left = Math.max(10, Math.min(vw - bw - 10, left));
     var top = Math.round(r.top - bh - 9);
-    var above = top >= 8;
+    var above = top >= areaTop;
     if (!above) top = Math.round(Math.min(vh - bh - 10, r.bottom + 9));
     bar.style.left = left + 'px';
-    bar.style.top = Math.max(8, top) + 'px';
+    bar.style.top = Math.max(areaTop, top) + 'px';
     bar.classList.add(above ? 'above' : 'below');
   }
   /* 같은 이모지를 한 번 더 → 취소, 다른 이모지 → 교체 */
