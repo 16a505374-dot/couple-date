@@ -185,14 +185,14 @@ body[data-tab="home"] .hdr .h-title{color:var(--rose)}
     radial-gradient(90% 42% at 50% 102%, #fff2dd 0%, rgba(255,242,221,0) 60%),
     linear-gradient(170deg,#fffaf6 0%,#fdf3f1 46%,#f8f3ff 100%);
 }
-#v-chat .chat-scroll{flex:1;min-height:0;overflow-y:auto;padding:12px 0 8px}
+#v-chat .chat-scroll{flex:1;min-height:0;overflow-y:auto;padding:10px 0 6px}
 .day-sep{display:flex;justify-content:center;margin:8px 0 14px}
 .day-sep span{
   font-size:11px;font-weight:800;color:#9c7f8b;background:rgba(255,255,255,.78);
   padding:5px 13px;border-radius:999px;border:1px solid rgba(255,255,255,.9);
   box-shadow:0 6px 16px -14px rgba(163,72,96,.9);
 }
-.msg{display:flex;gap:8px;margin:0 12px 10px;align-items:flex-start}
+.msg{display:flex;gap:8px;margin:0 12px 7px;align-items:flex-start}
 .msg.me{flex-direction:row-reverse}
 .msg .who{
   flex:none;width:36px;height:36px;border-radius:13px;display:grid;place-items:center;font-size:12px;font-weight:900;
@@ -200,18 +200,19 @@ body[data-tab="home"] .hdr .h-title{color:var(--rose)}
   border:1px solid rgba(255,255,255,.95);box-shadow:0 6px 14px -10px rgba(163,72,96,.75);
 }
 .msg.me .who{background:linear-gradient(160deg,#ffe1e8,#ffd0dc);color:#d1456e;border-color:rgba(255,255,255,.7)}
-.msg .col{display:flex;flex-direction:column;gap:3px;max-width:76%}
+.msg .col{display:flex;flex-direction:column;gap:2px;max-width:76%}
 .msg.me .col{align-items:flex-end}
 .msg .nm{font-size:10.5px;font-weight:800;color:#a8869a;margin:0 5px}
 .bubble{
-  padding:10px 13px;border-radius:18px;border-top-left-radius:6px;
+  padding:8px 12px;border-radius:16px;border-top-left-radius:6px;
   background:#fff;color:#3d2b31;border:1px solid #f7e8ed;
-  font-size:15px;line-height:1.45;word-break:break-word;white-space:pre-wrap;
+  font-size:14.2px;line-height:1.45;word-break:break-word;white-space:pre-wrap;
   box-shadow:0 10px 22px -18px rgba(163,72,96,.9), 0 1px 0 rgba(255,255,255,.9) inset;
+  cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
 }
 .msg.me .bubble{
   background:linear-gradient(135deg,#ff9db2 0%,#f75f88 55%,#ef4b78 100%);
-  color:#fff;border:0;border-top-left-radius:18px;border-top-right-radius:6px;
+  color:#fff;border:0;border-top-left-radius:16px;border-top-right-radius:6px;
   box-shadow:0 12px 24px -16px rgba(239,75,120,.95);
 }
 .bubble.sticker{background:none !important;box-shadow:none;padding:0;border:0}
@@ -221,6 +222,42 @@ body[data-tab="home"] .hdr .h-title{color:var(--rose)}
 .msg.me .bubble:active{opacity:.85}
 .bubble.sticker svg{width:112px;height:112px;display:block}
 .msg .tm{font-size:10px;color:#b098a3;font-weight:700;margin:0 5px;opacity:.95}
+
+/* ── 톡 공감(하트) 반응 ── */
+.reacts{display:flex;flex-wrap:wrap;gap:4px;margin:2px 3px 0}
+.msg .react{
+  display:inline-flex;align-items:center;gap:3px;height:24px;padding:0 8px;border-radius:999px;
+  font-size:12px;font-weight:800;line-height:1;color:#8c6b78;
+  background:rgba(255,255,255,.94);border:1px solid rgba(247,214,224,.95);
+  box-shadow:0 6px 14px -12px rgba(163,72,96,.9);
+}
+.msg .react.mine{
+  color:#d1456e;background:#ffe9f0;border-color:#ffc3d4;
+  box-shadow:0 6px 14px -12px rgba(239,75,120,.95);
+}
+.msg .react:active{transform:scale(.94)}
+
+/* 말풍선 위에 뜨는 공감 바 */
+.react-scrim{position:fixed;inset:0;z-index:71;background:transparent}
+.react-bar{
+  position:fixed;z-index:72;display:flex;align-items:center;gap:2px;
+  padding:6px 7px;border-radius:999px;background:rgba(255,255,255,.97);
+  border:1px solid rgba(255,255,255,.9);
+  box-shadow:0 16px 34px -16px rgba(163,72,96,.8), 0 2px 8px -4px rgba(25,31,40,.16);
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
+  animation:rbPop .16s ease-out both;
+}
+.react-bar.above{transform-origin:50% 100%}
+.react-bar.below{transform-origin:50% 0}
+@keyframes rbPop{from{opacity:0;transform:scale(.86) translateY(4px)}to{opacity:1;transform:scale(1) translateY(0)}}
+.react-bar .rb{
+  width:36px;height:36px;border-radius:50%;display:grid;place-items:center;
+  font-size:21px;line-height:1;transition:transform .12s,background .12s;
+}
+.react-bar .rb:active{transform:scale(1.18)}
+.react-bar .rb.on{background:#ffe6ee;box-shadow:inset 0 0 0 1px #ffbcd0}
+.react-bar .rb-more{font-size:17px;font-weight:900;color:#a86678;background:#fdf3f6}
+.react-bar .rb-sep{width:1px;height:22px;background:#f2dbe3;margin:0 3px}
 
 /* 톡으로 주고받은 사진 */
 .bubble.photo{

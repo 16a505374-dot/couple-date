@@ -1,7 +1,7 @@
 /* 우리 둘이 데이트 — 서비스워커
    같은 출처(GitHub Pages) 자원은 항상 네트워크 우선 → 새 버전이 바로 반영되고,
    오프라인일 때만 캐시를 쓴다. Supabase·CDN 등 외부 요청은 그대로 통과시킨다. */
-var CACHE = 'couple-date-v17';
+var CACHE = 'couple-date-v18';
 var ASSETS = [
   './', 'index.html', 'style.css', 'app.js', 'stickers.js', 'korea-map.js',
   'manifest.json', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'

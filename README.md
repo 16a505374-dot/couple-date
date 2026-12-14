@@ -10,7 +10,7 @@
 | 탭 | 내용 |
 |---|---|
 | 🏠 우리 | 함께한 날(D-day), 다가오는 기념일, 버킷리스트 |
-| 💬 톡 | 크림·블러시·라벤더 파스텔 톡 — 내 말풍선은 로즈 코랄 그라데이션, 상대는 화이트 카드, 12종 이모티콘 + 📷 사진 보내기 |
+| 💬 톡 | 크림·블러시·라벤더 파스텔 톡 — 내 말풍선은 로즈 코랄 그라데이션, 상대는 화이트 카드, 12종 이모티콘 + 📷 사진 보내기, 말풍선을 톡 치면 ❤️·🥰·👍·😂·😮·🥺 공감(토글·교체) |
 | 📸 피드 | 인스타 감성 사진 피드 — 좋아요·댓글, 사진은 Supabase Storage에 저장 |
 | 🌸 주기 | 생리(핑크)·가임기(주황)·배란일(보라)·안전한 날(민트) 캘린더 |
 | 🗺️ 지도 | 대한민국 지도에서 도시를 톡 치면 🧲 자석 핀이 꽂히고 권역이 색칠됨. 다시 치면 메모·다녀온 날 기록 |
@@ -34,7 +34,7 @@ manifest.json   PWA 매니페스트, sw.js 서비스워커(오프라인 캐시 +
 ```
 
 - 백엔드: Supabase 무료 플랜 (프로젝트 `couple-date`, 리전 ap-northeast-2)
-- 테이블: `couple_rooms`, `couple_messages`, `couple_feed`, `couple_comments`, `couple_bucket`, `couple_map`, `couple_push_subs`
+- 테이블: `couple_rooms`, `couple_messages`(`reactions jsonb` — `{"a":"❤️","b":"🥰"}` 사람별 공감 하나), `couple_feed`, `couple_comments`, `couple_bucket`, `couple_map`, `couple_push_subs`
 - 스토리지: `couple-photos` (public read/insert)
 - 실시간: 위 테이블 전부 `supabase_realtime` 발행에 등록
 - 클라이언트는 `anon(publishable)` 키만 사용합니다. 서비스 롤 키는 절대 넣지 마세요.

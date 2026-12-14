@@ -11,6 +11,8 @@
   var SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5qeWR2cW56ZGZ1ZWNmZmFuZG9qIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcyMjU5MzksImV4cCI6MjExMjgwMTkzOX0.FPFg3Aa5L7PxBHAjquo_qsVbaenABv91PKgBZBHADwE';
   var BUCKET = 'couple-photos';
   var NS = 'http://www.w3.org/2000/svg';
+  /* 톡에 남길 수 있는 공감 이모지 (말풍선을 톡 치면 이 바가 뜬다) */
+  var REACTIONS = ['❤️', '🥰', '👍', '😂', '😮', '🥺'];
 
   function safeRoomKey(code) {
     var s = String(code || 'room');
@@ -359,6 +361,7 @@
     if (!sb || !S.code) return;
     var body = kind === 'sticker' ? '귀여운 이모티콘을 보냈어요'
       : kind === 'photo' ? '사진을 보냈어요 📷'
+      : kind === 'reaction' ? (text || '톡에 공감했어요')
       : (text || '새로운 톡이 도착했어요');
     try {
       fetch(SB_URL + '/functions/v1/send-push', {
@@ -458,17 +461,37 @@
       var deletedPartner = prev.some(function (m) { return !nextIds[m.id] && m.sender !== S.me; });
       var updatedPartner = next.some(function (m) { return prevMap[m.id] && prevMap[m.id].text !== m.text && m.sender !== S.me; });
       var addedPartner = next.filter(function (m) { return !prevMap[m.id] && m.sender !== S.me; });
+      /* 상대가 공감을 남겼거나 취소했을 때 (톡 수정 알림과 구분) */
+      var reactedPartner = null;
+      next.forEach(function (m) {
+        var p = prevMap[m.id];
+        if (!p) return;
+        var was = reactionsOf(p)[partnerSide()] || '';
+        var now = reactionsOf(m)[partnerSide()] || '';
+        if (was !== now) reactedPartner = { emoji: now };
+      });
       if (deletedPartner || reason === 'delete') {
         toast('🗑️ ' + nickOf(partnerSide()) + '님이 톡을 삭제했어요');
         if (isAlertOn()) playChime();
-      } else if (updatedPartner || reason === 'update') {
+      } else if (updatedPartner) {
+        toast('✏️ ' + nickOf(partnerSide()) + '님이 톡을 수정했어요');
+        if (isAlertOn()) playChime();
+      } else if (reactedPartner) {
+        toast(reactedPartner.emoji
+          ? reactedPartner.emoji + ' ' + nickOf(partnerSide()) + '님이 톡에 공감했어요'
+          : '💔 ' + nickOf(partnerSide()) + '님이 공감을 취소했어요');
+        if (isAlertOn()) playChime();
+      } else if (reason === 'update') {
         toast('✏️ ' + nickOf(partnerSide()) + '님이 톡을 수정했어요');
         if (isAlertOn()) playChime();
       }
       if (addedPartner.length) addedPartner.forEach(notifyPartnerMsg);
     }
     S.msgs = next;
-    renderChat(reason === 'poll' ? false : true);
+    /* 읽던 위치에서 화면이 튀지 않게 — 이미 맨 아래를 보고 있을 때만 따라 내려간다 */
+    var sc = $('#chatScroll');
+    var nearBottom = !sc || (sc.scrollHeight - sc.scrollTop - sc.clientHeight < 140);
+    renderChat(reason === 'poll' ? false : nearBottom);
     renderHome();
     updateChatBadge();
     if (S.tab === 'chat' && !document.hidden) markChatSeen();
@@ -483,6 +506,7 @@
     map: { em: '🗺️', title: '여행 지도' }
   };
   function setTab(tab) {
+    closeReactionBar();
     S.tab = tab;
     document.body.setAttribute('data-tab', tab);
     ['home', 'chat', 'feed', 'cycle', 'map'].forEach(function (t) {
@@ -494,7 +518,7 @@
     var m = TAB_META[tab];
     $('#hEmoji').textContent = m.em;
     $('#hTitle').textContent = tab === 'chat' ? (nickOf(partnerSide()) + '와의 톡') : m.title;
-    if (tab === 'chat') { renderChat(true); markChatSeen(); }
+    if (tab === 'chat') { renderChat(true); markChatSeen(); showReactHint(); }
     if (tab === 'feed') { renderFeed(); }
     if (tab === 'cycle') { renderCycle(); }
     if (tab === 'map') { renderMap(); }
@@ -645,6 +669,15 @@
     var sc = $('#chatScroll');
     if (sc) sc.scrollTop = sc.scrollHeight + 200;
   }
+  /* 공감 기능을 한 번만 알려주는 힌트 */
+  function showReactHint() {
+    if (!S.msgs.length) return;
+    try {
+      if (localStorage.getItem('cd_react_hint') === '1') return;
+      localStorage.setItem('cd_react_hint', '1');
+    } catch (e) { return; }
+    setTimeout(function () { toast('💗 말풍선을 톡 치면 하트로 공감할 수 있어요'); }, 900);
+  }
   function msgNode(m) {
     var mine = m.sender === S.me;
     var wrap = el('div', 'msg ' + (mine ? 'me' : 'you'));
@@ -656,7 +689,7 @@
       var svg = (window.STICKER_SVG && Object.prototype.hasOwnProperty.call(window.STICKER_SVG, m.sticker_id))
         ? window.STICKER_SVG[m.sticker_id] : (window.STICKER_SVG ? window.STICKER_SVG.love : '');
       b.innerHTML = svg; /* 신뢰 상수만 */
-      if (mine) attachMsgActions(b, m);
+      attachMsgActions(b, m);
       col.appendChild(b);
     } else if (m.kind === 'photo') {
       var pb = el('div', 'bubble photo');
@@ -665,20 +698,26 @@
       pimg.alt = '보낸 사진';
       pimg.loading = 'lazy';
       pb.appendChild(pimg);
-      pb.addEventListener('click', function () { openMsgPhoto(m); });
-      if (mine) attachMsgActions(pb, m, { tap: false }); /* 꾹 누르면 수정·삭제 메뉴 */
+      pb.addEventListener('click', function () {
+        if (pb.__suppressClick) return; /* 꾹 눌러 공감 바를 띄운 직후 */
+        openMsgPhoto(m);
+      });
+      attachMsgActions(pb, m, { tap: false }); /* 톡 치면 사진 크게 보기, 꾹 누르면 공감·수정 메뉴 */
       col.appendChild(pb);
     } else {
       var tb = el('div', 'bubble', m.text || '');
-      if (mine) attachMsgActions(tb, m);
+      attachMsgActions(tb, m);
       col.appendChild(tb);
     }
+    var badges = reactionBadges(m);
+    if (badges) col.appendChild(badges);
     col.appendChild(el('div', 'tm', timeStr(m.created_at)));
     wrap.appendChild(col);
     return wrap;
   }
+  /* 말풍선을 톡 치거나(tap) 꾹 누르면 공감 바를 띄운다. 내 톡이면 바 끝 ⋯ 로 수정·삭제 메뉴. */
   function attachMsgActions(node, m, opts) {
-    var tapMenu = !(opts && opts.tap === false);
+    var tapPick = !(opts && opts.tap === false);
     var timer = null;
     var fired = false;
     node.addEventListener('touchstart', function () {
@@ -686,8 +725,10 @@
       clearTimeout(timer);
       timer = setTimeout(function () {
         fired = true;
-        try { if (navigator.vibrate) navigator.vibrate(25); } catch (e) {}
-        openMsgMenu(m);
+        node.__suppressClick = true;
+        setTimeout(function () { node.__suppressClick = false; }, 700);
+        try { if (navigator.vibrate) navigator.vibrate(20); } catch (e) {}
+        openReactionBar(node, m);
       }, 420);
     }, { passive: true });
     node.addEventListener('touchmove', function () { clearTimeout(timer); }, { passive: true });
@@ -695,13 +736,140 @@
     node.addEventListener('touchcancel', function () { clearTimeout(timer); });
     node.addEventListener('contextmenu', function (e) {
       e.preventDefault();
-      openMsgMenu(m);
+      openReactionBar(node, m);
     });
     node.addEventListener('click', function () {
       if (fired) { fired = false; return; }
-      if (!tapMenu) return;
-      openMsgMenu(m);
+      if (!tapPick) return;
+      openReactionBar(node, m);
     });
+  }
+
+  /* ── 공감(reactions) : {a:'❤️', b:'🥰'} 처럼 사람별 이모지 하나 ── */
+  function reactionsOf(m) {
+    var r = (m && m.reactions) || null;
+    var out = {};
+    if (!r || typeof r !== 'object' || Array.isArray(r)) return out;
+    ['a', 'b'].forEach(function (side) {
+      if (typeof r[side] === 'string' && r[side]) out[side] = r[side];
+    });
+    return out;
+  }
+  /* 말풍선 아래에 다는 공감 배지 (둘이 같은 이모지면 '❤️ 2') */
+  function reactionBadges(m) {
+    var rr = reactionsOf(m);
+    var groups = [];
+    ['a', 'b'].forEach(function (side) {
+      var em = rr[side];
+      if (!em) return;
+      var g = null;
+      groups.forEach(function (x) { if (x.emoji === em) g = x; });
+      if (!g) { g = { emoji: em, sides: [] }; groups.push(g); }
+      g.sides.push(side);
+    });
+    if (!groups.length) return null;
+    var box = el('div', 'reacts');
+    groups.forEach(function (g) {
+      var byMe = g.sides.indexOf(S.me) !== -1;
+      var pill = el('button', 'react' + (byMe ? ' mine' : ''), g.emoji + (g.sides.length > 1 ? ' ' + g.sides.length : ''));
+      pill.type = 'button';
+      var names = g.sides.map(function (s) { return nickOf(s); }).join(', ');
+      pill.title = names;
+      pill.setAttribute('aria-label', names + ' 공감 ' + g.emoji);
+      pill.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        openReactionBar(pill, m);
+      });
+      box.appendChild(pill);
+    });
+    return box;
+  }
+  var reactBarEl = null, reactScrimEl = null, reactAnchor = null, reactOpenedAt = 0;
+  function closeReactionBar() {
+    if (reactBarEl && reactBarEl.parentNode) reactBarEl.parentNode.removeChild(reactBarEl);
+    if (reactScrimEl && reactScrimEl.parentNode) reactScrimEl.parentNode.removeChild(reactScrimEl);
+    reactBarEl = null;
+    reactScrimEl = null;
+    reactAnchor = null;
+  }
+  function openReactionBar(anchor, m) {
+    /* 꾹 누르기(timer)와 contextmenu 가 겹쳐 두 번 뜨는 것 방지 */
+    if (reactAnchor === anchor && Date.now() - reactOpenedAt < 500) return;
+    closeReactionBar();
+    var mine = m.sender === S.me;
+    var cur = reactionsOf(m)[S.me] || '';
+    var bar = el('div', 'react-bar');
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', '톡에 공감 남기기');
+    REACTIONS.forEach(function (em) {
+      var b = el('button', 'rb' + (cur === em ? ' on' : ''), em);
+      b.type = 'button';
+      b.setAttribute('aria-label', '공감 ' + em + (cur === em ? ' (한 번 더 누르면 취소)' : ''));
+      b.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleReaction(m, em);
+      });
+      bar.appendChild(b);
+    });
+    if (mine) {
+      bar.appendChild(el('span', 'rb-sep'));
+      var more = el('button', 'rb rb-more', '⋯');
+      more.type = 'button';
+      more.setAttribute('aria-label', '톡 수정·삭제');
+      more.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeReactionBar();
+        openMsgMenu(m);
+      });
+      bar.appendChild(more);
+    }
+    var scrim = el('div', 'react-scrim');
+    scrim.addEventListener('click', function (e) { e.stopPropagation(); closeReactionBar(); });
+    document.body.appendChild(scrim);
+    document.body.appendChild(bar);
+    reactBarEl = bar;
+    reactScrimEl = scrim;
+    reactAnchor = anchor;
+    reactOpenedAt = Date.now();
+    /* 말풍선 위쪽에 띄우고, 자리가 없으면 아래쪽 */
+    var r = anchor.getBoundingClientRect();
+    var bw = bar.offsetWidth, bh = bar.offsetHeight;
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var left = Math.round(r.left + r.width / 2 - bw / 2);
+    left = Math.max(10, Math.min(vw - bw - 10, left));
+    var top = Math.round(r.top - bh - 9);
+    var above = top >= 8;
+    if (!above) top = Math.round(Math.min(vh - bh - 10, r.bottom + 9));
+    bar.style.left = left + 'px';
+    bar.style.top = Math.max(8, top) + 'px';
+    bar.classList.add(above ? 'above' : 'below');
+  }
+  /* 같은 이모지를 한 번 더 → 취소, 다른 이모지 → 교체 */
+  async function toggleReaction(m, emoji) {
+    if (!sb || !S.code) return;
+    closeReactionBar();
+    var cur = reactionsOf(m);
+    var next = {};
+    if (cur.a) next.a = cur.a;
+    if (cur.b) next.b = cur.b;
+    var undo = next[S.me] === emoji;
+    if (undo) delete next[S.me];
+    else next[S.me] = emoji;
+    var live = null;
+    S.msgs.forEach(function (x) { if (x.id === m.id) live = x; });
+    live = live || m;
+    S.justActedAt = Date.now();
+    var r = await sb.from('couple_messages').update({ reactions: next }).eq('id', m.id);
+    if (r.error) { toast('공감을 남기지 못했어요: ' + r.error.message); return; }
+    live.reactions = next;
+    renderChat(false);
+    if (!undo) {
+      try { if (navigator.vibrate) navigator.vibrate(18); } catch (e) {}
+      sendPushToPartner('reaction', emoji + ' 톡에 공감했어요');
+    }
   }
   /* 톡으로 받은 사진 크게 보기 */
   function openMsgPhoto(m) {
@@ -1603,7 +1771,7 @@
     body.textContent = '';
     body.appendChild(el('h3', null, '💡 사용법'));
     var items = [
-      ['💬 톡', '카톡처럼 바로 대화하고, 😊 버튼으로 12종 이모티콘을 보낼 수 있어요.'],
+      ['💬 톡', '카톡처럼 바로 대화하고, 😊 버튼으로 12종 이모티콘을 보낼 수 있어요. 말풍선을 톡 치면 ❤️·🥰·👍 같은 공감을 남길 수 있고, 같은 걸 한 번 더 누르면 취소돼요. 내 톡은 ⋯ 로 수정·삭제해요.'],
       ['📸 피드', '사진과 한 줄 코멘트를 올리고 좋아요·댓글로 반응해요.'],
       ['🌸 주기', '마지막 생리 시작일과 주기를 넣으면 생리·가임기·배란일·안전한 날이 달력에 색으로 나와요.'],
       ['🗺️ 지도', '도시를 콕 찍으면 자석이 꽂히고 권역이 색칠돼요. 다시 찍으면 메모와 다녀온 날을 남길 수 있어요.'],
@@ -1737,7 +1905,12 @@
 
     /* 시트 */
     $('#backdrop').addEventListener('click', closeSheet);
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSheet(); });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { closeReactionBar(); closeSheet(); }
+    });
+    /* 공감 바는 톡 목록을 굴리거나 화면이 바뀌면 닫는다 */
+    $('#chatScroll').addEventListener('scroll', closeReactionBar, { passive: true });
+    window.addEventListener('resize', closeReactionBar);
   }
 
   function shiftMonth(delta) {
