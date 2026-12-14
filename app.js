@@ -1510,30 +1510,116 @@
     wrap.appendChild(col);
     return wrap;
   }
-  /* 말풍선을 톡 치거나(tap) 꾹 누르면 공감 바를 띄운다. 내 톡이면 바 끝 ⋯ 로 수정·삭제 메뉴. */
+  /* 말풍선을 톡 치거나(tap) 꾹 누르면 공감 바를 띄운다. 내 톡이면 바 끝 ⋯ 로 수정·삭제 메뉴.
+     v48 — 옆으로 45px 넘게 밀면 카톡처럼 바로 인용 답장이 걸린다(스와이프 답장).
+     세로 스크롤·꾹 누르기·톡 치기와 부딪히지 않게 수평 이동이 확실해질 때만 스와이프로 본다. */
+  var SWIPE_MAX = 56, SWIPE_GO = 45;
   function attachMsgActions(node, m, opts) {
     var tapPick = !(opts && opts.tap === false);
     var timer = null;
     var fired = false;
-    node.addEventListener('touchstart', function () {
-      fired = false;
+    var sw = null;            /* 진행 중인 스와이프 상태(없으면 null) */
+
+    function swGhost(side) {
+      var row = node.closest ? node.closest('.msg') : null;
+      if (!row) return null;
+      var g = el('span', 'swipe-reply', '↩️');
+      g.setAttribute('aria-hidden', 'true');
+      var rr = row.getBoundingClientRect(), br = node.getBoundingClientRect();
+      var top = (br.top - rr.top) + br.height / 2 - 15;
+      g.style.top = Math.max(1, top) + 'px';
+      if (side === 'left') g.style.left = Math.max(1, br.left - rr.left - 36) + 'px';
+      else g.style.right = Math.max(1, rr.right - br.right - 36) + 'px';
+      row.appendChild(g);
+      void g.offsetWidth;      /* 등장 트랜지션을 위해 한 번 레이아웃을 돌린다 */
+      g.classList.add('on');
+      return g;
+    }
+    function swSnapBack() {
+      node.style.transition = 'transform .2s cubic-bezier(.2,.75,.3,1)';
+      node.style.transform = '';
+      setTimeout(function () { node.style.transition = ''; }, 240);
+    }
+    function swReset(animate) {
+      if (!sw) return;
+      if (sw.ghost && sw.ghost.parentNode) sw.ghost.parentNode.removeChild(sw.ghost);
+      if (animate && sw.h) swSnapBack();
+      else { node.style.transition = ''; node.style.transform = ''; }
+      sw = null;
+    }
+    function swStart(x, y) {
       clearTimeout(timer);
+      sw = { x: x, y: y, dx: 0, h: false, ready: false, ghost: null };
+    }
+    function swMove(x, y) {
+      if (!sw) return;
+      var dx = x - sw.x, dy = y - sw.y;
+      sw.dx = dx;
+      if (!sw.h) {
+        if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy) * 1.15) return;  /* 세로 스크롤·살짝 움직임은 그대로 */
+        sw.h = true;
+        clearTimeout(timer);                     /* 꾹 누르기 취소 */
+        sw.ghost = swGhost(dx > 0 ? 'left' : 'right');
+        node.style.transition = 'none';
+      }
+      var move = Math.max(-SWIPE_MAX, Math.min(SWIPE_MAX, dx * 0.62));
+      node.style.transform = 'translateX(' + move + 'px)';
+      var ready = Math.abs(dx) >= SWIPE_GO;
+      if (ready !== sw.ready) {
+        sw.ready = ready;
+        if (sw.ghost) sw.ghost.classList.toggle('ready', ready);
+        if (ready) { try { if (navigator.vibrate) navigator.vibrate(10); } catch (e) {} }
+      }
+    }
+    function swEnd() {
+      if (!sw) return;
+      var go = sw.h && Math.abs(sw.dx) >= SWIPE_GO;
+      var wasH = sw.h;
+      var target = m;
+      swReset(true);
+      if (wasH) {
+        /* 스와이프 직후의 click 이 공감 바를 또 띄우지 않게 */
+        node.__suppressClick = true;
+        setTimeout(function () { node.__suppressClick = false; }, go ? 520 : 320);
+      }
+      if (go) startReply(target);
+    }
+
+    node.addEventListener('touchstart', function (e) {
+      fired = false;
+      var t = e.touches && e.touches[0];
+      if (t) swStart(t.clientX, t.clientY);
+      else clearTimeout(timer);
       timer = setTimeout(function () {
+        if (sw && sw.h) return;                  /* 스와이프 중이면 꾹 누르기는 취소 */
         fired = true;
         node.__suppressClick = true;
         setTimeout(function () { node.__suppressClick = false; }, 700);
-        try { if (navigator.vibrate) navigator.vibrate(20); } catch (e) {}
+        try { if (navigator.vibrate) navigator.vibrate(20); } catch (err) {}
         openReactionBar(node, m);
       }, 420);
     }, { passive: true });
-    node.addEventListener('touchmove', function () { clearTimeout(timer); }, { passive: true });
-    node.addEventListener('touchend', function () { clearTimeout(timer); });
-    node.addEventListener('touchcancel', function () { clearTimeout(timer); });
+    node.addEventListener('touchmove', function (e) {
+      var t = e.touches && e.touches[0];
+      if (t) swMove(t.clientX, t.clientY);
+      else clearTimeout(timer);
+    }, { passive: true });
+    node.addEventListener('touchend', function () {
+      clearTimeout(timer);
+      swEnd();
+    });
+    node.addEventListener('touchcancel', function () {
+      clearTimeout(timer);
+      swReset(true);
+    });
     node.addEventListener('contextmenu', function (e) {
       e.preventDefault();
+      clearTimeout(timer);
+      swReset(true);
       openReactionBar(node, m);
     });
     node.addEventListener('click', function () {
+      if (node.__suppressClick) { node.__suppressClick = false; fired = false; return; }
       if (fired) { fired = false; return; }
       if (!tapPick) return;
       openReactionBar(node, m);
@@ -2720,7 +2806,186 @@
       chip.addEventListener('click', function () { openCitySheet(c); });
       chips.appendChild(chip);
     });
+    renderSlot();
     renderHome();
+  }
+
+  /* ══════════════ 🎲 안 가본 도시 랜덤 여행지 룰렛 (v48) ══════════════ */
+  /* 90개 도시 중 아직 자석 핀이 안 꽂힌 곳들만 후보로 뽑는다.
+     룰렛이 1.35초 돌다 멈추면 당첨 도시 카드 + 지도 핀 반짝 → 약속/재뽑기/상세 한 번에. */
+  var SLOT = { pick: null, spinning: false, timer: null, flashTimer: null, hintTimer: null };
+  function provShortOf(code) {
+    var out = '';
+    (KOREA_MAP.provinces || []).forEach(function (p) { if (p.code === code) out = p.short || p.name || ''; });
+    return out;
+  }
+  /* '전남 여수' 처럼 권역까지 붙인 이름 — 약속 장소 칸에 그대로 들어간다 */
+  function cityFullName(c) {
+    if (!c) return '';
+    var s = provShortOf(c.prov);
+    return (s && s !== c.name) ? s + ' ' + c.name : c.name;
+  }
+  function slotVisitedMap() {
+    var on = {};
+    (S.mapRows || []).forEach(function (r) { if (r.visited) on[r.city_id] = true; });
+    return on;
+  }
+  function slotPool() {
+    if (!window.KOREA_MAP) return [];
+    var on = slotVisitedMap();
+    return KOREA_MAP.cities.filter(function (c) { return !on[c.id]; });
+  }
+  function slotCityEl() { return $('#slotCity'); }
+  function slotPaintProv(c) {
+    var p = $('#slotProv');
+    if (!p) return;
+    var s = c ? provShortOf(c.prov) : '';
+    p.textContent = s;
+    p.hidden = !s || (c && s === c.name);
+  }
+  /* 뽑힌 도시를 결과 카드에 그대로 반영(반짝임·힌트 없이) */
+  function slotPaintPick(c) {
+    var win = $('#slotWindow');
+    var city = slotCityEl();
+    if (!win || !city) return;
+    win.classList.remove('idle', 'spin', 'hit');
+    city.textContent = c.name;
+    slotPaintProv(c);
+    var acts = $('#slotActs');
+    if (acts) acts.hidden = false;
+  }
+  function slotFlashPin(c) {
+    var g = document.querySelector('#koreaSvg .city[data-id="' + c.id + '"]');
+    if (!g) return false;
+    Array.prototype.forEach.call(document.querySelectorAll('#koreaSvg .city.slot-hit'), function (x) { x.classList.remove('slot-hit'); });
+    void g.getBoundingClientRect();
+    g.classList.add('slot-hit');
+    clearTimeout(SLOT.flashTimer);
+    SLOT.flashTimer = setTimeout(function () { g.classList.remove('slot-hit'); }, 6400);
+    return true;
+  }
+  function slotPinVisible(c) {
+    var g = document.querySelector('#koreaSvg .city[data-id="' + c.id + '"]');
+    var view = $('#v-map');
+    if (!g || !view) return false;
+    var gr = g.getBoundingClientRect(), vr = view.getBoundingClientRect();
+    return gr.top >= vr.top + 6 && gr.bottom <= vr.bottom - 6;
+  }
+  function slotTick(i) {
+    if (!SND.sfxOn) return;
+    var c = sndCtx();
+    if (!c) return;
+    sndBeep(880 + (i % 4) * 70, c.currentTime + 0.001, 0.035, 0.12, 'triangle');
+  }
+  function slotReduced() {
+    try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; }
+  }
+  function renderSlot() {
+    var card = $('#slotCard');
+    if (!card || !window.KOREA_MAP) return;
+    var pool = slotPool();
+    var cnt = $('#slotPool');
+    if (cnt) cnt.textContent = pool.length ? ('안 가본 도시 ' + pool.length + '곳') : '90곳 모두 방문';
+    var btn = $('#slotBtn');
+    var city = slotCityEl();
+    var hint = $('#slotHint');
+    var acts = $('#slotActs');
+    if (!pool.length) {
+      SLOT.pick = null;
+      card.classList.add('done');
+      var win = $('#slotWindow');
+      if (win) win.classList.remove('idle', 'spin', 'hit');
+      if (city) city.textContent = '🎉 90곳 모두 다녀왔어요';
+      slotPaintProv(null);
+      if (btn) btn.disabled = true;
+      if (acts) acts.hidden = true;
+      if (hint) {
+        hint.hidden = false;
+        hint.textContent = '모든 도시에 자석이 꽂혀 있어요. 지도에서 한 곳을 눌러 방문을 취소하면 다시 뽑을 수 있어요.';
+      }
+      return;
+    }
+    card.classList.remove('done');
+    if (btn) btn.disabled = false;
+    if (SLOT.pick) { slotPaintPick(SLOT.pick); return; }
+    var w2 = $('#slotWindow');
+    if (w2) w2.classList.add('idle');
+    if (city) city.textContent = '다음 여행지는?';
+    slotPaintProv(null);
+    if (acts) acts.hidden = true;
+    if (hint) hint.hidden = true;
+  }
+  function slotShowResult(c) {
+    SLOT.pick = c;
+    slotPaintPick(c);
+    var win = $('#slotWindow');
+    if (win) win.classList.add('hit');
+    var hint = $('#slotHint');
+    slotFlashPin(c);
+    if (hint) {
+      /* 핀이 화면에 안 보이면 어디를 내려야 하는지 살짝 알려 준다 */
+      hint.hidden = slotPinVisible(c);
+      hint.textContent = '🧲 지도를 조금 내리면 ' + c.name + ' 핀이 반짝여요';
+    }
+  }
+  function slotFinish(c) {
+    SLOT.spinning = false;
+    var btn = $('#slotBtn');
+    if (btn) btn.disabled = false;
+    slotShowResult(c);
+    try { sfxFanfare(false); } catch (e) {}
+    try { if (navigator.vibrate) navigator.vibrate([12, 40, 18]); } catch (e) {}
+    toast('🎲 ' + cityFullName(c) + ' 어때요?');
+  }
+  function slotSpin() {
+    if (SLOT.spinning || !window.KOREA_MAP) return;
+    var pool = slotPool();
+    if (!pool.length) { renderSlot(); return; }
+    var win = $('#slotWindow');
+    var city = slotCityEl();
+    if (!win || !city) return;
+    SLOT.spinning = true;
+    var btn = $('#slotBtn');
+    if (btn) btn.disabled = true;
+    win.classList.remove('idle', 'hit');
+    win.classList.add('spin');
+    var acts = $('#slotActs');
+    if (acts) acts.hidden = true;
+    var hint = $('#slotHint');
+    if (hint) hint.hidden = true;
+    city.textContent = '';
+    slotPaintProv(null);
+    /* 같은 도시가 연달아 나오지 않게 방금 뽑은 곳은 후보에서 잠시 뺀다 */
+    if (pool.length > 1 && SLOT.pick) {
+      var rest = pool.filter(function (c) { return c.id !== SLOT.pick.id; });
+      if (rest.length) pool = rest;
+    }
+    var winner = pool[Math.floor(Math.random() * pool.length)];
+    var dur = slotReduced() ? 300 : 1350;
+    var t0 = Date.now();
+    var ticks = 0;
+    (function step() {
+      var t = Math.min(1, (Date.now() - t0) / dur);
+      var c = (t >= 1) ? winner : pool[Math.floor(Math.random() * pool.length)];
+      city.textContent = c.name;
+      slotPaintProv(c);
+      if (t < 1) slotTick(ticks++);
+      if (t >= 1) { slotFinish(winner); return; }
+      var gap = 44 + 118 * Math.pow(t, 2.1);   /* 점점 느려지며 멈춘다 */
+      SLOT.timer = setTimeout(step, gap);
+    })();
+  }
+  function slotOpenPlan() {
+    if (!SLOT.pick) return;
+    openPlanSheet(null, todayStr(), {
+      place: cityFullName(SLOT.pick),
+      title: SLOT.pick.name + ' 여행',
+      afterSave: function () { setTab('diary'); }
+    });
+  }
+  function slotOpenDetail() {
+    if (!SLOT.pick) return;
+    openCitySheet(SLOT.pick);
   }
 
   function onCity(c) {
@@ -2748,13 +3013,20 @@
     body.className = '';
     body.classList.add('city-detail');
     var row = mapRowOf(c.id) || {};
+    var seen = !!row.visited;
     var head = el('div', 'cd-head');
-    head.appendChild(el('span', 'em', '🧲'));
+    head.appendChild(el('span', 'em', seen ? '🧲' : '📍'));
     var hb = el('div');
     hb.appendChild(el('b', null, c.name));
-    hb.appendChild(el('span', null, ' · ' + '다녀온 도시'));
+    hb.appendChild(el('span', null, ' · ' + (seen ? '다녀온 도시' : '아직 안 가본 도시')));
     head.appendChild(hb);
     body.appendChild(head);
+
+    if (!seen) {
+      var nn = el('p', 'dg-note', '🎲 랜덤 뽑기로 만난 도시예요. 다녀온 뒤에 여기에 날짜와 추억을 남기면 지도에 자석이 꽂혀요.');
+      nn.style.margin = '0 2px 12px';
+      body.appendChild(nn);
+    }
 
     var prev = el('p', null, row.memo || '');
     if (row.memo) {
@@ -2788,13 +3060,14 @@
       closeSheet();
       await setVisited(c, false, '', '');
     });
-    var ok = el('button', 'ok', '저장');
+    var ok = el('button', 'ok', seen ? '저장' : '다녀온 도시로 기록');
     ok.type = 'button';
     ok.addEventListener('click', async function () {
       await setVisited(c, true, memo.value.trim(), when.value);
       closeSheet();
     });
-    acts.appendChild(del); acts.appendChild(ok);
+    acts.appendChild(seen ? del : ok);
+    if (seen) acts.appendChild(ok);
     body.appendChild(acts);
     openSheet();
   }
@@ -4368,6 +4641,11 @@
     });
     if ($('#dyPlanAdd')) $('#dyPlanAdd').addEventListener('click', function () { openPlanSheet(null); });
     if ($('#dyDiaryWrite')) $('#dyDiaryWrite').addEventListener('click', function () { openDiarySheet(null); });
+    /* 🗺️ 지도 — 🎲 다음 여행지 랜덤 뽑기 (v48) */
+    if ($('#slotBtn')) $('#slotBtn').addEventListener('click', slotSpin);
+    if ($('#slotAgain')) $('#slotAgain').addEventListener('click', slotSpin);
+    if ($('#slotPlan')) $('#slotPlan').addEventListener('click', slotOpenPlan);
+    if ($('#slotDetail')) $('#slotDetail').addEventListener('click', slotOpenDetail);
     if ($('#chatAnalyze')) $('#chatAnalyze').addEventListener('click', openTalkReport);
     bindGame();
     updateSndBtns();
@@ -4613,6 +4891,7 @@
     var art = el('article', 'diary' + (mi >= 0 ? ' mood-' + mi : ''));
 
     var top = el('div', 'd-top');
+    top.appendChild(el('span', 'd-auth', nickLine(d.sender)));
     top.appendChild(el('span', 'd-date', diaryDateLabel(d.entry_date)));
     var badges = String(d.mood || '') + (d.weather ? ' ' + d.weather : '');
     if (badges.trim()) top.appendChild(el('span', 'd-badges', badges.trim()));
@@ -4636,16 +4915,7 @@
     art.appendChild(el('p', 'd-body', d.body || ''));
 
     var foot = el('div', 'd-foot');
-    var who = el('span', 'd-who');
-    var av = el('img');
-    av.alt = '';
-    av.src = avatarUrl(d.sender);
-    av.addEventListener('error', function () { if (av.parentNode) av.parentNode.removeChild(av); });
-    who.appendChild(av);
-    who.appendChild(document.createTextNode(nameOf(d.sender)));
-    foot.appendChild(who);
     if (d.created_at) foot.appendChild(el('span', 'd-tm', timeStr(d.created_at)));
-
     var hb = el('button', 'd-heart' + (heart[S.me] ? ' on' : ''), '❤️ ' + heartCount(heart));
     hb.type = 'button';
     hb.setAttribute('aria-label', '하트');
@@ -4979,6 +5249,7 @@
 
     var body = el('div', 'pc-body');
     var top = el('div', 'pc-top');
+    top.appendChild(el('span', 'pc-author', nickLine(p.sender)));
     top.appendChild(el('b', 'pc-title', p.title || '약속'));
     if (ck !== 'pink') top.appendChild(el('span', 'pc-tag', col.name));
     var lbl = planDdayLabel(p.plan_date);
@@ -4988,7 +5259,6 @@
     if (p.memo) body.appendChild(el('div', 'pc-memo', p.memo));
 
     var foot = el('div', 'pc-foot');
-    foot.appendChild(el('span', 'pc-who', emojiOf(p.sender) + ' ' + nameOf(p.sender)));
     var edit = el('button', 'pc-btn', '✏️');
     edit.type = 'button';
     edit.setAttribute('aria-label', '약속 고치기');
@@ -5005,13 +5275,42 @@
     return card;
   }
 
-  /* 약속 추가/고치기 시트 — opts.focusTitle 이면 제목 칸에 바로 커서 */
+  /* 약속 추가/고치기 시트 — opts.focusTitle 이면 제목 칸에 바로 커서
+     opts.place · opts.title 로 지도 랜덤 뽑기에서 도시를 미리 채워 넣는다. */
+  function whoChips(current, onPick) {
+    var row = el('div', 'who-row');
+    var btns = [];
+    ['a', 'b'].forEach(function (side) {
+      var b = el('button', 'who-chip' + (side === current ? ' on' : ''));
+      b.type = 'button';
+      b.setAttribute('aria-pressed', side === current ? 'true' : 'false');
+      b.setAttribute('aria-label', '작성자 ' + nickLine(side));
+      b.appendChild(el('span', 'em', emojiOf(side)));
+      b.appendChild(document.createTextNode(nameOf(side)));
+      b.addEventListener('click', function () {
+        btns.forEach(function (x) { x.classList.remove('on'); x.setAttribute('aria-pressed', 'false'); });
+        b.classList.add('on');
+        b.setAttribute('aria-pressed', 'true');
+        onPick(side);
+      });
+      btns.push(b);
+      row.appendChild(b);
+    });
+    return row;
+  }
   function openPlanSheet(p, presetDate, opts) {
     opts = opts || {};
     var body = $('#sheetBody');
     body.textContent = '';
     var wrap = el('div', 'plan-sheet');
     wrap.appendChild(el('h3', null, p ? '✏️ 약속 고치기' : '🗓️ 약속/일정 추가'));
+
+    /* 🐻/🐰 누구 약속인지 — 기본은 나, 필요하면 상대 이름으로도 남길 수 있다 (v48) */
+    var fWho = el('div', 'f');
+    fWho.appendChild(el('label', null, '누구 약속인가요?'));
+    var sender = (p && p.sender) || S.me;
+    fWho.appendChild(whoChips(sender, function (s) { sender = s; }));
+    wrap.appendChild(fWho);
 
     var f1 = el('div', 'f');
     f1.appendChild(el('label', null, '날짜'));
@@ -5037,7 +5336,7 @@
     inTitle.type = 'text';
     inTitle.placeholder = '예: 경주 나들이, 은지 생일 저녁';
     inTitle.maxLength = 60;
-    inTitle.value = (p && p.title) || '';
+    inTitle.value = (p && p.title) || opts.title || '';
     f2.appendChild(inTitle);
     wrap.appendChild(f2);
 
@@ -5074,7 +5373,7 @@
     inPlace.type = 'text';
     inPlace.placeholder = '예: 황리단길, 집 앞';
     inPlace.maxLength = 60;
-    inPlace.value = (p && p.place) || '';
+    inPlace.value = (p && p.place) || opts.place || '';
     f3.appendChild(inPlace);
     wrap.appendChild(f3);
 
@@ -5104,6 +5403,7 @@
         place: (inPlace.value || '').trim(),
         memo: (inMemo.value || '').trim(),
         color: picked,
+        sender: sender,
         updated_at: new Date().toISOString()
       };
       var r;
@@ -5126,6 +5426,7 @@
       S.dyDate = row.plan_date;
       renderPlanCalendar();
       await reloadPlans();
+      if (opts.afterSave) { try { opts.afterSave(); } catch (e) {} }
     });
     acts.appendChild(cancel); acts.appendChild(save);
     wrap.appendChild(acts);
@@ -5154,6 +5455,13 @@
     bodyNode.textContent = '';
     var wrap = el('div', 'diary-sheet');
     wrap.appendChild(el('h3', null, d ? '✏️ 교환일기 고치기' : '✍️ 오늘의 교환일기'));
+
+    /* 🐻/🐰 누가 쓴 일기인지 — 기본은 나, 상대 이름으로도 남길 수 있다 (v48) */
+    var fWho = el('div', 'f');
+    fWho.appendChild(el('label', null, '누가 쓴 일기인가요?'));
+    var sender = (d && d.sender) || S.me;
+    fWho.appendChild(whoChips(sender, function (s) { sender = s; }));
+    wrap.appendChild(fWho);
 
     var f1 = el('div', 'f');
     f1.appendChild(el('label', null, '날짜'));
@@ -5235,6 +5543,7 @@
         weather: weather,
         title: (inTitle.value || '').trim(),
         body: (inBody.value || '').trim(),
+        sender: sender,
         updated_at: new Date().toISOString()
       };
       if (!row.title && !row.body) { toast('제목이나 이야기를 적어 주세요'); return; }
