@@ -522,6 +522,8 @@
   };
   function setTab(tab) {
     closeReactionBar();
+    /* 톡을 떠나면 키보드를 내리고 탭바를 되살린다 */
+    if (tab !== 'chat' && document.activeElement === $('#chatInput')) $('#chatInput').blur();
     S.tab = tab;
     document.body.setAttribute('data-tab', tab);
     ['home', 'chat', 'feed', 'cycle', 'map'].forEach(function (t) {
@@ -669,21 +671,88 @@
       list.appendChild(el('div', 'empty', '첫 톡을 보내보세요 💌'));
     }
     var last = '';
-    S.msgs.forEach(function (m) {
+    S.msgs.forEach(function (m, i) {
       var k = dayKey(m.created_at);
-      if (k !== last) {
+      var newDay = k !== last;
+      if (newDay) {
         var sep = el('div', 'day-sep');
         sep.appendChild(el('span', null, dayLabel(m.created_at)));
         list.appendChild(sep);
         last = k;
       }
-      list.appendChild(msgNode(m));
+      /* 같은 사람이 10분 안에 이어서 보낸 톡은 한 묶음 → 이름과 시간을 한 번만 찍는다 */
+      var prev = newDay ? null : S.msgs[i - 1];
+      var next = S.msgs[i + 1];
+      var same = !!prev && prev.sender === m.sender && inSameTalkGroup(prev, m);
+      var tail = !next || next.sender !== m.sender ||
+        dayKey(next.created_at) !== k || !inSameTalkGroup(m, next);
+      list.appendChild(msgNode(m, { same: same, tail: tail }));
     });
     if (scroll) scrollChatBottom();
+  }
+  function inSameTalkGroup(a, b) {
+    var ta = new Date(a.created_at).getTime(), tb = new Date(b.created_at).getTime();
+    if (!isFinite(ta) || !isFinite(tb)) return true;
+    return Math.abs(tb - ta) <= 10 * 60 * 1000;
   }
   function scrollChatBottom() {
     var sc = $('#chatScroll');
     if (sc) sc.scrollTop = sc.scrollHeight + 200;
+  }
+
+  /* ══════════════ 톡 입력창 · 키보드 ══════════════ */
+  /* 아이폰은 키보드가 올라와도 레이아웃 높이가 그대로여서 입력창이 키보드에 가린다.
+     visualViewport 높이를 #app 높이로 써서 입력창을 키보드 바로 위에 붙이고,
+     그동안은 하단 탭바(.nav)를 감춰 톡 화면이 키보드 위를 꽉 쓰게 한다. */
+  var kbRaf = 0, kbOpen = false;
+  function kbTyping() {
+    var a = document.activeElement;
+    return !!a && a.id === 'chatInput';
+  }
+  function applyKeyboardLayout() {
+    kbRaf = 0;
+    var root = document.documentElement, body = document.body;
+    if (!kbTyping()) {
+      if (kbOpen) {
+        kbOpen = false;
+        body.classList.remove('kb-open');
+        root.style.removeProperty('--app-h');
+      }
+      return;
+    }
+    if (!kbOpen) { kbOpen = true; body.classList.add('kb-open'); }
+    var vv = window.visualViewport;
+    if (!vv) return;
+    /* 아이폰이 입력창을 보여주려고 화면을 밀어 올렸으면 그만큼 더 길게 잡아 맨 아래를 키보드에 맞춘다 */
+    var h = Math.round(vv.height + (vv.offsetTop || 0));
+    if (h > 0) root.style.setProperty('--app-h', h + 'px');
+  }
+  function queueKeyboardLayout() {
+    if (kbRaf) return;
+    kbRaf = requestAnimationFrame(applyKeyboardLayout);
+  }
+  function setupKeyboardLayout() {
+    var inp = $('#chatInput');
+    if (!inp || inp.__kbWired) return;
+    inp.__kbWired = true;
+    inp.addEventListener('focus', function () {
+      queueKeyboardLayout();
+      /* 키보드가 다 올라온 뒤 한 번 더 맞추고, 방금 온 톡까지 보이게 내린다 */
+      setTimeout(function () { queueKeyboardLayout(); scrollChatBottom(); }, 300);
+    });
+    inp.addEventListener('blur', function () {
+      setTimeout(function () {
+        applyKeyboardLayout();
+        if (S.tab === 'chat') scrollChatBottom();
+      }, 80);
+    });
+    var vv = window.visualViewport;
+    if (vv) {
+      vv.addEventListener('resize', queueKeyboardLayout);
+      vv.addEventListener('scroll', queueKeyboardLayout);
+    }
+    window.addEventListener('resize', queueKeyboardLayout);
+    window.addEventListener('orientationchange', function () { setTimeout(queueKeyboardLayout, 250); });
   }
   /* 공감 기능을 한 번만 알려주는 힌트 */
   function showReactHint() {
@@ -694,12 +763,14 @@
     } catch (e) { return; }
     setTimeout(function () { toast('💗 말풍선을 톡 치면 하트로 공감할 수 있어요'); }, 900);
   }
-  function msgNode(m) {
+  function msgNode(m, opts) {
     var mine = m.sender === S.me;
-    var wrap = el('div', 'msg ' + (mine ? 'me' : 'you'));
+    var same = !!(opts && opts.same);
+    var tail = !opts || opts.tail !== false;
+    var wrap = el('div', 'msg ' + (mine ? 'me' : 'you') + (same ? ' same' : ''));
     wrap.appendChild(el('div', 'who', nickOf(m.sender).slice(0, 2)));
     var col = el('div', 'col');
-    if (!mine) col.appendChild(el('div', 'nm', nickOf(m.sender)));
+    if (!mine && !same) col.appendChild(el('div', 'nm', nickOf(m.sender)));
     if (m.kind === 'sticker') {
       var b = el('div', 'bubble sticker');
       var svg = (window.STICKER_SVG && Object.prototype.hasOwnProperty.call(window.STICKER_SVG, m.sticker_id))
@@ -727,7 +798,7 @@
     }
     var badges = reactionBadges(m);
     if (badges) col.appendChild(badges);
-    col.appendChild(el('div', 'tm', timeStr(m.created_at)));
+    if (tail) col.appendChild(el('div', 'tm', timeStr(m.created_at)));
     wrap.appendChild(col);
     return wrap;
   }
@@ -2404,8 +2475,11 @@
       var tray = $('#stickerTray');
       S.stickerOpen = !S.stickerOpen;
       tray.hidden = !S.stickerOpen;
+      /* 이모티콘 판을 열면 키보드는 내려서 둘이 자리를 나눠 쓴다 */
+      if (S.stickerOpen && document.activeElement === $('#chatInput')) $('#chatInput').blur();
       if (S.stickerOpen) scrollChatBottom();
     });
+    setupKeyboardLayout();
     $('#chatPhotoBtn').addEventListener('click', function () { $('#chatPhotoFile').click(); });
     $('#chatPhotoFile').addEventListener('change', function (e) {
       var f = e.target.files && e.target.files[0];

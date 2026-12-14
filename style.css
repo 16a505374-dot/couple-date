@@ -42,7 +42,8 @@ h1,h2,h3,h4{margin:0;font-weight:700}
 
 #app{
   position:relative;display:flex;flex-direction:column;
-  width:100%;max-width:520px;margin:0 auto;height:100dvh;
+  width:100%;max-width:520px;margin:0 auto;
+  height:var(--app-h, 100dvh);
   background:var(--paper);overflow:hidden;
   box-shadow:0 0 60px -30px rgba(0,0,0,.5);
 }
@@ -186,24 +187,28 @@ body[data-tab="home"] .hdr .h-title{color:var(--rose)}
     radial-gradient(90% 42% at 50% 102%, #fff2dd 0%, rgba(255,242,221,0) 60%),
     linear-gradient(170deg,#fffaf6 0%,#fdf3f1 46%,#f8f3ff 100%);
 }
-#v-chat .chat-scroll{flex:1;min-height:0;overflow-y:auto;padding:10px 0 6px}
-.day-sep{display:flex;justify-content:center;margin:8px 0 14px}
+#v-chat{overflow:hidden}
+#v-chat .chat-scroll{flex:1;min-height:0;overflow-y:auto;padding:8px 0 4px}
+.day-sep{display:flex;justify-content:center;margin:6px 0 10px}
 .day-sep span{
   font-size:11px;font-weight:800;color:#9c7f8b;background:rgba(255,255,255,.78);
   padding:5px 13px;border-radius:999px;border:1px solid rgba(255,255,255,.9);
   box-shadow:0 6px 16px -14px rgba(163,72,96,.9);
 }
-.msg{display:flex;gap:8px;margin:0 12px 7px;align-items:flex-start}
+.msg{display:flex;gap:7px;margin:0 12px 8px;align-items:flex-start}
 .msg.me{flex-direction:row-reverse}
+/* 같은 사람이 이어서 보낸 톡은 한 묶음으로 — 위아래 간격을 더 좁게 */
+.msg.same{margin-bottom:4px}
+.msg.same .nm{display:none}
 .msg .who{
-  flex:none;width:36px;height:36px;border-radius:13px;display:grid;place-items:center;font-size:12px;font-weight:900;
+  flex:none;width:34px;height:34px;border-radius:12px;display:grid;place-items:center;font-size:12px;font-weight:900;
   background:linear-gradient(160deg,#ffffff,#fff4f7);color:#a86678;
   border:1px solid rgba(255,255,255,.95);box-shadow:0 6px 14px -10px rgba(163,72,96,.75);
 }
 .msg.me .who{background:linear-gradient(160deg,#ffe1e8,#ffd0dc);color:#d1456e;border-color:rgba(255,255,255,.7)}
-.msg .col{display:flex;flex-direction:column;gap:2px;max-width:76%}
+.msg .col{display:flex;flex-direction:column;gap:1px;max-width:76%}
 .msg.me .col{align-items:flex-end}
-.msg .nm{font-size:10.5px;font-weight:800;color:#a8869a;margin:0 5px}
+.msg .nm{font-size:10.5px;font-weight:800;color:#a8869a;margin:0 5px 1px}
 .bubble{
   padding:8px 12px;border-radius:16px;border-top-left-radius:6px;
   background:#fff;color:#3d2b31;border:1px solid #f7e8ed;
@@ -222,7 +227,7 @@ body[data-tab="home"] .hdr .h-title{color:var(--rose)}
 .msg.me .bubble{cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .msg.me .bubble:active{opacity:.85}
 .bubble.sticker svg{width:112px;height:112px;display:block}
-.msg .tm{font-size:10px;color:#b098a3;font-weight:700;margin:0 5px;opacity:.95}
+.msg .tm{font-size:10px;color:#b098a3;font-weight:700;line-height:1.1;margin:1px 5px 0;opacity:.95}
 
 /* ── 톡 공감(하트) 반응 ── */
 .reacts{display:flex;flex-wrap:wrap;gap:4px;margin:2px 3px 0}
@@ -422,6 +427,12 @@ body[data-tab="home"] .hdr .h-title{color:var(--rose)}
 .nav button.on{color:var(--ink)}
 .nav button.on .em{filter:none;opacity:1;transform:translateY(-1px)}
 body[data-tab="chat"] .nav button.on{color:#3d5164}
+
+/* 톡 입력창에 커서가 들어가 키보드가 올라오면 — 하단 탭바를 감추고 입력창을 키보드 바로 위에 붙인다 */
+body.kb-open .nav{display:none}
+body.kb-open .chat-input{padding-bottom:8px}
+body.kb-open .tray{max-height:26vh}
+body.kb-open #v-chat .chat-scroll{padding-bottom:2px}
 body[data-tab="feed"] .nav button.on{color:var(--rose)}
 body[data-tab="cycle"] .nav button.on{color:var(--pink)}
 body[data-tab="map"] .nav button.on{color:var(--blue)}
