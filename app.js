@@ -6169,8 +6169,8 @@
     var n = Math.max(1, lv || G.lv || 1);
     return n <= G_LV_MULT.length ? G_LV_MULT[n - 1] : G_LV_MULT[G_LV_MULT.length - 1] + (n - G_LV_MULT.length) * 0.3;
   }
-  /* 점검용 상태 노출 — 앱 동작에는 관여하지 않는다 (소리·보드 상태를 밖에서 확인할 때만) */
-  if (typeof window !== 'undefined') window.__CD = { snd: SND, G: G };
+  /* 점검용 상태 노출 — 앱 동작에는 관여하지 않는다 (소리·보드·폭탄 상태를 밖에서 확인할 때만) */
+  if (typeof window !== 'undefined') window.__CD = { snd: SND, G: G, paint: gPaint };
   /* 손가락으로 밀면(Swipe) 그 방향 옆 블록과 바로 자리를 바꾸는 거리 (px) */
   var G_SWIPE = 24;
   function gIdx(r, c) { return r * G.C + c; }
