@@ -14,7 +14,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="토끼와 흑곰">
-<link rel="stylesheet" href="style.css?v=30">
+<link rel="stylesheet" href="style.css?v=31">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 </head>
 <body data-tab="home">
@@ -208,20 +208,23 @@
       <p class="call-who" id="callWho">자기</p>
       <p class="call-state" id="callState">발신 중…</p>
       <div class="call-timer" id="callTimer" hidden>00:00</div>
+      <p class="call-sound" id="callSound"></p>
       <div class="call-acts">
         <button type="button" class="cbtn mute" id="callMute"><span class="em">🎙️</span><span class="lb">음소거</span></button>
         <button type="button" class="cbtn accept" id="callAccept" hidden><span class="em">📞</span><span class="lb">받기</span></button>
         <button type="button" class="cbtn decline" id="callDecline" hidden><span class="em">✕</span><span class="lb">거절</span></button>
         <button type="button" class="cbtn end" id="callEnd"><span class="em">📴</span><span class="lb">통화 종료</span></button>
       </div>
+      <button type="button" class="call-fix" id="callFix" hidden>🔈 소리가 안 들려요</button>
+      <p class="call-net" id="callNet"></p>
       <p class="call-note" id="callNote"></p>
     </div>
-    <audio id="remoteAudio" autoplay playsinline></audio>
+    <audio id="remoteAudio" autoplay playsinline preload="auto"></audio>
   </div>
 </div>
 
-<script src="stickers.js?v=30"></script>
-<script src="korea-map.js?v=30"></script>
-<script src="app.js?v=30"></script>
+<script src="stickers.js?v=31"></script>
+<script src="korea-map.js?v=31"></script>
+<script src="app.js?v=31"></script>
 </body>
 </html>

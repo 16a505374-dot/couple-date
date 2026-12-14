@@ -43,21 +43,26 @@ h1,h2,h3,h4{margin:0;font-weight:700}
 #app{
   position:relative;display:flex;flex-direction:column;
   width:100%;max-width:520px;margin:0 auto;
-  height:var(--app-h, 100dvh);
+  height:100vh;                    /* 폴백: 100dvh 를 모르는 브라우저 */
+  height:var(--app-h, 100dvh);     /* JS 가 px 로 잡아 주면 그 값, 아니면 동적 뷰포트 */
+  min-height:0;
   background:var(--paper);overflow:hidden;
   box-shadow:0 0 60px -30px rgba(0,0,0,.5);
 }
 
 /* ───────────────── 게이트(입장) ───────────────── */
 #gate{
-  position:absolute;inset:0;z-index:60;display:flex;flex-direction:column;justify-content:center;
+  position:absolute;inset:0;z-index:60;display:flex;flex-direction:column;justify-content:flex-start;
   padding:28px 22px calc(28px + env(safe-area-inset-bottom));
   background:
     radial-gradient(120% 60% at 15% 0%, #ffe1e8 0%, rgba(255,225,232,0) 60%),
     radial-gradient(100% 60% at 100% 10%, #ffe9c9 0%, rgba(255,233,201,0) 55%),
     linear-gradient(180deg,#fffdfd 0%,#fff7f8 100%);
-  overflow-y:auto;
+  overflow-y:auto;-webkit-overflow-scrolling:touch;
 }
+/* 내용이 화면보다 길어도 위가 잘리지 않게 — margin:auto 로 여백이 있을 때만 가운데 정렬 */
+#gate .g-logo{margin-top:auto}
+#gate .g-card{margin-bottom:auto;width:100%;max-width:440px;margin-left:auto;margin-right:auto}
 #gate .g-logo{display:flex;flex-direction:column;align-items:center;gap:10px;margin-bottom:22px}
 #gate .g-logo img{width:84px;height:84px;border-radius:22px;box-shadow:var(--shadow)}
 #gate h1{font-size:23px;letter-spacing:-.5px}
@@ -229,6 +234,9 @@ body[data-tab="home"] .hdr .h-title{color:var(--rose)}
 .msg.me .bubble:active{opacity:.85}
 .bubble.sticker svg{width:112px;height:112px;display:block}
 .msg .tm{font-size:10px;color:#b098a3;font-weight:700;line-height:1.1;margin:1px 5px 0;opacity:.95}
+/* 카톡식 읽음 표시 — 내가 보낸 톡 옆의 '1', 상대가 읽으면 사라진다 */
+.msg .tm .rmk{font-size:10px;font-weight:900;color:#e8a400;margin-right:3px;letter-spacing:0}
+.msg.me .tm .rmk{color:#f0a800}
 
 /* ── 톡 공감(하트) 반응 ── */
 .reacts{display:flex;flex-wrap:wrap;gap:4px;margin:2px 3px 0}
@@ -482,6 +490,34 @@ body[data-tab="map"] .nav button.on{color:var(--blue)}
   #app{border-radius:0}
 }
 
+/* ── 태블릿(아이패드) — 화면 가운데에 폰 폭으로 반듯하게 ── */
+@media (min-width:700px) and (min-height:600px){
+  body{background:#e9edf2}
+  #app{max-width:460px;height:calc(var(--app-h, 100dvh) - 32px);margin:16px auto;border-radius:28px;border:1px solid rgba(255,255,255,.8);box-shadow:0 26px 70px -34px rgba(25,31,40,.55)}
+  #gate{padding:42px 26px calc(34px + env(safe-area-inset-bottom))}
+  #gate .g-logo img{width:96px;height:96px;border-radius:26px}
+  #gate h1{font-size:26px}
+  .g-card{max-width:430px;padding:22px}
+  .call-card{max-width:360px}
+  .call-ava{width:116px;height:116px;font-size:50px}
+  .call-who{font-size:24px}
+}
+/* 키가 짧은 가로 화면(아이패드·아이폰 가로)에서 입장카드·통화화면이 잘리지 않게 */
+@media (max-height:620px){
+  #gate{padding-top:18px;padding-bottom:calc(18px + env(safe-area-inset-bottom))}
+  #gate .g-logo{margin-bottom:14px;gap:6px}
+  #gate .g-logo img{width:62px;height:62px}
+  #gate h1{font-size:19px}
+  #gate .g-sub{font-size:12px}
+  .g-card{padding:14px}
+  .call-ava{width:74px;height:74px;font-size:34px}
+  .call-who{margin-top:12px;font-size:19px}
+  .call-acts{margin-top:18px}
+  .call-note{margin-top:10px}
+  .call-sound{margin-top:8px}
+  .call-net{margin-top:8px}
+}
+
 /* ───────────────── 무료 음성통화 (WebRTC) ───────────────── */
 .call-ov{
   position:absolute;inset:0;z-index:90;display:flex;align-items:center;justify-content:center;
@@ -522,6 +558,16 @@ body[data-tab="map"] .nav button.on{color:var(--blue)}
 .cbtn.decline,.cbtn.end{background:linear-gradient(135deg,#ff6b8a 0%,#df1c3f 100%)}
 .cbtn.mute.off{background:rgba(255,215,226,.42)}
 .call-note{margin:20px 4px 0;font-size:11.5px;font-weight:700;line-height:1.55;color:rgba(255,255,255,.5);min-height:14px}
+/* 통화 소리 상태 · 수동 재생 버튼 · 네트워크 상태 (iOS 무음 대응) */
+.call-sound{margin:14px 4px 0;font-size:12px;font-weight:800;color:#ffd7e2;min-height:15px}
+.call-fix{
+  margin-top:16px;padding:11px 20px;border-radius:999px;font-size:12.5px;font-weight:900;color:#3a2418;
+  background:linear-gradient(135deg,#ffe8bc 0%,#ffcf74 100%);
+  box-shadow:0 12px 26px -16px rgba(0,0,0,.9);
+}
+.call-fix:active{transform:scale(.96)}
+.call-fix[hidden]{display:none}
+.call-net{margin:14px 4px 0;font-size:10.5px;font-weight:700;color:rgba(255,255,255,.5);letter-spacing:-.2px;min-height:13px}
 #remoteAudio{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 
 /* 통화 중일 때 헤더 📞 표시 */

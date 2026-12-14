@@ -88,44 +88,169 @@
     toastTimer = setTimeout(function () { t.classList.remove('on'); }, 2400);
   }
 
-  /* ── 저장/세션 (localStorage + 1년 쿠키 이중 저장) ── */
-  function saveSession(keep) {
-    if (keep === false) { clearSession(); return; }
+  /* ── 저장/세션 ──
+     localStorage · sessionStorage · 1년 쿠키 세 곳에 같이 적고,
+     읽을 때는 localStorage → 쿠키 → sessionStorage 순으로 되살린다.
+     아이폰·아이패드에서는 홈 화면에 추가한 앱과 사파리가 저장 공간을 따로 쓰는
+     경우가 있어 한 곳만 믿으면 자동 로그인이 풀린다(은지님 아이패드 증상). */
+  var SESS_MAX_AGE = 31536000; /* 1년 */
+  function cookieGet(name) {
     try {
-      localStorage.setItem('cd_room', S.code);
-      localStorage.setItem('cd_pin', S.pin);
-      localStorage.setItem('cd_me', S.me);
-    } catch (e) { /* private mode */ }
+      var m = document.cookie.match(new RegExp('(?:^|;\\s*)' + name + '=([^;]*)'));
+      return m ? m[1] : '';
+    } catch (e) { return ''; }
+  }
+  function cookieSet(name, val, maxAge) {
     try {
-      var val = encodeURIComponent(JSON.stringify({ code: S.code, pin: S.pin, me: S.me }));
-      document.cookie = 'cd_sess=' + val + '; path=/; max-age=31536000; SameSite=Lax';
+      var s = name + '=' + val + '; path=/; max-age=' + (maxAge == null ? SESS_MAX_AGE : maxAge) + '; SameSite=Lax';
+      if (location.protocol === 'https:') s += '; Secure';
+      document.cookie = s;
     } catch (e) {}
   }
+  function safeDecode(s) {
+    var v = String(s == null ? '' : s);
+    for (var i = 0; i < 2; i++) {          /* 한 번 더 감싸 인코딩된 경우까지 */
+      if (v.indexOf('%') < 0) break;
+      try { var d = decodeURIComponent(v); if (d === v) break; v = d; } catch (e) { break; }
+    }
+    return v.trim();
+  }
+  function parseQueryLoose(str) {
+    var out = {};
+    String(str || '').replace(/^[?#]+/, '').split('&').forEach(function (kv) {
+      if (!kv) return;
+      var i = kv.indexOf('=');
+      var k = safeDecode(i < 0 ? kv : kv.slice(0, i)).toLowerCase();
+      var v = safeDecode(i < 0 ? '' : kv.slice(i + 1).replace(/\+/g, ' '));
+      if (k && !Object.prototype.hasOwnProperty.call(out, k)) out[k] = v;
+    });
+    return out;
+  }
+  /* 링크에 실린 방 코드·PIN — %ED%86%A0… 처럼 인코딩된 형태와 원본 한글 모두 받는다 */
+  function sessionFromUrl() {
+    var q = {};
+    try {
+      var a = parseQueryLoose(location.search);
+      var b = parseQueryLoose(location.hash);
+      Object.keys(b).forEach(function (k) { if (!Object.prototype.hasOwnProperty.call(a, k)) a[k] = b[k]; });
+      try {
+        new URLSearchParams(location.search).forEach(function (v, k) {
+          var kk = String(k || '').toLowerCase();
+          if (!Object.prototype.hasOwnProperty.call(a, kk) && v) a[kk] = String(v).trim();
+        });
+      } catch (e2) {}
+      q = a;
+    } catch (e) {}
+    var me = String(q.me || '').toLowerCase();
+    return {
+      code: String(q.room || q.code || '').trim(),
+      pin: String(q.pin || '').trim(),
+      me: (me === 'a' || me === 'b') ? me : ''
+    };
+  }
+  /* 주소창에 방 코드·PIN 을 남긴다 — 이 상태로 홈 화면에 추가하면
+     아이콘 자체가 로그인 링크가 되고, 즐겨찾기·새 탭에서도 자동 로그인된다. */
+  function syncSessionToUrl(d) {
+    try {
+      if (!d || !d.code || !d.pin) return;
+      if (!/^https?:$/.test(location.protocol)) return;
+      var p = new URLSearchParams(location.search || '');
+      if (p.get('room') === d.code && p.get('pin') === d.pin && p.get('me') === d.me) return;
+      p.set('room', d.code);
+      p.set('pin', d.pin);
+      p.set('me', d.me);
+      history.replaceState(null, '', location.pathname + '?' + p.toString() + (location.hash || ''));
+    } catch (e) {}
+  }
+  function persistSession(code, pin, me, opts) {
+    var d = { code: String(code || '').trim(), pin: String(pin || '').trim(), me: (me === 'b' ? 'b' : 'a') };
+    if (!d.code || !d.pin) return;
+    try {
+      localStorage.setItem('cd_room', d.code);
+      localStorage.setItem('cd_pin', d.pin);
+      localStorage.setItem('cd_me', d.me);
+    } catch (e) { /* private mode */ }
+    try {
+      sessionStorage.setItem('cd_sess', JSON.stringify(d));
+      sessionStorage.setItem('cd_room', d.code);
+      sessionStorage.setItem('cd_pin', d.pin);
+      sessionStorage.setItem('cd_me', d.me);
+    } catch (e) {}
+    try {
+      cookieSet('cd_sess', encodeURIComponent(JSON.stringify(d)));
+      cookieSet('cd_r', encodeURIComponent(d.code));
+      cookieSet('cd_p', encodeURIComponent(d.pin));
+      cookieSet('cd_m', encodeURIComponent(d.me));
+    } catch (e) {}
+    if (!(opts && opts.noUrl)) syncSessionToUrl(d);
+  }
+  function saveSession(keep) {
+    if (keep === false) { clearSession(); return; }
+    persistSession(S.code, S.pin, S.me);
+  }
   function loadSession() {
-    var r = { code: '', pin: '', me: 'a' };
+    var r = { code: '', pin: '', me: 'a' }, got = false;
     try {
       r.code = (localStorage.getItem('cd_room') || '').trim();
       r.pin = (localStorage.getItem('cd_pin') || '').trim();
       r.me = (localStorage.getItem('cd_me') || 'a').trim();
+      got = !!(r.code && r.pin);
     } catch (e) {}
-    if (!r.code || !r.pin) {
+    if (!got) {                                     /* 2순위: 쿠키(JSON) */
       try {
-        var m = document.cookie.match(/(?:^|;\s*)cd_sess=([^;]+)/);
-        if (m) {
-          var p = JSON.parse(decodeURIComponent(m[1]));
+        var raw = cookieGet('cd_sess');
+        if (raw) {
+          var p = JSON.parse(safeDecode(raw));
           if (p && p.code && p.pin) {
             r.code = String(p.code).trim();
             r.pin = String(p.pin).trim();
             r.me = (p.me === 'b' ? 'b' : 'a');
+            got = true;
           }
         }
       } catch (e) {}
     }
+    if (!got) {                                     /* 3순위: 쿠키(낱개) */
+      var cc = safeDecode(cookieGet('cd_r')), cp = safeDecode(cookieGet('cd_p'));
+      if (cc && cp) {
+        r.code = cc; r.pin = cp;
+        r.me = safeDecode(cookieGet('cd_m')) === 'b' ? 'b' : 'a';
+        got = true;
+      }
+    }
+    if (!got) {                                     /* 4순위: sessionStorage */
+      try {
+        var sj = sessionStorage.getItem('cd_sess');
+        if (sj) {
+          var q = JSON.parse(sj);
+          if (q && q.code && q.pin) {
+            r.code = String(q.code).trim();
+            r.pin = String(q.pin).trim();
+            r.me = (q.me === 'b' ? 'b' : 'a');
+            got = true;
+          }
+        }
+      } catch (e) {}
+    }
+    if (r.me !== 'b') r.me = 'a';
     return r;
   }
   function clearSession() {
     try { localStorage.removeItem('cd_room'); localStorage.removeItem('cd_pin'); localStorage.removeItem('cd_me'); } catch (e) {}
-    try { document.cookie = 'cd_sess=; path=/; max-age=0; SameSite=Lax'; } catch (e) {}
+    try {
+      sessionStorage.removeItem('cd_sess'); sessionStorage.removeItem('cd_room');
+      sessionStorage.removeItem('cd_pin'); sessionStorage.removeItem('cd_me');
+    } catch (e) {}
+    try { cookieSet('cd_sess', '', 0); cookieSet('cd_r', '', 0); cookieSet('cd_p', '', 0); cookieSet('cd_m', '', 0); } catch (e) {}
+    /* 주소창에 남은 값도 지운다 (다음에 열 때 자동 로그인되지 않게) */
+    try {
+      if (/^https?:$/.test(location.protocol)) {
+        var p = new URLSearchParams(location.search || '');
+        ['room', 'pin', 'me'].forEach(function (k) { p.delete(k); });
+        var qs = p.toString();
+        history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + (location.hash || ''));
+      }
+    } catch (e) {}
   }
   function nickOf(side) {
     if (!S.room) return side === 'a' ? '나' : '자기';
@@ -141,9 +266,14 @@
     $('#nav').hidden = true;
     $('#gateErr').textContent = msg || '';
     var s = loadSession();
-    if (s.code) $('#inRoom').value = s.code;
-    if (s.me) setGateRole(s.me);
-    setTimeout(function () { $('#inPin').focus(); }, 250);
+    var roomEl = $('#inRoom'), pinEl = $('#inPin');
+    if (roomEl && !roomEl.value) roomEl.value = s.code || '';
+    if (pinEl && !pinEl.value) pinEl.value = s.pin || '';
+    setGateRole(s.me || S.me || 'a');
+    /* 방 코드·PIN 이 이미 채워져 있으면 키보드를 올리지 않는다 (아이패드에서 화면을 가리지 않게) */
+    if (!(roomEl && roomEl.value && pinEl && pinEl.value)) {
+      setTimeout(function () { var n = $('#inPin'); if (n && !n.value) n.focus(); }, 250);
+    }
   }
   function hideGate() {
     $('#gate').hidden = true;
@@ -156,6 +286,18 @@
     S.me = role === 'b' ? 'b' : 'a';
     $('#roleA').classList.toggle('on', S.me === 'a');
     $('#roleB').classList.toggle('on', S.me === 'b');
+  }
+  /* 방 코드·PIN 이 이미 채워져 있으면 '나' 버튼 한 번으로 바로 들어간다
+     (은지님이 아이패드에서 들어올 때 주소를 외울 필요가 없게) */
+  var gateQuickAt = 0;
+  function gateQuickEnter() {
+    var roomEl = $('#inRoom'), pinEl = $('#inPin'), btn = $('#btnEnter'), gate = $('#gate');
+    if (!gate || gate.hidden || !roomEl || !pinEl || !btn) return;
+    if (!roomEl.value.trim() || !pinEl.value.trim()) return;
+    if (btn.disabled) return;
+    if (Date.now() - gateQuickAt < 1500) return;
+    gateQuickAt = Date.now();
+    setTimeout(function () { if (!$('#gate').hidden && !btn.disabled) btn.click(); }, 160);
   }
 
   async function enterRoom(code, pin, role, opts) {
@@ -387,6 +529,7 @@
     if (!sb || !S.code) return;
     pollTick++;
     if (pollTick % 3 === 0) {
+      refreshLastRead();
       await refetchMsgs('poll');
       return;
     }
@@ -411,9 +554,7 @@
       pollNewMsgs();
       subscribe();
       subscribeCall();
-      if (call.state === 'active') {
-        try { var au = document.getElementById('remoteAudio'); if (au && au.play) au.play().catch(function () {}); } catch (e) {}
-      }
+      if (call.state === 'active' || call.state === 'connecting') playRemoteAudio(0);
     }
   });
   window.addEventListener('pageshow', function () {
@@ -444,7 +585,19 @@
       .on('postgres_changes', { event: '*', schema: 'public', table: 'couple_comments', filter: f }, function () { reloadComments(); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'couple_bucket', filter: f }, function () { reloadBucket(); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'couple_map', filter: f }, function () { reloadMap(); })
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'couple_rooms', filter: f }, function () { reloadRoom(); })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'couple_rooms', filter: f }, function (p) {
+        var n = (p && p.new) || {}, prev = S.room;
+        var onlyRead = !!prev && ['room_code', 'pin', 'nick_a', 'nick_b', 'start_date', 'last_period', 'cycle_len', 'period_len'].every(function (k) {
+          return n[k] == null || n[k] === prev[k];
+        });
+        if (onlyRead) {           /* 상대가 톡을 읽은 것뿐이면 화면을 다시 그리지 않고 '1' 만 지운다 */
+          S.room.last_read_a = n.last_read_a || null;
+          S.room.last_read_b = n.last_read_b || null;
+          updateReadMarks();
+        } else {
+          reloadRoom();
+        }
+      })
       .subscribe(function (status) {
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
           setTimeout(function () { subscribe(); }, 4000);
@@ -688,6 +841,7 @@
         dayKey(next.created_at) !== k || !inSameTalkGroup(m, next);
       list.appendChild(msgNode(m, { same: same, tail: tail }));
     });
+    updateReadMarks();
     if (scroll) scrollChatBottom();
   }
   function inSameTalkGroup(a, b) {
@@ -762,6 +916,28 @@
     window.addEventListener('resize', queueKeyboardLayout);
     window.addEventListener('orientationchange', function () { setTimeout(queueKeyboardLayout, 250); });
   }
+  /* 화면 높이를 px 로도 잡아 둔다 — iPadOS 15 처럼 100dvh 가 없는 브라우저에서도 화면을 꽉 채우게 */
+  function fitAppHeight() {
+    if (kbOpen) return;                 /* 키보드 처리 중에는 그쪽 값이 우선 */
+    var h = window.innerHeight || 0;
+    if (!h || h < 240) return;
+    document.documentElement.style.setProperty('--app-h', h + 'px');
+  }
+  function setupViewportFit() {
+    fitAppHeight();
+    window.addEventListener('resize', function () { setTimeout(fitAppHeight, 60); });
+    window.addEventListener('orientationchange', function () { setTimeout(fitAppHeight, 260); });
+    var vv = window.visualViewport;
+    if (vv) vv.addEventListener('resize', function () { setTimeout(fitAppHeight, 80); });
+    /* 어떤 입력창이든 키보드에 가리지 않게 그 칸을 화면 가운데로 올린다 (아이패드 입장 카드·설정 시트) */
+    document.addEventListener('focusin', function (e) {
+      var t = e.target;
+      if (!t || !/^(INPUT|TEXTAREA)$/.test(t.tagName) || t.type === 'checkbox') return;
+      setTimeout(function () {
+        try { t.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (err) {}
+      }, 320);
+    });
+  }
   /* 공감 기능을 한 번만 알려주는 힌트 */
   function showReactHint() {
     if (!S.msgs.length) return;
@@ -806,7 +982,18 @@
     }
     var badges = reactionBadges(m);
     if (badges) col.appendChild(badges);
-    if (tail) col.appendChild(el('div', 'tm', timeStr(m.created_at)));
+    if (tail) {
+      var tm = el('div', 'tm');
+      if (mine) {
+        /* 카톡처럼 '1' — 상대가 읽으면 사라진다 */
+        var rmk = el('span', 'rmk', '1');
+        rmk.setAttribute('data-at', m.created_at || '');
+        if (isReadByPartner(m)) rmk.hidden = true;
+        tm.appendChild(rmk);
+      }
+      tm.appendChild(document.createTextNode(timeStr(m.created_at)));
+      col.appendChild(tm);
+    }
     wrap.appendChild(col);
     return wrap;
   }
@@ -997,6 +1184,63 @@
     var maxId = S.msgs[S.msgs.length - 1].id || 0;
     try { localStorage.setItem(seenKey(), String(maxId)); } catch (e) {}
     updateChatBadge();
+    pushReadReceipt();
+  }
+
+  /* ── 읽음 표시 (카톡식 '1') ──
+     내가 톡 탭을 보고 있는 동안 couple_rooms.last_read_<나> 에
+     화면에 있는 가장 최근 톡의 created_at 을 적는다.
+     둘 다 DB/서버 시각이라 기기 시계 차이에 흔들리지 않는다. */
+  var lastReadSent = '', lastReadSentAt = 0;
+  function readColOf(side) { return 'last_read_' + (side === 'b' ? 'b' : 'a'); }
+  function partnerReadIso() {
+    if (!S.room) return '';
+    return S.room[readColOf(partnerSide())] || '';
+  }
+  function isReadByPartner(m) {
+    var iso = partnerReadIso();
+    if (!iso) return false;
+    var t = new Date(iso).getTime(), c = new Date(m && m.created_at).getTime();
+    if (!isFinite(t) || !isFinite(c)) return false;
+    return t >= c;
+  }
+  function updateReadMarks() {
+    var iso = partnerReadIso();
+    var t = iso ? new Date(iso).getTime() : 0;
+    var nodes = document.querySelectorAll('#chatList .tm .rmk');
+    Array.prototype.forEach.call(nodes, function (n) {
+      var c = new Date(n.getAttribute('data-at') || '').getTime();
+      n.hidden = !!(t && isFinite(c) && t >= c);
+    });
+  }
+  function pushReadReceipt(force) {
+    if (!sb || !S.code || !S.room || !S.msgs.length) return;
+    if (document.hidden || S.tab !== 'chat') return;
+    var newest = S.msgs[S.msgs.length - 1];
+    var at = newest && newest.created_at;
+    if (!at || at === lastReadSent) return;
+    var now = Date.now();
+    if (!force && now - lastReadSentAt < 5000) return;
+    lastReadSent = at;
+    lastReadSentAt = now;
+    var col = readColOf(S.me);
+    var patch = {};
+    patch[col] = at;
+    try {
+      sb.from('couple_rooms').update(patch).eq('room_code', S.code).then(function (r) {
+        if (!r.error && S.room) S.room[col] = at;
+      }, function () {});
+    } catch (e) {}
+  }
+  async function refreshLastRead() {
+    if (!sb || !S.code || !S.room) return;
+    var r = await sb.from('couple_rooms').select('last_read_a,last_read_b').eq('room_code', S.code).maybeSingle();
+    if (r.error || !r.data) return;
+    var a = r.data.last_read_a || null, b = r.data.last_read_b || null;
+    if ((S.room.last_read_a || null) === a && (S.room.last_read_b || null) === b) return;
+    S.room.last_read_a = a;
+    S.room.last_read_b = b;
+    updateReadMarks();
   }
   function updateChatBadge() {
     var seen = getSeenId();
@@ -1901,11 +2145,19 @@
      · 상대가 앱을 닫아 두면 Realtime 을 못 받으므로 잠금화면 푸시로 알린다.
        (아이폰 홈 화면 앱은 CallKit 이 없어 벨이 울리진 않고, 알림을 보고 들어와 다시 걸어야 한다) */
   var CALL_RING_MS = 45000;
+  /* 모바일 LTE/5G·다른 공유기 너머에서도 길이 뚫리도록 STUN 을 여러 개 둔다.
+     (TURN 은 무료로 둘 곳이 없어 없다 — 아주 막힌 망에서는 연결이 안 될 수 있다) */
   var CALL_ICE = {
     iceServers: [
       { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:stun1.l.google.com:19302' }
-    ]
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun2.l.google.com:19302' },
+      { urls: 'stun:stun3.l.google.com:3478' },
+      { urls: 'stun:stun.cloudflare.com:3478' },
+      { urls: 'stun:global.stun.twilio.com:3478' }
+    ],
+    iceCandidatePoolSize: 2,
+    bundlePolicy: 'max-bundle'
   };
   var call = {
     chan: null, joined: false, peerOnline: false,
@@ -1913,11 +2165,206 @@
     pc: null, local: null, remote: null,
     callId: '', startedAt: 0, timer: null,
     muted: false, pendingIce: [],
-    inviteTimer: null, retryTimer: null, ringTimer: null, ringCtx: null
+    inviteTimer: null, retryTimer: null, ringTimer: null, ringCtx: null,
+    audioPlaying: false, unlocked: false, iceRetry: false, iceTimer: null,
+    cands: { host: 0, srflx: 0, relay: 0 }, actx: null, waNode: null
   };
 
   function callEl(id) { return document.getElementById(id); }
   function callChannelName() { return 'call:' + safeRoomKey(S.code); }
+
+  /* ── 통화 소리 (iOS·iPadOS 무음 버그 대응) ──
+     iOS/iPadOS 사파리는 "사용자 제스처" 안에서 그 오디오 요소로 한 번이라도 소리를 내야
+     나중에 WebRTC 로 들어오는 상대 음성을 재생해 준다. 제스처 밖(ontrack·시그널링 콜백)
+     에서 부른 play() 는 조용히 무시되어 '연결됐는데 소리가 없는' 상태가 된다.
+     → 버튼을 누르는 그 순간 무음 WAV 로 파이프라인을 미리 열어 두고(unlock),
+       상대 음성이 도착하면 다시 play() 한다. */
+  var silentWavUrl = '';
+  function silentWav() {
+    if (silentWavUrl) return silentWavUrl;
+    try {
+      var sr = 8000, n = 1600;                       /* 0.2초 무음 */
+      var buf = new ArrayBuffer(44 + n * 2);
+      var v = new DataView(buf);
+      var str = function (off, s) { for (var i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i)); };
+      str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVE');
+      str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+      v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+      str(36, 'data'); v.setUint32(40, n * 2, true);
+      silentWavUrl = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+    } catch (e) { silentWavUrl = ''; }
+    return silentWavUrl;
+  }
+  function ensureAudioEl() {
+    var au = callEl('remoteAudio');
+    if (!au) return null;
+    if (!au.__cdWired) {
+      au.__cdWired = true;
+      au.playsInline = true;
+      au.setAttribute('playsinline', '');
+      au.setAttribute('webkit-playsinline', '');
+      au.autoplay = true;
+      au.volume = 1;
+      au.addEventListener('playing', function () { call.audioPlaying = true; setCallSoundUi(); });
+      au.addEventListener('pause', function () { call.audioPlaying = false; setCallSoundUi(); });
+    }
+    return au;
+  }
+  function sharedAudioCtx() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!call.actx) call.actx = new AC();
+      if (call.actx.state === 'suspended' && call.actx.resume) {
+        var r = call.actx.resume();
+        if (r && r.catch) r.catch(function () {});
+      }
+      return call.actx;
+    } catch (e) { return null; }
+  }
+  /* 제스처 안에서 부른다 — 오디오 요소·오디오 컨텍스트 둘 다 열어 둔다 */
+  function unlockCallAudio() {
+    var au = ensureAudioEl();
+    if (au) {
+      try {
+        au.muted = false;
+        au.volume = 1;
+        if (!au.srcObject) {
+          if (!au.getAttribute('src')) { var u = silentWav(); if (u) au.src = u; }
+          au.loop = true;
+          var pr = au.play();
+          if (pr && pr.catch) pr.catch(function () {});
+        }
+      } catch (e) {}
+    }
+    var ctx = sharedAudioCtx();
+    if (ctx) {
+      try {
+        var buf = ctx.createBuffer(1, 1, 22050);
+        var src = ctx.createBufferSource();
+        src.buffer = buf; src.connect(ctx.destination); src.start(0);
+      } catch (e) {}
+      call.unlocked = true;
+    }
+  }
+  /* 통화를 못 하게 됐을 때 열어 둔 무음 재생을 돌려놓는다 (음악·다른 소리를 막지 않게) */
+  function releaseSilentAudio() {
+    var au = callEl('remoteAudio');
+    if (!au || au.srcObject) return;
+    try { au.pause(); au.loop = false; if (au.getAttribute('src')) au.removeAttribute('src'); } catch (e) {}
+  }
+  function attachRemoteStream(stream) {
+    var au = ensureAudioEl();
+    if (!au || !stream) return;
+    try {
+      au.loop = false;
+      if (au.getAttribute('src')) au.removeAttribute('src');
+      au.muted = false;
+      au.volume = 1;
+      au.srcObject = stream;
+    } catch (e) {}
+    playRemoteAudio(0);
+  }
+  function playRemoteAudio(retry) {
+    var au = ensureAudioEl();
+    if (!au || !au.srcObject) return;
+    var pr = null;
+    try { pr = au.play(); } catch (e) { pr = null; }
+    var check = function () {
+      call.audioPlaying = !au.paused;
+      setCallSoundUi();
+      if (!call.audioPlaying && (retry || 0) < 4) {
+        setTimeout(function () { playRemoteAudio((retry || 0) + 1); }, 600);
+      }
+    };
+    if (pr && pr.then) {
+      pr.then(check).catch(function () {
+        call.audioPlaying = false;
+        setCallSoundUi();
+        if ((retry || 0) < 4) setTimeout(function () { playRemoteAudio((retry || 0) + 1); }, 600);
+      });
+    } else {
+      setTimeout(check, 120);
+    }
+  }
+  /* 오디오 요소로 소리가 나오지 않을 때의 마지막 수단 — 상대 음성을 Web Audio 로 바로 스피커에 보낸다 */
+  function routeViaWebAudio(stream) {
+    try {
+      var ctx = sharedAudioCtx();
+      if (!ctx || !stream) return false;
+      if (call.waNode) { try { call.waNode.disconnect(); } catch (e) {} call.waNode = null; }
+      var src = ctx.createMediaStreamSource(stream);
+      var gain = ctx.createGain();
+      gain.gain.value = 1;
+      src.connect(gain);
+      gain.connect(ctx.destination);
+      call.waNode = src;
+      return true;
+    } catch (e) { return false; }
+  }
+  /* 사용자가 누르는 「소리 켜기」 — 제스처 안에서 다시 재생을 시도한다 */
+  function fixCallSound() {
+    unlockCallAudio();
+    var au = ensureAudioEl();
+    var stream = au && au.srcObject;
+    if (!stream) { toast('아직 상대 소리가 오지 않았어요'); return; }
+    playRemoteAudio(0);
+    setTimeout(function () {
+      var a = callEl('remoteAudio');
+      if (a && a.paused && routeViaWebAudio(stream)) {
+        try { a.pause(); } catch (e) {}
+        toast('🔊 소리를 켰어요');
+      } else if (a && !a.paused) {
+        toast('🔊 소리가 나오고 있어요');
+      }
+      setCallSoundUi();
+    }, 500);
+  }
+  function setCallNet(t) {
+    var n = callEl('callNet');
+    if (n) n.textContent = t || '';
+  }
+  function netText() {
+    var c = call.cands || { host: 0, srflx: 0 };
+    return '네트워크 확인 중… (직접 ' + (c.host || 0) + ' · 공인 ' + (c.srflx || 0) + ')';
+  }
+  function setCallSoundUi() {
+    var n = callEl('callSound');
+    var au = callEl('remoteAudio');
+    var hasRemote = !!(call.remote || (au && au.srcObject));
+    if (n) {
+      if (call.audioPlaying) n.textContent = '🔊 상대 목소리를 받는 중';
+      else if (hasRemote) n.textContent = '🔇 소리가 막혀 있어요 — 「소리 켜기」를 눌러 주세요';
+      else if (call.state === 'active') n.textContent = '상대 목소리를 기다리는 중…';
+      else n.textContent = '';
+    }
+    var b = callEl('callFix');
+    if (b) b.hidden = !(call.state === 'connecting' || call.state === 'active');
+  }
+  async function openMic() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return null;
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      });
+    } catch (e1) {
+      /* 아이패드·일부 기기는 향상 옵션을 거절한다 — 가장 단순한 조건으로 한 번 더 */
+      try { return await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e2) { return null; }
+    }
+  }
+  function ipadLike() {
+    var ua = navigator.userAgent || '';
+    return /iPad/.test(ua) || (/Macintosh/.test(ua) && (navigator.maxTouchPoints || 0) > 1);
+  }
+  function isIOSLike() {
+    var ua = navigator.userAgent || '';
+    return /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && (navigator.maxTouchPoints || 0) > 1);
+  }
+  function micFailText() {
+    if (ipadLike()) return '마이크를 켤 수 없어요. 아이패드 설정 › Safari › 마이크에서 허용해 주세요';
+    if (isIOSLike()) return '마이크를 켤 수 없어요. 아이폰 설정 › Safari › 마이크에서 허용해 주세요';
+    return '마이크를 켤 수 없어요. 주소창 옆에서 마이크 권한을 허용해 주세요';
+  }
   function sameCall(p) { return !p.call_id || !call.callId || String(p.call_id) === String(call.callId); }
 
   /* ── 시그널링 채널 ── */
@@ -2042,6 +2489,12 @@
   function openCallUi(mode) {
     var ov = callEl('callOv');
     if (!ov) return;
+    ensureAudioEl();
+    call.audioPlaying = false;
+    call.iceRetry = false;
+    call.cands = { host: 0, srflx: 0, relay: 0 };
+    setCallNet('');
+    setCallSoundUi();
     var accept = callEl('callAccept'), decline = callEl('callDecline');
     var end = callEl('callEnd'), mute = callEl('callMute'), timer = callEl('callTimer');
     var ava = callEl('callAva'), who = callEl('callWho');
@@ -2075,11 +2528,13 @@
   /* ── 벨소리 · 진동 ── */
   function ringBurst() {
     try {
-      var AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      if (!call.ringCtx) call.ringCtx = new AC();
-      var ctx = call.ringCtx;
-      if (ctx.state === 'suspended') ctx.resume();
+      var ctx = sharedAudioCtx() || call.ringCtx;
+      if (!ctx) return;
+      call.ringCtx = ctx;
+      if (ctx.state === 'suspended' && ctx.resume) {
+        var rr = ctx.resume();
+        if (rr && rr.catch) rr.catch(function () {});
+      }
       var t0 = ctx.currentTime;
       [0, 0.46].forEach(function (off) {
         var osc = ctx.createOscillator(), g = ctx.createGain();
@@ -2123,46 +2578,96 @@
     var pc;
     try { pc = new RTCPeerConnection(CALL_ICE); } catch (e) { return null; }
     call.pc = pc;
+    call.cands = { host: 0, srflx: 0, relay: 0 };
     if (call.local) {
       call.local.getTracks().forEach(function (t) { try { pc.addTrack(t, call.local); } catch (e) {} });
     }
     pc.addEventListener('track', function (ev) {
-      var au = callEl('remoteAudio');
-      if (!au) return;
-      if (ev.streams && ev.streams[0]) au.srcObject = ev.streams[0];
-      else {
+      var stream = (ev.streams && ev.streams[0]) ? ev.streams[0] : null;
+      if (!stream) {
         if (!call.remote) call.remote = new MediaStream();
-        call.remote.addTrack(ev.track);
-        au.srcObject = call.remote;
+        try { call.remote.addTrack(ev.track); } catch (e) {}
+        stream = call.remote;
       }
-      try { var pr = au.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {}
+      call.remote = stream;
+      attachRemoteStream(stream);
     });
     pc.addEventListener('icecandidate', function (ev) {
-      if (!ev.candidate) return;
-      var c = ev.candidate;
-      var json = c.toJSON ? c.toJSON() : { candidate: c.candidate, sdpMid: c.sdpMid, sdpMLineIndex: c.sdpMLineIndex };
-      sendCall('ice', { candidate: json });
-    });
-    pc.addEventListener('connectionstatechange', function () {
-      var st = pc.connectionState || pc.iceConnectionState;
-      if (st === 'connected' || st === 'completed') markCallActive();
-      else if (st === 'failed') {
-        toast('통화 연결이 끊겼어요');
-        sendCall('hangup', {});
-        cleanupCall();
+      if (!ev.candidate) {
+        /* 후보 수집 끝 — 화면 상태를 실제로 확인된 것으로 맞춘다 */
+        if (call.state === 'connecting') setCallNet(netText());
+        return;
       }
+      var c = ev.candidate, raw = c.candidate || '';
+      if (/ typ relay/.test(raw)) call.cands.relay++;
+      else if (/ typ srflx/.test(raw)) call.cands.srflx++;
+      else if (/ typ host/.test(raw)) call.cands.host++;
+      var json = c.toJSON ? c.toJSON() : { candidate: raw, sdpMid: c.sdpMid, sdpMLineIndex: c.sdpMLineIndex };
+      sendCall('ice', { candidate: json });
+      if (call.state === 'connecting') setCallNet(netText());
     });
+    pc.addEventListener('icegatheringstatechange', function () {
+      if (pc.iceGatheringState === 'gathering' && call.state === 'connecting') setCallNet('네트워크 확인 중…');
+    });
+    pc.addEventListener('iceconnectionstatechange', function () { onPeerState(pc); });
+    pc.addEventListener('connectionstatechange', function () { onPeerState(pc); });
     return pc;
   }
 
+  function onPeerState(pc) {
+    var conn = pc.connectionState || '';
+    var ice = pc.iceConnectionState || '';
+    var ok = conn === 'connected' || conn === 'completed' || ice === 'connected' || ice === 'completed';
+    if (ok) {
+      if (call.iceTimer) { clearTimeout(call.iceTimer); call.iceTimer = null; }
+      markCallActive();
+      return;
+    }
+    var failed = conn === 'failed' || ice === 'failed';
+    var lost = conn === 'disconnected' || ice === 'disconnected';
+    if (failed) {
+      /* 셀룰러에서 잠깐 막히는 경우가 있어 한 번은 다시 잡아 본다 */
+      if (!call.iceRetry && pc.restartIce) {
+        call.iceRetry = true;
+        try { pc.restartIce(); } catch (e) {}
+        setCallNet('네트워크 때문에 연결이 안 돼요 · 다시 잡는 중…');
+        if (call.iceTimer) clearTimeout(call.iceTimer);
+        call.iceTimer = setTimeout(function () { failCall(); }, 6000);
+        return;
+      }
+      failCall();
+      return;
+    }
+    if (lost) {
+      setCallNet('연결이 잠깐 끊겼어요 · 다시 잡는 중…');
+      if (call.iceTimer) clearTimeout(call.iceTimer);
+      call.iceTimer = setTimeout(function () {
+        var p = call.pc;
+        if (p && ((p.connectionState || p.iceConnectionState) === 'connected')) return;
+        failCall();
+      }, 8000);
+      return;
+    }
+    if (call.state === 'connecting') setCallNet(netText());
+  }
+
+  function failCall() {
+    toast('통화 연결이 안 돼요 · 와이파이/데이터를 확인하고 다시 걸어 주세요');
+    sendCall('hangup', {});
+    cleanupCall();
+  }
+
   function markCallActive() {
-    if (call.state === 'active') return;
+    if (call.state === 'active') { playRemoteAudio(0); return; }
     call.state = 'active';
     setCallStateText('통화 중');
     var ava = callEl('callAva'); if (ava) ava.textContent = '🎧';
     updateCallNote();
+    setCallNet('음성 연결됨');
     if (call.inviteTimer) { clearTimeout(call.inviteTimer); call.inviteTimer = null; }
-    try { var au = callEl('remoteAudio'); if (au && au.play) { var pr = au.play(); if (pr && pr.catch) pr.catch(function () {}); } } catch (e) {}
+    if (call.iceTimer) { clearTimeout(call.iceTimer); call.iceTimer = null; }
+    playRemoteAudio(0);
+    setCallSoundUi();
   }
 
   async function flushIce(pc) {
@@ -2181,16 +2686,10 @@
       return;
     }
     if (!callSupported()) { toast('이 브라우저에서는 음성통화를 쓸 수 없어요'); return; }
-    var stream = null;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-      });
-    } catch (e) {
-      var ios = /iPad|iPhone|iPod/.test(navigator.userAgent || '');
-      toast(ios
-        ? '마이크를 켤 수 없어요. 아이폰 설정 › Safari › 마이크에서 허용해 주세요'
-        : '마이크를 켤 수 없어요. 주소창 옆에서 마이크 권한을 허용해 주세요');
+    var stream = await openMic();
+    if (!stream) {
+      releaseSilentAudio();
+      toast(micFailText());
       return;
     }
     call.local = stream;
@@ -2254,13 +2753,10 @@
       cleanupCall();
       return;
     }
-    var stream = null;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-      });
-    } catch (e) {
-      toast('마이크를 켤 수 없어서 통화를 받을 수 없어요');
+    var stream = await openMic();
+    if (!stream) {
+      releaseSilentAudio();
+      toast('마이크를 켤 수 없어서 받을 수 없어요 · ' + micFailText());
       sendCall('decline', {});
       cleanupCall();
       return;
@@ -2269,6 +2765,8 @@
     call.state = 'connecting';
     call.muted = false;
     setCallStateText('연결 중…');
+    setCallNet('네트워크 확인 중…');
+    setCallSoundUi();
     var accept = callEl('callAccept'), decline = callEl('callDecline');
     var end = callEl('callEnd'), mute = callEl('callMute'), timer = callEl('callTimer');
     if (accept) accept.hidden = true;
@@ -2380,10 +2878,15 @@
       call.local = null;
     }
     call.remote = null;
+    call.audioPlaying = false;
+    call.iceRetry = false;
+    call.cands = { host: 0, srflx: 0, relay: 0 };
+    if (call.iceTimer) { clearTimeout(call.iceTimer); call.iceTimer = null; }
+    if (call.waNode) { try { call.waNode.disconnect(); } catch (e) {} call.waNode = null; }
     var au = callEl('remoteAudio');
     if (au) {
       try { au.pause(); } catch (e) {}
-      try { au.srcObject = null; } catch (e) {}
+      try { au.loop = false; au.srcObject = null; if (au.getAttribute('src')) au.removeAttribute('src'); } catch (e) {}
     }
     call.pendingIce = [];
     call.state = 'idle';
@@ -2391,6 +2894,8 @@
     call.peer = null;
     call.callId = '';
     call.muted = false;
+    setCallNet('');
+    setCallSoundUi();
     closeCallUi();
   }
 
@@ -2419,8 +2924,19 @@
   function bind() {
     setGateRole('a');
     Array.prototype.forEach.call(document.querySelectorAll('.role-pick button'), function (b) {
-      b.addEventListener('click', function () { setGateRole(b.getAttribute('data-role')); });
+      b.addEventListener('click', function () {
+        setGateRole(b.getAttribute('data-role'));
+        gateQuickEnter();            /* 방 코드·PIN 이 채워져 있으면 '나' 버튼 한 번으로 입장 */
+      });
     });
+    /* 첫 손길에서 오디오 컨텍스트를 열어 둔다 — 앱을 켜 둔 채 오는 전화·톡 알림음이 나게 */
+    var wake = function () {
+      document.removeEventListener('pointerdown', wake, true);
+      document.removeEventListener('touchstart', wake, true);
+      try { sharedAudioCtx(); } catch (e) {}
+    };
+    document.addEventListener('pointerdown', wake, true);
+    document.addEventListener('touchstart', wake, true);
     $('#btnEnter').addEventListener('click', async function () {
       var btn = $('#btnEnter');
       btn.disabled = true; btn.textContent = '들어가는 중…';
@@ -2435,8 +2951,10 @@
     $('#btnHelp').addEventListener('click', openHelp);
     $('#hSettings').addEventListener('click', openSettings);
     /* 무료 음성통화 */
-    $('#hCall').addEventListener('click', function () { startCall(); });
-    $('#callAccept').addEventListener('click', function () { acceptCall(); });
+    $('#hCall').addEventListener('click', function () { unlockCallAudio(); startCall(); });
+    $('#callAccept').addEventListener('click', function () { unlockCallAudio(); acceptCall(); });
+    var fixSound = $('#callFix');
+    if (fixSound) fixSound.addEventListener('click', function () { fixCallSound(); });
     $('#callDecline').addEventListener('click', function () { hangUp(); });
     $('#callEnd').addEventListener('click', function () { hangUp(); });
     $('#callMute').addEventListener('click', function () { toggleMute(); });
@@ -2450,9 +2968,9 @@
           updateAlertBtn();
           if (ok) toast('🔔 잠금화면 알림까지 켰어요');
           else {
-            var ios = /iPad|iPhone|iPod/.test(navigator.userAgent || '');
+            var ios = isIOSLike();
             var standalone = window.navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
-            if (ios && !standalone) toast('아이폰은 홈 화면에 추가한 앱에서 알림을 켤 수 있어요');
+            if (ios && !standalone) toast((ipadLike() ? '아이패드는' : '아이폰은') + ' 홈 화면에 추가한 앱에서 알림을 켤 수 있어요');
             else toast('🔔 새 톡 알림을 켰어요 (알림 권한을 허용해 주세요)');
           }
         }).catch(function () { toast('🔔 새 톡 알림을 켰어요'); });
@@ -2574,6 +3092,7 @@
   async function init() {
     buildStickerTray();
     bind();
+    setupViewportFit();
     /* CDN이 조금 늦게 도착하는 경우 잠깐 기다린다 */
     for (var w = 0; w < 25 && !sb; w++) {
       await new Promise(function (r) { setTimeout(r, 200); });
@@ -2586,28 +3105,30 @@
       showGate('앱 라이브러리를 못 불러왔어요. 새로고침 해주세요');
       return;
     }
-    var params = new URLSearchParams(location.search);
-    var qRoom = (params.get('room') || '').trim().toLowerCase();
-    var qPin = (params.get('pin') || '').trim();
-    var qMe = (params.get('me') || '').trim().toLowerCase();
+    /* 링크·저장소에서 세션을 되살린다 (아이패드 홈 화면 앱은 사파리와 저장소를 따로 쓰기도 한다) */
+    var urlSess = sessionFromUrl();
     var saved = loadSession();
-    if (qRoom) $('#inRoom').value = qRoom;
-    else if (saved.code) $('#inRoom').value = saved.code;
-    if (qMe === 'a' || qMe === 'b') setGateRole(qMe);
-    else if (saved.me) setGateRole(saved.me);
+    var fromUrl = !!(urlSess.code && urlSess.pin);
+    var fromStore = !!(saved.code && saved.pin);
+    if (fromUrl) {
+      /* 링크로 들어온 순간 세 곳에 먼저 적어 둔다 — 로그인이 성공하든 안 하든 기기에 남는다 */
+      saved = { code: urlSess.code, pin: urlSess.pin, me: urlSess.me || saved.me || 'a' };
+      persistSession(saved.code, saved.pin, saved.me, { noUrl: true });
+      fromStore = true;
+    }
+    var roomEl = $('#inRoom'), pinEl = $('#inPin');
+    if (roomEl) roomEl.value = saved.code || '';
+    if (pinEl) pinEl.value = saved.pin || '';
+    setGateRole(urlSess.me || saved.me || 'a');
 
-    var autoCode = (qRoom && qPin) ? qRoom : saved.code;
-    var autoPin = (qRoom && qPin) ? qPin : saved.pin;
-    var autoMe = (qMe === 'a' || qMe === 'b') ? qMe : saved.me;
-
-    if (autoCode && autoPin) {
-      var res = await enterRoom(autoCode, autoPin, autoMe, { auto: true });
+    if (fromStore) {
+      var res = await enterRoom(saved.code, saved.pin, saved.me || 'a', { auto: true });
       if (res.ok) {
         $('#boot').hidden = true;
         return;
       }
       showGate('');
-      $('#gateErr').textContent = res.msg === 'PIN이 맞지 않아요' ? '' : res.msg;
+      $('#gateErr').textContent = res.msg || '';
     } else {
       showGate('');
     }
