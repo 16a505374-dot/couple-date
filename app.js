@@ -6997,9 +6997,11 @@
   function lotFoilPaint() {
     var cv = lotById('lotFoil');
     if (!cv) return;
-    var w = LOT.w = Math.max(1, Math.round(cv.clientWidth));
-    var h = LOT.h = Math.max(1, Math.round(cv.clientHeight));
-    if (w < 40 || h < 40) return;                 /* 아직 화면에 안 붙었으면 다음 기회에 */
+    /* 화면에 안 붙어 크기가 0 이면 손대지 않는다 — LOT.w/h 를 망가뜨리면 면적 계산이 틀어진다 */
+    var w = Math.max(1, Math.round(cv.clientWidth));
+    var h = Math.max(1, Math.round(cv.clientHeight));
+    if (w < 40 || h < 40) return;
+    LOT.w = w; LOT.h = h;
     var dpr = LOT.dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
     cv.width = Math.round(w * dpr);
     cv.height = Math.round(h * dpr);
@@ -7525,6 +7527,10 @@
     updateSndBtns();
     if (!LOT.started && !LOT.revealed) {
       if (lotTickets() > 0) lotDeal(); else lotNoTicket();
+    } else if (LOT.started && !LOT.revealed && !LOT.drawn) {
+      /* 아직 한 번도 안 긁은 카드 — 크기가 바뀌었을 수 있으니 은박을 다시 그린다 */
+      lotGridReset();
+      lotFoilPaint();
     }
     lotSync();
     if (focusShop) {
