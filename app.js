@@ -556,14 +556,21 @@
     }
   }
   function openMsgMenu(m) {
-    var body = el('div', 'sheet-form');
-    body.appendChild(el('h3', null, m.kind === 'sticker' ? '이모티콘 관리' : '톡 수정 · 삭제'));
+    var body = $('#sheetBody');
+    body.textContent = '';
+    body.className = 'city-detail';
+    body.appendChild(el('h3', null, m.kind === 'sticker' ? '😊 이모티콘 관리' : '✏️ 보낸 톡 수정 · 삭제'));
     var inp = null;
     if (m.kind !== 'sticker') {
+      var fd = el('div', 'g-field');
       inp = el('input', 'g-input');
       inp.value = m.text || '';
       inp.placeholder = '수정할 내용을 입력하세요';
-      body.appendChild(inp);
+      fd.appendChild(inp);
+      body.appendChild(fd);
+    }
+    var acts = el('div', 'acts');
+    if (m.kind !== 'sticker') {
       var saveBtn = el('button', 'btn-primary', '수정 저장');
       saveBtn.type = 'button';
       saveBtn.addEventListener('click', async function () {
@@ -576,9 +583,9 @@
         renderChat(false);
         toast('수정했어요');
       });
-      body.appendChild(saveBtn);
+      acts.appendChild(saveBtn);
     }
-    var delBtn = el('button', 'btn-danger', '이 톡 삭제하기');
+    var delBtn = el('button', 'btn-primary danger', '이 톡 삭제하기');
     delBtn.type = 'button';
     delBtn.addEventListener('click', async function () {
       var r = await sb.from('couple_messages').delete().eq('id', m.id);
@@ -589,8 +596,9 @@
       renderHome();
       toast('삭제했어요');
     });
-    body.appendChild(delBtn);
-    openSheet(body);
+    acts.appendChild(delBtn);
+    body.appendChild(acts);
+    openSheet();
     if (inp) setTimeout(function () { inp.focus(); }, 200);
   }
   async function sendMessage(kind, text, stickerId) {
