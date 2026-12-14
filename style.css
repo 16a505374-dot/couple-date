@@ -499,10 +499,10 @@ body[data-tab="cycle"] .nav button.on{color:var(--pink)}
 body[data-tab="map"] .nav button.on{color:var(--blue)}
 
 /* ───────────────── 시트/모달 ───────────────── */
-.backdrop{position:absolute;inset:0;background:rgba(15,23,32,.42);z-index:40;opacity:0;pointer-events:none;transition:.2s}
+.backdrop{position:absolute;inset:0;background:rgba(15,23,32,.42);z-index:64;opacity:0;pointer-events:none;transition:.2s}
 .backdrop.on{opacity:1;pointer-events:auto}
 .sheet{
-  position:absolute;left:0;right:0;bottom:0;z-index:41;background:#fff;border-radius:22px 22px 0 0;
+  position:absolute;left:0;right:0;bottom:0;z-index:65;background:#fff;border-radius:22px 22px 0 0;
   padding:8px 0 calc(18px + env(safe-area-inset-bottom));
   transform:translateY(calc(100% + 60px));
   transition:transform .26s cubic-bezier(.2,.8,.3,1), visibility 0s linear .26s;
