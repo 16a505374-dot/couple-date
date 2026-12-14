@@ -6821,7 +6821,7 @@
     var guard = 0;
     while (G.on && G.score >= gTarget(G.lv) && guard++ < 6) {
       G.lv++;
-      var bonus = 10 + Math.min(5, G.lv - 1);      /* Lv.2 11회 … Lv.6+ 15회 */
+      var bonus = Math.max(5, 8 - G.lv + 1);       /* Lv.2 +7회, Lv.3 +6회, Lv.4+ +5회 */
       var label;
       if (G.mode === 'time') { G.left += 15; label = '시간 +15초'; }
       else { G.moves += bonus; label = '이동 +' + bonus + '회'; }
