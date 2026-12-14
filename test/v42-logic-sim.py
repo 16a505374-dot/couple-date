@@ -62,11 +62,14 @@ G_BLOCK = slice_between('  var G = {', '  /* 손가락으로 밀면')
 GAME_FNS = ['gIdx', 'gRow', 'gCol', 'gAdjacent', 'gRandType', 'gFormsMatchAt', 'gClearSpecs',
             'gNewGrid', 'gFindMatches', 'gSwapMakesMatch', 'gHasMove', 'gCollapse',
             'gMatchGroups', 'gPlanSpecials', 'gExpandClears', 'gTarget', 'gMult',
-            'gResolve', 'gLevelCheck', 'gShuffle', 'gDoSwap']
+            'gResolve', 'gLevelCheck', 'gShuffle', 'gDoSwap', 'gDetonate', 'gBombTap',
+            'gShakeFx', 'gWitchFx']
 GAME_SRC = G_BLOCK + '\n' + '\n'.join(extract_fn(f) for f in GAME_FNS)
 
 WX_SRC = slice_between('  var WX_TTL', '  async function wxFetch') + '\n' + extract_fn('wxCity') + '\n' + extract_fn('wxInfo')
 PLAN_SRC = slice_between('  /* 🗓️ 약속 색상 태그', '  function planColorOfDay')
+HOL_SRC = slice_between('  var HOLIDAYS = {', '  /* 그 달에 있는 공휴일') + '\n' + extract_fn('monthHolidayLine')
+PLAN_COLOR = extract_fn('planColorKey')
 
 STUBS = r"""
 /* ── 화면·소리·DB 대신 쓰는 최소 스텁 (게임 로직만 실제 코드로 돌린다) ── */
@@ -78,6 +81,12 @@ function gBurst() { BURSTS++; }
 function sfxFloat(t, k) { FLOATS.push([t, k]); }
 function sfxMatch(c) { SOUNDS.push('match' + c); }
 function sfxSpecial() { SOUNDS.push('special'); }
+function sfxWitch() { SOUNDS.push('witch'); }
+function el(tag, cls, text) {
+  return { tag: tag, text: text || '', children: [], style: { setProperty: function () {} },
+           classList: { add: function () {}, remove: function () {}, toggle: function () {} },
+           appendChild: function (n) { this.children.push(n); }, setAttribute: function () {} };
+}
 function sfxLevelUp(l) { SOUNDS.push('level' + l); }
 function sfxSwap() { SOUNDS.push('swap'); }
 function sfxBounce() { SOUNDS.push('bounce'); }
@@ -91,6 +100,7 @@ function gSlideResetAll() {}
 function fmtNum(n) { return String(n); }
 function pad2(n) { return (n < 10 ? '0' : '') + n; }
 var S = { me: 'a', room: {} };
+var SND = { bgmOn: true, sfxOn: true, playing: false };
 var document = { querySelector: function () { return null; }, createElement: function () { return {}; } };
 """
 
@@ -101,6 +111,7 @@ ctx.eval(STUBS)
 ctx.eval(GAME_SRC)
 ctx.eval(WX_SRC)
 ctx.eval(PLAN_SRC)
+ctx.eval(HOL_SRC)
 
 
 def drain(limit=3000000):
@@ -284,37 +295,100 @@ spec_test = ctx.eval("""
 })()
 """)
 sp = json.loads(spec_test)
-ok(len(sp['h4']) == 1 and sp['h4'][0]['kind'] == 'row', '가로 4개 → 줄무늬(row) 폭탄이 아니다', sp['h4'])
+ok(len(sp['h4']) == 1 and sp['h4'][0]['kind'] == 'bear-r', '가로 4개 → 흑곰 폭탄(가로)이 아니다', sp['h4'])
 ok(sp['h4'][0]['i'] == ctx.eval('gIdx(3,3)'), '가로 4개 폭탄이 방금 옮긴 칸에 생기지 않았다', sp['h4'])
-ok(len(sp['h5']) == 1 and sp['h5'][0]['kind'] == 'star', '가로 5개 → 별 폭탄이 아니다', sp['h5'])
-ok(len(sp['v4']) == 1 and sp['v4'][0]['kind'] == 'col', '세로 4개 → 줄무늬(col) 폭탄이 아니다', sp['v4'])
-ok(any(s['kind'] == 'star' for s in sp['cross']), 'ㄱ자 매치 → 별 폭탄이 아니다', sp['cross'])
+ok(len(sp['h5']) == 1 and sp['h5'][0]['kind'] == 'witch', '가로 5개 → 토끼마녀 폭탄이 아니다', sp['h5'])
+ok(len(sp['v4']) == 1 and sp['v4'][0]['kind'] == 'bear-c', '세로 4개 → 흑곰 폭탄(세로)이 아니다', sp['v4'])
+ok(any(s['kind'] == 'witch' for s in sp['cross']), 'ㄱ자 매치 → 토끼마녀 폭탄이 아니다', sp['cross'])
 
-# ══════════ 5. 폭탄 폭발 범위 ══════════
+# ══════════ 5. 폭탄 폭발 범위 · 연쇄 ══════════
 boom = ctx.eval("""
 (function () {
-  G.spec = []; G.grid = new Array(G.N);
-  for (var i = 0; i < G.N; i++) { G.grid[i] = 1; G.spec[i] = null; }
-  G.spec[gIdx(3, 3)] = 'row';
+  function reset() {
+    G.spec = []; G.grid = new Array(G.N);
+    for (var i = 0; i < G.N; i++) { G.grid[i] = 1; G.spec[i] = null; }
+  }
+  reset(); G.spec[gIdx(3, 3)] = 'bear-r';
   var a = gExpandClears([gIdx(3, 3)]);
-  var rowOk = a.cells.length === 7 && a.detonated === 1;
-  for (var i2 = 0; i2 < G.N; i2++) { G.grid[i2] = 1; G.spec[i2] = null; }
-  G.spec[gIdx(2, 2)] = 'star';
+  var rowOk = a.cells.length === 7 && a.detonated === 1 && a.bears === 1;
+
+  reset(); G.spec[gIdx(2, 2)] = 'witch';
   var b = gExpandClears([gIdx(2, 2)]);
-  var starOk = b.cells.length === 9 && b.detonated === 1;
-  /* 줄 폭탄이 별 폭탄을 건드리면 연쇄 */
-  for (var i3 = 0; i3 < G.N; i3++) { G.grid[i3] = 1; G.spec[i3] = null; }
-  G.spec[gIdx(0, 0)] = 'row';
-  G.spec[gIdx(0, 5)] = 'star';
+  var witchOnly = b.cells.length;   /* 전부 같은 종류(1)라 3x3 + 같은 종류 = 한 판 전부 */
+
+  /* 종류가 섞인 판에서 마녀 폭탄은 3x3 + 같은 종류만 */
+  reset();
+  for (var i2 = 0; i2 < G.N; i2++) G.grid[i2] = (i2 % 4 === 0) ? 2 : 1;
+  G.spec[gIdx(3, 3)] = 'witch';
+  var w = gExpandClears([gIdx(3, 3)]);
+
+  /* 흑곰 → 마녀 연쇄 */
+  reset();
+  G.spec[gIdx(0, 0)] = 'bear-r';
+  G.spec[gIdx(0, 5)] = 'witch';
   var c = gExpandClears([gIdx(0, 0)]);
-  return JSON.stringify({ row: a.cells.length, star: b.cells.length, chain: c.cells.length, det: c.detonated, rowOk: rowOk, starOk: starOk });
+
+  /* 마녀 안에 흑곰이 있으면 3x3 안의 흑곰도 연쇄 */
+  reset();
+  G.spec[gIdx(2, 2)] = 'witch';
+  G.spec[gIdx(3, 3)] = 'bear-c';
+  var d = gExpandClears([gIdx(2, 2)]);
+
+  return JSON.stringify({
+    rowOk: rowOk, rowLen: a.cells.length, witchAll: witchOnly,
+    mixed: w.cells.length, mixedWitch: w.witches,
+    chain: c.cells.length, chainDet: c.detonated, chainWitch: c.witches,
+    nest: d.cells.length, nestDet: d.detonated
+  });
 })()
 """)
 bm = json.loads(boom)
-ok(bm['rowOk'], '줄무늬 폭탄이 줄 7칸을 지우지 않는다', bm)
-ok(bm['starOk'], '별 폭탄이 3x3 9칸을 지우지 않는다', bm)
-ok(bm['chain'] > 9, '폭탄 연쇄가 일어나지 않는다', bm)
-ok(bm['det'] == 2, '연쇄 폭발 횟수가 2가 아니다', bm)
+ok(bm['rowOk'], '흑곰 폭탄이 가로 줄 7칸을 지우지 않는다', bm)
+ok(bm['witchAll'] == 49, '한 종류뿐인 판에서 마녀 폭탄이 전부(49칸)를 지우지 않는다', bm)
+ok(bm['mixed'] > 9, '마녀 폭탄이 3x3 + 같은 종류를 함께 지우지 않는다', bm)
+ok(bm['mixedWitch'] == 1, '마녀 폭탄 발동 수가 1이 아니다', bm)
+ok(bm['chain'] > 9 and bm['chainDet'] == 2 and bm['chainWitch'] == 1, '흑곰→마녀 연쇄 폭발이 아니다', bm)
+ok(bm['nest'] > 9 and bm['nestDet'] == 2, '3x3 안의 흑곰이 연쇄로 터지지 않는다', bm)
+
+# ══════════ 5-1. 폭탄 스왑 · 더블 탭 발동 ══════════
+ctx.eval("""
+async function bombSwapTest() {
+  G.on = true; G.started = true; G.mode = 'moves'; G.score = 0; G.moves = 30; G.combo = 0; G.lv = 1;
+  G.busy = false; G.lastSwap = -1;
+  gNewGrid();
+  for (var i = 0; i < G.N; i++) G.spec[i] = null;
+  G.spec[24] = 'bear-r';
+  await gDoSwap(24, 25);
+  return { score: G.score, moves: G.moves, s24: G.spec[24], s25: G.spec[25],
+           bombs: G.spec.filter(function (x) { return !!x; }).length,
+           blanks: G.grid.filter(function (x) { return x == null; }).length,
+           resid: gFindMatches().length };
+}
+async function bombTapTest() {
+  G.on = true; G.started = true; G.mode = 'moves'; G.score = 0; G.moves = 30; G.combo = 0; G.lv = 1;
+  G.busy = false; G.lastSwap = -1;
+  gNewGrid();
+  for (var i = 0; i < G.N; i++) G.spec[i] = null;
+  G.spec[10] = 'witch';
+  await gBombTap(10);
+  return { score: G.score, moves: G.moves, bombs: G.spec.filter(function (x) { return !!x; }).length,
+           blanks: G.grid.filter(function (x) { return x == null; }).length, resid: gFindMatches().length };
+}
+var SWAPOUT = null, TAPOUT = null;
+""")
+ctx.eval("(async function(){ SWAPOUT = await bombSwapTest(); })();")
+drain()
+ctx.eval("(async function(){ TAPOUT = await bombTapTest(); })();")
+drain()
+sw = json.loads(ctx.eval('JSON.stringify(SWAPOUT)'))
+tp = json.loads(ctx.eval('JSON.stringify(TAPOUT)'))
+ok(sw['score'] > 0, '흑곰 폭탄을 스왑했는데 점수가 안 올랐다', sw)
+ok(sw['moves'] == 29, '폭탄 스왑이 수를 1 줄이지 않았다', sw)
+ok(sw['s24'] is None and sw['s25'] is None, '바꾼 폭탄이 발동되지 않고 그 자리에 남았다', sw)
+ok(sw['blanks'] == 0 and sw['resid'] == 0, '폭탄 발동 뒤 보드가 깨졌다', sw)
+ok(tp['score'] > 0, '마녀 폭탄 더블 탭에 점수가 안 올랐다', tp)
+ok(tp['moves'] >= 29, '더블 탭이 수를 1 줄이지 않았다', tp)   # 큰 점수로 레벨업하면 보너스 이동이 더해진다
+ok(tp['blanks'] == 0 and tp['resid'] == 0, '더블 탭 발동 뒤 보드가 깨졌다', tp)
 
 # ══════════ 6. 날씨 데이터 ══════════
 wx = ctx.eval("""
@@ -365,6 +439,40 @@ ok(c['keys'] == ['pink', 'blue', 'mint', 'amber', 'purple', 'orange'], '약속 �
 ok(c['pink'] == 'pink' and c['nullish'] == 'pink' and c['unknown'] == 'pink', '색상 폴백이 핑크가 아니다', c)
 ok(c['blue'] == 'blue', '유효한 색상이 그대로 유지되지 않는다', c)
 ok(len(set(c['hexes'])) == 6, '색상 값이 겹친다', c['hexes'])
+
+# ══════════ 8. 공휴일 ══════════
+hol = json.loads(ctx.eval("""
+(function () {
+  var keys = Object.keys(HOLIDAYS).sort();
+  function dow(ds) { var p = ds.split('-'); return new Date(+p[0], +p[1]-1, +p[2]).getDay(); }
+  var bad = [], subs = [];
+  keys.forEach(function (ds) {
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(ds)) bad.push(ds);
+    var p = ds.split('-');
+    if (new Date(+p[0], +p[1]-1, +p[2]).getDate() !== +p[2]) bad.push(ds + ' (없는 날짜)');
+    if (HOLIDAYS[ds][1].indexOf('대체') >= 0) { subs.push(ds); if (dow(ds) === 0 || dow(ds) === 6) bad.push(ds + ' (대체공휴일이 주말)'); }
+  });
+  return JSON.stringify({
+    n2026: keys.filter(function (k) { return k.indexOf('2026') === 0; }).length,
+    n2027: keys.filter(function (k) { return k.indexOf('2027') === 0; }).length,
+    bad: bad, subs: subs.length,
+    xmas26: holidayOf('2026-12-25'), seol27: holidayOf('2027-02-09'), chuseok26: holidayOf('2026-09-25'),
+    none: holidayOf('2026-12-24'), empty: holidayOf(''),
+    dec26: monthHolidayLine(2026, 11), feb27: monthHolidayLine(2027, 1), nov26: monthHolidayLine(2026, 10)
+  });
+})()
+"""))
+ok(hol['n2026'] == 22, '2026년 공휴일이 22일이 아니다', hol['n2026'])
+ok(hol['n2027'] == 24, '2027년 공휴일이 24일이 아니다', hol['n2027'])
+ok(not hol['bad'], '공휴일 날짜·대체공휴일 검사 실패', hol['bad'])
+ok(hol['subs'] == 11, '대체공휴일이 11일(2026 4 + 2027 7)이 아니다', hol['subs'])
+ok(hol['xmas26']['name'] == '크리스마스(기독탄신일)', '2026-12-25 성탄절이 아니다', hol['xmas26'])
+ok(hol['seol27']['short'] == '설날 대체', '2027-02-09 설날 대체공휴일이 아니다', hol['seol27'])
+ok(hol['chuseok26']['name'] == '추석', '2026-09-25 추석이 아니다', hol['chuseok26'])
+ok(hol['none'] is None and hol['empty'] is None, '공휴일이 아닌 날이 null 이 아니다', hol)
+ok('25일 성탄절' in hol['dec26'], '2026년 12월 공휴일 줄이 이상하다', hol['dec26'])
+ok('7일 설날' in hol['feb27'] and '9일 설날 대체' in hol['feb27'], '2027년 2월 공휴일 줄이 이상하다', hol['feb27'])
+ok(hol['nov26'] == '', '공휴일 없는 달에 빈 문자열이 아니다', hol['nov26'])
 
 # ══════════ 결과 ══════════
 print('검사 %d개 · 실패 %d개' % (checks, len(fails)))

@@ -4727,6 +4727,72 @@
      약속은 couple_plans 테이블에 방 단위로 저장돼서 상대 폰에도 실시간으로 뜬다. */
   var DOW = ['일', '월', '화', '수', '목', '금', '토'];
   function shortDow(ds) { var d = parseYMD(ds); return d ? DOW[d.getDay()] : ''; }
+  /* 🔴 대한민국 관공서 공휴일 (v42) — 우주항공청 월력요항·관공서의 공휴일에 관한 규정 기준.
+     2026년 4월 30일 개정으로 노동절(5.1)·제헌절(7.17)이 공휴일에 더해졌고,
+     대체공휴일 규칙(제3조): 국경일·노동절·어린이날·부처님오신날·기독탄신일은 토·일과 겹치면,
+     설날·추석 연휴는 일요일과 겹치면 그 다음 첫 평일이 대체공휴일. 신정·현충일·선거일은 대체 없음. */
+  var HOLIDAYS = {
+    '2026-01-01': ['신정', '신정'],
+    '2026-02-16': ['설날 연휴', '설연휴'],
+    '2026-02-17': ['설날', '설날'],
+    '2026-02-18': ['설날 연휴', '설연휴'],
+    '2026-03-01': ['삼일절', '삼일절'],
+    '2026-03-02': ['삼일절 대체공휴일', '삼일절 대체'],
+    '2026-05-01': ['노동절', '노동절'],
+    '2026-05-05': ['어린이날', '어린이날'],
+    '2026-05-24': ['부처님오신날', '부처님'],
+    '2026-05-25': ['부처님오신날 대체공휴일', '부처님 대체'],
+    '2026-06-03': ['전국동시지방선거', '지방선거'],
+    '2026-06-06': ['현충일', '현충일'],
+    '2026-07-17': ['제헌절', '제헌절'],
+    '2026-08-15': ['광복절', '광복절'],
+    '2026-08-17': ['광복절 대체공휴일', '광복절 대체'],
+    '2026-09-24': ['추석 연휴', '추석연휴'],
+    '2026-09-25': ['추석', '추석'],
+    '2026-09-26': ['추석 연휴', '추석연휴'],
+    '2026-10-03': ['개천절', '개천절'],
+    '2026-10-05': ['개천절 대체공휴일', '개천절 대체'],
+    '2026-10-09': ['한글날', '한글날'],
+    '2026-12-25': ['크리스마스(기독탄신일)', '성탄절'],
+    '2027-01-01': ['신정', '신정'],
+    '2027-02-06': ['설날 연휴', '설연휴'],
+    '2027-02-07': ['설날', '설날'],
+    '2027-02-08': ['설날 연휴', '설연휴'],
+    '2027-02-09': ['설날 대체공휴일', '설날 대체'],
+    '2027-03-01': ['삼일절', '삼일절'],
+    '2027-05-01': ['노동절', '노동절'],
+    '2027-05-03': ['노동절 대체공휴일', '노동절 대체'],
+    '2027-05-05': ['어린이날', '어린이날'],
+    '2027-05-13': ['부처님오신날', '부처님'],
+    '2027-06-06': ['현충일', '현충일'],
+    '2027-07-17': ['제헌절', '제헌절'],
+    '2027-07-19': ['제헌절 대체공휴일', '제헌절 대체'],
+    '2027-08-15': ['광복절', '광복절'],
+    '2027-08-16': ['광복절 대체공휴일', '광복절 대체'],
+    '2027-09-14': ['추석 연휴', '추석연휴'],
+    '2027-09-15': ['추석', '추석'],
+    '2027-09-16': ['추석 연휴', '추석연휴'],
+    '2027-10-03': ['개천절', '개천절'],
+    '2027-10-04': ['개천절 대체공휴일', '개천절 대체'],
+    '2027-10-09': ['한글날', '한글날'],
+    '2027-10-11': ['한글날 대체공휴일', '한글날 대체'],
+    '2027-12-25': ['크리스마스(기독탄신일)', '성탄절'],
+    '2027-12-27': ['성탄절 대체공휴일', '성탄절 대체']
+  };
+  function holidayOf(ds) {
+    var h = HOLIDAYS[String(ds || '')];
+    return h ? { name: h[0], short: h[1] } : null;
+  }
+  /* 그 달에 있는 공휴일을 "25일 성탄절 · 27일 성탄절 대체" 처럼 */
+  function monthHolidayLine(y, mo) {
+    var pre = y + '-' + pad2(mo + 1) + '-';
+    var parts = [];
+    Object.keys(HOLIDAYS).sort().forEach(function (ds) {
+      if (ds.indexOf(pre) !== 0) return;
+      parts.push(Number(ds.slice(8, 10)) + '일 ' + HOLIDAYS[ds][1]);
+    });
+    return parts.join(' · ');
+  }
   /* 🗓️ 약속 색상 태그 (v42) — couple_plans.color 키와 화면 색을 한 곳에 모아 둔다 */
   var PLAN_COLORS = {
     pink: { hex: '#ef4b78', soft: '#ffe9ef', dark: '#b8164a', name: '핑크' },
@@ -4799,14 +4865,16 @@
     cells.forEach(function (c) {
       var key = ymd(c.d);
       var dw = c.d.getDay();
+      var hol = holidayOf(key);
       var cls = 'cal-cell dy-cell' + (c.out ? ' out' : '') + (key === today ? ' today' : '') + (S.dyDate === key ? ' sel' : '') +
-        (dw === 0 ? ' sun' : (dw === 6 ? ' sat' : ''));
+        (dw === 0 ? ' sun' : (dw === 6 ? ' sat' : '')) + (hol ? ' hol' : '');
       if (pm[key]) cls += ' has-plan';
       var cell = el('button', cls);
       cell.type = 'button';
       cell.setAttribute('data-date', key);
-      cell.setAttribute('aria-label', mdLabel(key) + (pm[key] ? ' 약속 ' + pm[key] + '개' : '') + (dm[key] ? ' 일기' : ''));
+      cell.setAttribute('aria-label', mdLabel(key) + (hol ? ' ' + hol.name : '') + (pm[key] ? ' 약속 ' + pm[key] + '개' : '') + (dm[key] ? ' 일기' : ''));
       cell.appendChild(el('span', 'dy-num', String(c.d.getDate())));
+      if (hol) cell.appendChild(el('span', 'dy-hol', hol.short));
       if (pm[key] || dm[key]) {
         var bw = el('span', 'mini-badges');
         if (pm[key]) {
@@ -4828,6 +4896,33 @@
       });
       grid.appendChild(cell);
     });
+    renderHolidayNote(y, mo);
+  }
+  /* 🔴 달력 아래 — 선택한 날이 공휴일이면 이름 배지, 늘 「12/25 약속 바로 쓰기」 버튼 */
+  function renderHolidayNote(y, mo) {
+    var host = $('#dyHoliday');
+    if (!host) return;
+    host.textContent = '';
+    var hol = S.dyDate ? holidayOf(S.dyDate) : null;
+    var line = el('div', 'dh-row');
+    if (hol) {
+      line.appendChild(el('span', 'dh-badge', '🔴 ' + mdLabel(S.dyDate) + ' (' + shortDow(S.dyDate) + ') · ' + hol.name));
+    } else if (S.dyDate) {
+      line.appendChild(el('span', 'dh-badge plain', '📅 ' + mdLabel(S.dyDate) + ' (' + shortDow(S.dyDate) + ')'));
+    } else {
+      var mline = monthHolidayLine(y, mo);
+      if (!mline) return;
+      line.appendChild(el('span', 'dh-badge plain', '🔴 이달 공휴일 · ' + mline));
+    }
+    host.appendChild(line);
+    if (S.dyDate) {
+      var ds = parseYMD(S.dyDate);
+      var lbl = ds ? ((ds.getMonth() + 1) + '/' + ds.getDate()) : '';
+      var quick = el('button', 'dh-add', '＋ ' + lbl + ' 약속 바로 쓰기');
+      quick.type = 'button';
+      quick.addEventListener('click', function () { openPlanSheet(null, S.dyDate, { focusTitle: true }); });
+      host.appendChild(quick);
+    }
   }
   function planDdayLabel(ds) {
     var n = dayDiff(todayStr(), ds);
@@ -4910,8 +5005,9 @@
     return card;
   }
 
-  /* 약속 추가/고치기 시트 */
-  function openPlanSheet(p, presetDate) {
+  /* 약속 추가/고치기 시트 — opts.focusTitle 이면 제목 칸에 바로 커서 */
+  function openPlanSheet(p, presetDate, opts) {
+    opts = opts || {};
     var body = $('#sheetBody');
     body.textContent = '';
     var wrap = el('div', 'plan-sheet');
@@ -5037,6 +5133,11 @@
 
     body.appendChild(wrap);
     openSheet();
+    if (opts.focusTitle && !p) {
+      setTimeout(function () {
+        try { inTitle.focus(); sheetScrollToFieldSoon(); } catch (e) {}
+      }, 260);
+    }
   }
   async function deletePlan(p) {
     var ok = window.confirm('이 약속을 지울까요?');
@@ -5879,6 +5980,40 @@
     sndBeep(1318.51, t + 0.02, 0.3, 0.28, 'sine');
     sndBeep(1760, t + 0.09, 0.26, 0.18, 'sine');
   }
+  /* ⑤-1 🧙‍♀️ 마녀 대폭발 — 묵직한 저음 + 노이즈 + 마법 반짝 */
+  function sfxWitch() {
+    if (!SND.sfxOn) return;
+    var c = sndCtx();
+    if (!c) return;
+    var t = c.currentTime;
+    var o = c.createOscillator(), g = c.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(125, t);
+    o.frequency.exponentialRampToValueAtTime(34, t + 0.8);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.8, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.92);
+    o.connect(g); g.connect(SND.sfxGain);
+    o.start(t); o.stop(t + 0.96);
+    var len = Math.floor(c.sampleRate * 0.5);
+    var buf = c.createBuffer(1, len, c.sampleRate);
+    var d = buf.getChannelData(0);
+    for (var i = 0; i < len; i++) {
+      var k = 1 - i / len;
+      d[i] = (Math.random() * 2 - 1) * k * k * k;
+    }
+    var src = c.createBufferSource();
+    src.buffer = buf;
+    var lp = c.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(3200, t);
+    lp.frequency.exponentialRampToValueAtTime(320, t + 0.5);
+    var ng = c.createGain();
+    ng.gain.value = 0.5;
+    src.connect(lp); lp.connect(ng); ng.connect(SND.sfxGain);
+    src.start(t);
+    [1568, 2093, 2637].forEach(function (f, i) { sndBeep(f, t + 0.06 + i * 0.05, 0.42, 0.14, 'sine'); });
+  }
   /* ⑥ 레벨업 — 올라가는 아르페지오 */
   function sfxLevelUp(lv) {
     if (!SND.sfxOn) return;
@@ -6054,6 +6189,13 @@
       var c = el('div', 'gb');
       c.setAttribute('data-i', String(i));
       c.appendChild(el('span', 'gb-em', ''));
+      /* 🖤 흑곰 · 🧙‍♀️ 마녀 폭탄용 일러스트 (필요할 때만 보인다) */
+      var art = document.createElement('img');
+      art.className = 'gb-art';
+      art.alt = '';
+      art.setAttribute('aria-hidden', 'true');
+      art.draggable = false;
+      c.appendChild(art);
       board.appendChild(c);
       G.cells.push(c);
     }
@@ -6078,9 +6220,24 @@
         c.classList.remove('blank');
       }
       var sp = G.spec[i];
-      c.classList.toggle('sp-row', sp === 'row');
-      c.classList.toggle('sp-col', sp === 'col');
-      c.classList.toggle('sp-star', sp === 'star');
+      var isBear = (sp === 'bear-r' || sp === 'bear-c');
+      var isWitch = (sp === 'witch');
+      c.classList.toggle('sp-bear', isBear);
+      c.classList.toggle('sp-bear-r', sp === 'bear-r');
+      c.classList.toggle('sp-bear-c', sp === 'bear-c');
+      c.classList.toggle('sp-witch', isWitch);
+      /* 폭탄은 이모지 대신 일러스트로 */
+      var art = c.querySelector('.gb-art');
+      if (art) {
+        var src = isBear ? 'assets/bomb-bear.png?v=42' : (isWitch ? 'assets/bomb-witch.png?v=42' : '');
+        if (src) {
+          if (art.getAttribute('src') !== src) art.setAttribute('src', src);
+          art.style.display = 'block';
+        } else {
+          art.style.display = 'none';
+        }
+      }
+      if (em) em.style.display = (isBear || isWitch) ? 'none' : '';
     }
   }
   function gFormsMatchAt(i, t) {
@@ -6473,7 +6630,7 @@
     }
     return groups;
   }
-  /* 4개 → 줄무늬(가로·세로) 폭탄 · 5개 또는 ㄱ·ㄴ자(T/L) → 별 폭탄 */
+  /* 4개 → 🖤 흑곰 폭탄(한 줄) · 5개 또는 ㄱ·ㄴ자(T/L) → 🧙‍♀️ 토끼마녀 폭탄 */
   function gPlanSpecials() {
     var groups = gMatchGroups();
     var inH = {}, inV = {};
@@ -6485,7 +6642,7 @@
       gp.cells.forEach(function (i) {
         if (used[i] || !(inH[i] && inV[i])) return;
         used[i] = true;
-        out.push({ i: i, kind: 'star' });
+        out.push({ i: i, kind: 'witch' });
       });
     });
     groups.forEach(function (gp) {
@@ -6495,34 +6652,45 @@
       if (pivot < 0) pivot = gp.cells[Math.floor(gp.cells.length / 2)];
       if (used[pivot]) return;
       used[pivot] = true;
-      out.push({ i: pivot, kind: gp.cells.length >= 5 ? 'star' : (gp.dir === 'h' ? 'row' : 'col') });
+      out.push({ i: pivot, kind: gp.cells.length >= 5 ? 'witch' : (gp.dir === 'h' ? 'bear-r' : 'bear-c') });
     });
     return out;
   }
   /* 터지는 칸에 특수 블록이 있으면 줄·3x3 까지 함께 터뜨린다 */
+  /* 터지는 칸에 폭탄이 있으면 그 범위까지 함께 터뜨린다 (연쇄 폭발 포함)
+     · bear-r / bear-c : 🖤 흑곰 폭탄 — 가로/세로 한 줄 통째로
+     · witch            : 🧙‍♀️ 토끼마녀 폭탄 — 3x3 + 같은 종류 블록 전체 */
   function gExpandClears(seed) {
-    var set = {}, queue = [], detonated = 0;
+    var set = {}, queue = [], detonated = 0, bears = 0, witches = 0;
     seed.forEach(function (i) {
       if (!set[i]) { set[i] = true; queue.push(i); }
     });
     var guard = 0;
-    while (queue.length && guard++ < 600) {
+    while (queue.length && guard++ < 800) {
       var i = queue.shift();
       var sp = G.spec[i];
       if (!sp) continue;
       G.spec[i] = null;
       detonated++;
       var add = [];
-      if (sp === 'row') {
+      if (sp === 'bear-r' || sp === 'row') {
+        bears++;
         for (var c = 0; c < G.C; c++) add.push(gIdx(gRow(i), c));
-      } else if (sp === 'col') {
+      } else if (sp === 'bear-c' || sp === 'col') {
+        bears++;
         for (var r = 0; r < G.R; r++) add.push(gIdx(r, gCol(i)));
-      } else if (sp === 'star') {
+      } else if (sp === 'witch' || sp === 'star') {
+        witches++;
         for (var dr = -1; dr <= 1; dr++) {
           for (var dc = -1; dc <= 1; dc++) {
             var rr = gRow(i) + dr, cc = gCol(i) + dc;
             if (rr >= 0 && rr < G.R && cc >= 0 && cc < G.C) add.push(gIdx(rr, cc));
           }
+        }
+        /* 같은 종류 블록 전체도 마법으로 소탕 */
+        var selfType = G.grid[i];
+        if (selfType != null) {
+          for (var j0 = 0; j0 < G.N; j0++) if (G.grid[j0] === selfType) add.push(j0);
         }
       }
       add.forEach(function (j) {
@@ -6530,7 +6698,74 @@
         if (!set[j]) { set[j] = true; queue.push(j); }
       });
     }
-    return { cells: Object.keys(set).map(Number), detonated: detonated };
+    return { cells: Object.keys(set).map(Number), detonated: detonated, bears: bears, witches: witches };
+  }
+  /* 화면 흔들림 · 🧙‍♀️ 마녀 대폭발 배너 */
+  function gShakeFx(strong) {
+    var stage = document.querySelector('.game-stage');
+    if (!stage) return;
+    stage.classList.remove('shake', 'shake-strong');
+    void stage.offsetWidth;
+    stage.classList.add(strong ? 'shake-strong' : 'shake');
+    setTimeout(function () { stage.classList.remove('shake', 'shake-strong'); }, 560);
+  }
+  function gWitchFx(n) {
+    var stage = document.querySelector('.game-stage');
+    if (stage) {
+      var b = el('div', 'witch-banner');
+      b.appendChild(el('span', 'wb-em', '🧙‍♀️'));
+      b.appendChild(el('b', null, '마녀 대폭발!'));
+      if (n > 1) b.appendChild(el('span', 'wb-sub', '×' + n + ' 연쇄'));
+      stage.appendChild(b);
+      setTimeout(function () { if (b.parentNode) b.parentNode.removeChild(b); }, 1500);
+    }
+    sfxFloat('🧙‍♀️ 마녀 대폭발!', 'combo');
+    gShakeFx(true);
+    for (var i = 0; i < G.N; i += 3) gBurst(i, 3);
+  }
+  /* 폭탄 발동 — 한 줄 / 3x3 + 같은 종류 소탕 · 대량 점수 · 연쇄 폭발 */
+  async function gDetonate(seeds) {
+    if (!G.on) return;
+    G.combo++;
+    G.lastSwap = -1;
+    var ex = gExpandClears(seeds);
+    var cleared = ex.cells.filter(function (i) { return G.grid[i] != null; });
+    var mult = gMult();
+    var gain = Math.round((cleared.length * 12 + ex.bears * 40 + ex.witches * 90) * (1 + (G.combo - 1) * 0.4) * mult);
+    G.score += gain;
+    sfxFloat('+' + gain, 'score');
+    if (ex.witches) gWitchFx(ex.witches);
+    else { sfxSpecial(); sfxFloat('🖤 흑곰 폭탄!', 'pop'); }
+    sfxMatch(G.combo);
+    gHud();
+    cleared.forEach(function (i) { gCellAnim(i, 'pop', 300); gBurst(i, 6); });
+    await waitMs(240);
+    cleared.forEach(function (i) { G.grid[i] = null; G.spec[i] = null; });
+    gPaint();
+    await waitMs(60);
+    gCollapse();
+    gPaint();
+    for (var i2 = 0; i2 < G.N; i2++) if (G.grid[i2] != null) gCellAnim(i2, 'drop', 240);
+    await waitMs(180);
+    await gLevelCheck();
+    if (!G.on) return;
+    await gResolve();
+    if (!G.on) return;
+    G.combo = 0;
+    G.lastSwap = -1;
+    gHud();
+  }
+  /* 폭탄을 두 번 톡(더블 탭) 하면 바로 발동 */
+  async function gBombTap(i) {
+    if (G.busy || !G.started || !G.on) return;
+    if (!G.spec[i]) return;
+    G.busy = true;
+    if (G.mode === 'moves') { G.moves = Math.max(0, G.moves - 1); gHud(); }
+    await gDetonate([i]);
+    if (!G.on) { G.busy = false; return; }
+    if (!gHasMove()) await gShuffle();
+    G.busy = false;
+    if (G.mode === 'moves' && G.moves <= 0) gEnd();
   }
   async function gResolve() {
     var m = gFindMatches();
@@ -6544,27 +6779,28 @@
       var ex = gExpandClears(m);
       var cleared = ex.cells.filter(function (i) { return !keep[i] && G.grid[i] != null; });
       var mult = gMult();
-      var gain = Math.round(cleared.length * 10 * (1 + (G.combo - 1) * 0.5) * mult);
+      var gain = Math.round((cleared.length * 10 + ex.bears * 40 + ex.witches * 90) * (1 + (G.combo - 1) * 0.5) * mult);
       G.score += gain;
       sfxFloat('+' + gain, 'score');
       if (G.combo > 1) sfxFloat('COMBO x' + G.combo + (mult > 1 ? ' ×' + mult.toFixed(1) : '') + '!', 'combo');
       else if (mult > 1) sfxFloat('Lv.' + G.lv + ' ×' + mult.toFixed(1), 'pop');
       else sfxFloat('팡!', 'pop');
-      if (ex.detonated) sfxSpecial();
+      if (ex.witches) { gWitchFx(ex.witches); sfxWitch(); }
+      else if (ex.bears) { sfxSpecial(); sfxFloat('🖤 흑곰 폭탄!', 'pop'); }
       sfxMatch(G.combo);
       gHud();
       cleared.forEach(function (i) { gCellAnim(i, 'pop', 300); gBurst(i, G.combo > 1 ? 7 : 5); });
       await waitMs(215);
       cleared.forEach(function (i) { G.grid[i] = null; G.spec[i] = null; });
-      /* ② 새 특수 블록을 그 자리에 남긴다 */
+      /* ② 새 폭탄을 그 자리에 남긴다 */
       specials.forEach(function (s) {
         if (G.grid[s.i] == null) G.grid[s.i] = gRandType();
         G.spec[s.i] = s.kind;
         gCellAnim(s.i, 'made', 340);
       });
       if (specials.length) {
-        var starMade = specials.some(function (s) { return s.kind === 'star'; });
-        sfxFloat(starMade ? '⭐ 별 폭탄 탄생!' : '🎯 줄무늬 폭탄 탄생!', 'pop');
+        var witchMade = specials.some(function (s) { return s.kind === 'witch'; });
+        sfxFloat(witchMade ? '🧙‍♀️ 토끼마녀 폭탄 탄생!' : '🖤 흑곰 폭탄 탄생!', 'pop');
       }
       gPaint();
       await waitMs(60);
@@ -6627,10 +6863,24 @@
     /* ① 선택한 블록이 살짝 커지며 옆 칸으로 미끄러진다 */
     await gSlideMove(a, b);
     if (!G.on) { gSlideReset(a, b); G.busy = false; return; }
-    /* ② 미끄러진 그림이 곰 데이터가 되어 자리를 바꾼다 */
+    /* ② 미끄러진 그림이 곰 데이터가 되어 자리를 바꾼다 (폭탄도 함께 따라간다) */
     var t = G.grid[a]; G.grid[a] = G.grid[b]; G.grid[b] = t;
+    var ts = G.spec[a]; G.spec[a] = G.spec[b]; G.spec[b] = ts;
     gSlideReset(a, b);
     gPaint();
+    /* ③ 폭탄을 다른 칸과 바꾸면 바로 발동 — 🖤 한 줄 / 🧙‍♀️ 3x3+같은 종류 */
+    var bombs = [];
+    if (G.spec[a]) bombs.push(a);
+    if (G.spec[b]) bombs.push(b);
+    if (bombs.length) {
+      if (G.mode === 'moves') { G.moves = Math.max(0, G.moves - 1); gHud(); }
+      await gDetonate(bombs);
+      if (!G.on) { G.busy = false; return; }
+      if (!gHasMove()) await gShuffle();
+      G.busy = false;
+      if (G.mode === 'moves' && G.moves <= 0) gEnd();
+      return;
+    }
     if (!gFindMatches().length) {
       /* ③ 안 터지는 교체 — 「뾱」 소리와 함께 튕기며 제자리로 */
       sfxBounce();
@@ -6758,7 +7008,12 @@
         gDoSwap(a, i);
         return;
       }
-      if (G.sel === i) { gClearSel(); return; }
+      if (G.sel === i) {
+        /* 같은 칸을 다시 톡 = 더블 탭 → 폭탄 발동 */
+        if (G.spec[i]) { G.down = -1; gClearSel(); gBombTap(i); return; }
+        gClearSel();
+        return;
+      }
       gSetSel(i);
     });
     /* 블록을 누른 채 24px 넘게 밀면 즉시 그 방향으로 교체 — 캔디크러쉬식 스와이프 */

@@ -5,7 +5,8 @@ var CACHE = 'couple-date-v42';
 var ASSETS = [
   './', 'index.html', 'style.css', 'app.js', 'stickers.js', 'korea-map.js',
   'manifest.json', 'icon-192.png', 'icon-512.png', 'icon-512-opaque.png', 'apple-touch-icon.png', 'favicon-32.png',
-  'assets/avatar-bear.png', 'assets/avatar-rabbit.png'
+  'assets/avatar-bear.png', 'assets/avatar-rabbit.png',
+  'assets/bomb-bear.png', 'assets/bomb-witch.png'
 ];
 
 self.addEventListener('install', function (e) {
