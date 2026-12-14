@@ -1252,6 +1252,9 @@
     Array.prototype.forEach.call(document.querySelectorAll('#nav button'), function (b) {
       b.addEventListener('click', function () { setTab(b.getAttribute('data-tab')); });
     });
+    Array.prototype.forEach.call(document.querySelectorAll('.stat[data-jump]'), function (b) {
+      b.addEventListener('click', function () { setTab(b.getAttribute('data-jump')); });
+    });
 
     /* 톡 */
     var send = function () {

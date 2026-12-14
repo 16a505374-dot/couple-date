@@ -141,7 +141,8 @@ body[data-tab="home"] .hdr .h-title{color:var(--rose)}
   border-radius:999px;padding:7px 12px;font-size:12px;font-weight:800;color:#fff}
 
 .stat-row{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 16px 4px}
-.stat{background:#fff;border:1px solid var(--line);border-radius:16px;padding:13px 10px;text-align:center;box-shadow:var(--shadow)}
+.stat{width:100%;background:#fff;border:1px solid var(--line);border-radius:16px;padding:13px 10px;text-align:center;box-shadow:var(--shadow);cursor:pointer;font-family:inherit;transition:transform .12s ease}
+.stat:active{transform:scale(.97)}
 .stat b{display:block;font-size:19px;letter-spacing:-.5px}
 .stat span{font-size:11.5px;color:var(--sub);font-weight:700}
 .stat.s1 b{color:var(--rose)} .stat.s2 b{color:var(--blue)} .stat.s3 b{color:var(--map, #0ea5a4)}
