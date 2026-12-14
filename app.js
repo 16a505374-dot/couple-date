@@ -1361,14 +1361,27 @@
     }
     var params = new URLSearchParams(location.search);
     var qRoom = (params.get('room') || '').trim().toLowerCase();
+    var qPin = (params.get('pin') || '').trim();
+    var qMe = (params.get('me') || '').trim().toLowerCase();
     var saved = loadSession();
     if (qRoom) $('#inRoom').value = qRoom;
     else if (saved.code) $('#inRoom').value = saved.code;
-    if (saved.me) setGateRole(saved.me);
+    if (qMe === 'a' || qMe === 'b') setGateRole(qMe);
+    else if (saved.me) setGateRole(saved.me);
 
-    if (saved.code && saved.pin) {
-      var res = await enterRoom(saved.code, saved.pin, saved.me, { auto: true });
-      if (res.ok) { $('#boot').hidden = true; return; }
+    var autoCode = (qRoom && qPin) ? qRoom : saved.code;
+    var autoPin = (qRoom && qPin) ? qPin : saved.pin;
+    var autoMe = (qMe === 'a' || qMe === 'b') ? qMe : saved.me;
+
+    if (autoCode && autoPin) {
+      var res = await enterRoom(autoCode, autoPin, autoMe, { auto: true });
+      if (res.ok) {
+        if (qPin && window.history && window.history.replaceState) {
+          try { window.history.replaceState({}, '', location.pathname); } catch (e) {}
+        }
+        $('#boot').hidden = true;
+        return;
+      }
       showGate('');
       $('#gateErr').textContent = res.msg === 'PIN이 맞지 않아요' ? '' : res.msg;
     } else {
