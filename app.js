@@ -5184,15 +5184,13 @@
       cell.setAttribute('aria-label', mdLabel(key) + (hol ? ' ' + hol.name : '') + (pm[key] ? ' 약속 ' + pm[key] + '개' : '') + (dm[key] ? ' 일기' : '') +
         (sides.length ? ' 쓴 사람 ' + sides.map(function (s) { return nameOf(s); }).join('·') : ''));
       if (sides.length) {
-        /* v49 — 날짜 숫자 옆에 작성자 동물 이모지(🐻/🐰). 칸 폭이 44px 남짓이라
-           한 줄에 묶어 두고, 좁은 화면은 CSS 미디어쿼리에서 숫자 아래로 내린다. */
-        var main = el('span', 'dy-main');
-        main.appendChild(el('span', 'dy-num', String(c.d.getDate())));
+        /* v49 — 그날 쓴 사람의 동물 이모지(🐻/🐰). 390px 폰에서 칸 폭이 42px 남짓이라
+           두 자리 날짜 + 둘 다 쓴 날도 넘치지 않게 숫자 아래 한 줄로 붙인다. */
+        cell.appendChild(el('span', 'dy-num', String(c.d.getDate())));
         var au = el('span', 'dy-auth');
         au.setAttribute('aria-hidden', 'true');
         sides.forEach(function (s) { au.appendChild(el('i', null, emojiOf(s))); });
-        main.appendChild(au);
-        cell.appendChild(main);
+        cell.appendChild(au);
       } else {
         cell.appendChild(el('span', 'dy-num', String(c.d.getDate())));
       }

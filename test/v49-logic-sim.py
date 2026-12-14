@@ -137,13 +137,11 @@ function cells() { return __grid.kids; }
 var byDate = {};
 cells().forEach(function (c) { byDate[c.attrs['data-date']] = c; });
 function authOf(cell) {
-  var hit = null;
-  cell.kids.forEach(function (k) { if (k._cls === 'dy-main') hit = k; });
-  if (!hit) return null;
   var au = null, num = null;
-  hit.kids.forEach(function (k) { if (k._cls === 'dy-auth') au = k; if (k._cls === 'dy-num') num = k; });
-  return { num: num ? num.textContent : null, cls: hit._cls,
-           icons: au ? au.kids.map(function (i) { return i.textContent; }) : [] };
+  cell.kids.forEach(function (k) { if (k._cls === 'dy-auth') au = k; if (k._cls === 'dy-num') num = k; });
+  if (!au) return null;
+  return { num: num ? num.textContent : null, cls: au._cls,
+           icons: au.kids.map(function (i) { return i.textContent; }) };
 }
 out.cells.d1 = authOf(byDate['2026-12-01']);
 out.cells.d3 = authOf(byDate['2026-12-03']);
@@ -200,10 +198,10 @@ check('작성자 있는 날짜만 (빈 plan_date 제외)', r['map']['emptyDays']
       ['2026-12-01', '2026-12-03', '2026-12-05', '2026-12-20'])
 
 print('[2] renderPlanCalendar — 날짜 칸 DOM')
-check('12/01 숫자 유지 + 🐻🐰', r['cells']['d1'], {'num': '1', 'cls': 'dy-main', 'icons': ['🐻', '🐰']})
-check('12/03 약속만 쓴 상대 🐰', r['cells']['d3'], {'num': '3', 'cls': 'dy-main', 'icons': ['🐰']})
-check('12/05 🐰', r['cells']['d5'], {'num': '5', 'cls': 'dy-main', 'icons': ['🐰']})
-check('12/20 🐻', r['cells']['d20'], {'num': '20', 'cls': 'dy-main', 'icons': ['🐻']})
+check('12/01 숫자 유지 + 🐻🐰', r['cells']['d1'], {'num': '1', 'cls': 'dy-auth', 'icons': ['🐻', '🐰']})
+check('12/03 약속만 쓴 상대 🐰', r['cells']['d3'], {'num': '3', 'cls': 'dy-auth', 'icons': ['🐰']})
+check('12/05 🐰', r['cells']['d5'], {'num': '5', 'cls': 'dy-auth', 'icons': ['🐰']})
+check('12/20 🐻', r['cells']['d20'], {'num': '20', 'cls': 'dy-auth', 'icons': ['🐻']})
 check('12/06 작성자 없음 → 아이콘 없음', r['cells']['d6'], None)
 check('12/25 예전 그대로 .dy-num 하나', r['cells']['plainKids'], ['dy-num'])
 check('12/25 숫자 텍스트', r['cells']['plainText'], '25')
@@ -212,7 +210,7 @@ print('[3] 접근성 라벨')
 check('12/01 라벨에 쓴 사람', r['aria']['d1'], '12월 1일 일기 쓴 사람 유진·은지')
 check('12/25 라벨은 그대로', r['aria']['d25'], '12월 25일')
 print('[4] 이웃 달 이동')
-check('11/30(지난달 칸)도 🐰', r['cells']['cross'], {'num': '30', 'cls': 'dy-main', 'icons': ['🐰']})
+check('11/30(지난달 칸)도 🐰', r['cells']['cross'], {'num': '30', 'cls': 'dy-auth', 'icons': ['🐰']})
 
 GEN = os.path.join(HERE, '_gen')
 os.makedirs(GEN, exist_ok=True)
