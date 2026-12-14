@@ -5118,6 +5118,24 @@
     (S.diaries || []).forEach(function (d) { if (d.entry_date) m[d.entry_date] = true; });
     return m;
   }
+  /* v49 — 달력 날짜 칸에 띄울 '그날 쓴 사람'. 그 날짜의 일기·약속 sender 를 모아
+     a·b 를 한 번씩만 남긴다(같은 사람이 여러 개 써도 아이콘은 1개, 둘 다면 둘 다).
+     sender 가 비어 있는 v48 이전 옛 글은 누가 썼는지 알 수 없어 넣지 않는다. */
+  function authDaysMap() {
+    var m = {};
+    function add(ds, side) {
+      if (!ds || (side !== 'a' && side !== 'b')) return;
+      var rec = m[ds] || (m[ds] = { a: false, b: false });
+      rec[side] = true;
+    }
+    (S.diaries || []).forEach(function (d) { add(d.entry_date, d.sender); });
+    (S.plans || []).forEach(function (p) { add(p.plan_date, p.sender); });
+    return m;
+  }
+  function authSides(rec) {
+    if (!rec) return [];
+    return ['a', 'b'].filter(function (s) { return rec[s]; });
+  }
   function dyInitCal() {
     if (S.dyM < 0 || S.dyM > 11) { var n = new Date(); S.dyY = n.getFullYear(); S.dyM = n.getMonth(); }
   }
@@ -5144,7 +5162,7 @@
     var startPad = new Date(y, mo, 1).getDay();
     var daysInMonth = new Date(y, mo + 1, 0).getDate();
     var prevDays = new Date(y, mo, 0).getDate();
-    var pm = planDaysMap(), dm = diaryDaysMap();
+    var pm = planDaysMap(), dm = diaryDaysMap(), am = authDaysMap();
     var today = todayStr();
     var cells = [];
     var i, d;
@@ -5158,11 +5176,26 @@
       var cls = 'cal-cell dy-cell' + (c.out ? ' out' : '') + (key === today ? ' today' : '') + (S.dyDate === key ? ' sel' : '') +
         (dw === 0 ? ' sun' : (dw === 6 ? ' sat' : '')) + (hol ? ' hol' : '');
       if (pm[key]) cls += ' has-plan';
+      var sides = authSides(am[key]);
+      if (sides.length) cls += ' has-auth';
       var cell = el('button', cls);
       cell.type = 'button';
       cell.setAttribute('data-date', key);
-      cell.setAttribute('aria-label', mdLabel(key) + (hol ? ' ' + hol.name : '') + (pm[key] ? ' 약속 ' + pm[key] + '개' : '') + (dm[key] ? ' 일기' : ''));
-      cell.appendChild(el('span', 'dy-num', String(c.d.getDate())));
+      cell.setAttribute('aria-label', mdLabel(key) + (hol ? ' ' + hol.name : '') + (pm[key] ? ' 약속 ' + pm[key] + '개' : '') + (dm[key] ? ' 일기' : '') +
+        (sides.length ? ' 쓴 사람 ' + sides.map(function (s) { return nameOf(s); }).join('·') : ''));
+      if (sides.length) {
+        /* v49 — 날짜 숫자 옆에 작성자 동물 이모지(🐻/🐰). 칸 폭이 44px 남짓이라
+           한 줄에 묶어 두고, 좁은 화면은 CSS 미디어쿼리에서 숫자 아래로 내린다. */
+        var main = el('span', 'dy-main');
+        main.appendChild(el('span', 'dy-num', String(c.d.getDate())));
+        var au = el('span', 'dy-auth');
+        au.setAttribute('aria-hidden', 'true');
+        sides.forEach(function (s) { au.appendChild(el('i', null, emojiOf(s))); });
+        main.appendChild(au);
+        cell.appendChild(main);
+      } else {
+        cell.appendChild(el('span', 'dy-num', String(c.d.getDate())));
+      }
       if (hol) cell.appendChild(el('span', 'dy-hol', hol.short));
       if (pm[key] || dm[key]) {
         var bw = el('span', 'mini-badges');

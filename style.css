@@ -1343,3 +1343,29 @@ body.kb-open .reply-bar{padding-bottom:6px}
 .pc-author{flex:none;font-size:10px;font-weight:900;letter-spacing:-.3px;color:#7c5a3a;
   background:#fdf1e3;border:1px solid #f0dfc8;border-radius:999px;padding:3px 7px;white-space:nowrap}
 .plan-card .pc-foot{justify-content:flex-end}
+
+/* ══════════════ v49 ══════════════ */
+
+/* ── 📅 달력 날짜 칸 작성자 표시 (🐻 흑곰 / 🐰 토끼) ──
+   숫자 옆에 그날 일기·약속을 쓴 사람의 동물 이모지를 9px 로 붙인다.
+   390px 폰에서 칸 폭이 44px 남짓이라 한 줄(숫자+이모지)로 묶고,
+   360px 이하는 숫자 아래로 내려 넘침·줄바꿈을 막는다. */
+.dy-cell .dy-main{display:flex;align-items:center;justify-content:center;gap:1px;
+  max-width:100%;min-width:0;line-height:1}
+.dy-cell .dy-main .dy-num{flex:none;line-height:1}
+.dy-cell .dy-auth{display:inline-flex;align-items:center;gap:0;flex:none;
+  line-height:1;font-weight:400;letter-spacing:0;padding-left:0}
+.dy-cell .dy-auth i{display:block;font-style:normal;font-weight:400;font-size:9px;line-height:1;
+  letter-spacing:0;filter:drop-shadow(0 1px 1px rgba(0,0,0,.14))}
+.dy-cell.out .dy-auth i{opacity:.5}
+.dy-cal-foot .dy-auth-legend{font-size:10.5px;letter-spacing:-.5px}
+@media (max-width:360px){
+  .dy-cell .dy-main{flex-direction:column;gap:0}
+  .dy-cell .dy-main .dy-num{line-height:1.02}
+  .dy-cell .dy-auth{padding-left:0}
+  .dy-cell .dy-auth i{font-size:8.5px}
+  .dy-cell .mini-badges{bottom:2px}
+  /* 320px 짜리 아주 좀은 폭 — 작성자 이모지가 있는 날은 공휴일 약어를 생략해
+     점·이모지와 겹치지 않게 한다(공휴일 이름은 aria-label·아래 줄에 그대로). */
+  .dy-cell.has-auth .dy-hol{display:none}
+}
