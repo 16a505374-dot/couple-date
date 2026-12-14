@@ -731,6 +731,7 @@
   };
   function setTab(tab) {
     closeReactionBar();
+    resetDocScroll();                   /* 탭을 옮길 때 iOS 가 밀어 올린 스크롤을 남기지 않는다 */
     if (sheetOpenNow()) closeSheet();   /* 탭을 옮기면 열려 있던 시트는 접는다 */
     /* 톡을 떠나면 키보드를 내리고 탭바를 되살린다 */
     if (tab !== 'chat' && document.activeElement === $('#chatInput')) $('#chatInput').blur();
@@ -751,6 +752,7 @@
     if (tab === 'map') { renderMap(); }
     if (tab === 'home') { renderHome(); }
     updateHeaderPill();
+    if (window.requestAnimationFrame) requestAnimationFrame(resetDocScroll);
   }
   function updateHeaderPill() {
     var pill = $('#hPill');
@@ -928,6 +930,16 @@
     var sh = $('#sheet');
     return !!(sh && sh.classList.contains('on') && sh.contains(a));
   }
+  /* iOS 가 키보드를 닫은 뒤·홈으로 나갔다 돌아온 뒤에도 문서를 위로 밀어 올린 상태를 남기는
+     일이 있다 — 상단 헤더가 화면 밖으로 잘리고 탭바 아래에 흰 여백이 남는 원인이라,
+     화면이 바뀔 때마다 문서 스크롤을 확실히 0 으로 되돌린다. */
+  function resetDocScroll() {
+    try {
+      if ((window.pageYOffset || 0) !== 0 || (window.scrollY || 0) !== 0) window.scrollTo(0, 0);
+      if (document.documentElement && document.documentElement.scrollTop) document.documentElement.scrollTop = 0;
+      if (document.body && document.body.scrollTop) document.body.scrollTop = 0;
+    } catch (e) {}
+  }
   function kbSetOpen(on) {
     var root = document.documentElement, body = document.body;
     if (on === kbOpen) { if (!on) fitAppHeight(); return; }
@@ -939,7 +951,10 @@
       root.style.removeProperty('--app-h');
       root.style.removeProperty('--app-top');
       fitAppHeight();
-      if ((window.scrollY || 0) > 0) window.scrollTo(0, 0);
+      resetDocScroll();
+      /* iOS 는 키보드가 다 내려온 다음에 문서를 밀어 올린 상태를 남기기도 한다 */
+      setTimeout(resetDocScroll, 120);
+      setTimeout(resetDocScroll, 360);
     }
   }
   function applyKeyboardLayout() {
@@ -985,8 +1000,11 @@
     inp.addEventListener('blur', function () {
       setTimeout(function () {
         applyKeyboardLayout();
+        resetDocScroll();
         if (S.tab === 'chat') scrollChatBottom();
       }, 80);
+      /* 키보드가 완전히 내려온 뒤에도 문서가 밀린 채 남는 경우가 있어 한 번 더 맞춘다 */
+      setTimeout(resetDocScroll, 320);
     });
     var vv = window.visualViewport;
     if (vv) {
@@ -1002,6 +1020,7 @@
     var h = window.innerHeight || 0;
     if (!h || h < 240) return;
     document.documentElement.style.setProperty('--app-h', h + 'px');
+    resetDocScroll();                   /* 화면 높이를 다시 잡을 때 밀린 문서 스크롤도 함께 되돌린다 */
   }
   function setupViewportFit() {
     fitAppHeight();
@@ -1010,7 +1029,15 @@
     var vv = window.visualViewport;
     if (vv) vv.addEventListener('resize', function () { setTimeout(fitAppHeight, 80); });
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden && !kbOpen) setTimeout(fitAppHeight, 150);
+      if (!document.hidden && !kbOpen) {
+        setTimeout(fitAppHeight, 150);
+        setTimeout(resetDocScroll, 260);
+      }
+    });
+    /* 홈 화면 앱이 다시 앞으로 나올 때(iOS bfcache 복귀 포함)도 밀린 스크롤을 되돌린다 */
+    window.addEventListener('pageshow', function () {
+      fitAppHeight();
+      setTimeout(resetDocScroll, 120);
     });
     /* 어떤 입력창이든 키보드에 가리지 않게 그 칸을 화면 가운데로 올린다 (아이패드 입장 카드·설정 시트) */
     document.addEventListener('focusin', function (e) {

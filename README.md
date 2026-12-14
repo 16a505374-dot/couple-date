@@ -113,6 +113,13 @@ manifest.json   PWA 매니페스트, sw.js 서비스워커(오프라인 캐시 +
 - 상대가 읽는 순간 `couple_rooms` UPDATE 가 Realtime 으로 와서 화면을 다시 그리지 않고 `1` 만 지웁니다. Realtime 이 끊겨도 10초 폴링이 따라잡습니다.
 - `created_at` 과 `last_read_*` 가 모두 DB 시각 계열이라 두 기기의 시계 차이에 흔들리지 않습니다.
 
+## 🎨 흑곰+토끼 앱 아이콘 · 아이폰 상단 잘림 수정 (v35)
+
+- **앱 아이콘 교체**: 흑곰과 흰 아기 토끼가 나란히 웃는 파스텔 일러스트를 새로 그려(`assets/app-icon-src.png`, 1254×1254) `icon-512.png` · `icon-512-opaque.png` · `icon-192.png` · `apple-touch-icon.png` · `favicon-32.png` 다섯 개를 모두 바꿨습니다. 마스커블(`icon-512-opaque.png`, 안드로이드 적응형 아이콘)은 가운데 80% 안전 영역에 두 얼굴을 넣고 가장자리를 부드럽게 페더링해, 어떤 모양으로 잘려도 얼굴이 잘리지 않습니다.
+- **아이콘 캐시 무효화**: `index.html` 의 `apple-touch-icon` · `favicon-32` · 입장 로고 `icon-192` 와 css/js 링크에 `?v=35`, `manifest.json` 아이콘 주소에도 `?v=35`, `sw.js` `CACHE = 'couple-date-v35'`(아이콘 2종을 캐시 목록에 추가) — 예전 아이콘이 남지 않습니다.
+- **아이폰 상단 헤더 잘림·하단 흰 여백 수정**: 키보드를 닫은 뒤나 홈에 다녀온 뒤 iOS 가 문서를 위로 밀어 올린 채 두면 `#app` 이 그 스크롤을 따라 올라가 `.hdr`(🐰🐻 제목·📞🔔⚙️)가 화면 밖으로 잘리고 탭바 아래에 흰 여백이 남았습니다. 이제 모바일(700px 미만)에서 `#app` 은 `position:fixed; left:0; right:0; top:0; margin:0 auto; height:var(--app-h,100dvh)` 로 뷰포트에 고정되어 문서 스크롤을 따라가지 않습니다(태블릿 레이아웃과 `body.kb-open #app{top:var(--app-top)}` 는 그대로).
+- **밀린 스크롤 보정**: `app.js` 에 `resetDocScroll()` 을 두고 `kbSetOpen(false)` · `fitAppHeight()` · 톡 입력창 `blur`(80ms·320ms) · 탭 전환 `setTab()` · `visibilitychange` · `pageshow` 마다 `window.scrollTo(0,0)` 과 `documentElement/body.scrollTop = 0` 을 실행해, 밀어 올린 뷰포트 스크롤이 남지 않습니다.
+
 ## 🎨 토끼·흑곰 일러스트 아바타 · 프로필 사진 변경 (v34)
 
 - **톡 아바타가 그림으로**: 말풍선 옆 `.who` 원 안에 예전 동물 이모지 대신 **직접 그린 일러스트**가 동그랗게(object-fit: cover) 들어갑니다. 유진 = 흑곰(`assets/avatar-bear.png`), 은지 = 토끼(`assets/avatar-rabbit.png`) — 둘 다 256×256 PNG(약 70KB).
