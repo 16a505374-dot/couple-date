@@ -72,25 +72,44 @@
     toastTimer = setTimeout(function () { t.classList.remove('on'); }, 2400);
   }
 
-  /* ── 저장/세션 ── */
-  function saveSession() {
+  /* ── 저장/세션 (localStorage + 1년 쿠키 이중 저장) ── */
+  function saveSession(keep) {
+    if (keep === false) { clearSession(); return; }
     try {
       localStorage.setItem('cd_room', S.code);
       localStorage.setItem('cd_pin', S.pin);
       localStorage.setItem('cd_me', S.me);
     } catch (e) { /* private mode */ }
+    try {
+      var val = encodeURIComponent(JSON.stringify({ code: S.code, pin: S.pin, me: S.me }));
+      document.cookie = 'cd_sess=' + val + '; path=/; max-age=31536000; SameSite=Lax';
+    } catch (e) {}
   }
   function loadSession() {
+    var r = { code: '', pin: '', me: 'a' };
     try {
-      return {
-        code: (localStorage.getItem('cd_room') || '').trim(),
-        pin: (localStorage.getItem('cd_pin') || '').trim(),
-        me: (localStorage.getItem('cd_me') || 'a').trim()
-      };
-    } catch (e) { return { code: '', pin: '', me: 'a' }; }
+      r.code = (localStorage.getItem('cd_room') || '').trim();
+      r.pin = (localStorage.getItem('cd_pin') || '').trim();
+      r.me = (localStorage.getItem('cd_me') || 'a').trim();
+    } catch (e) {}
+    if (!r.code || !r.pin) {
+      try {
+        var m = document.cookie.match(/(?:^|;\s*)cd_sess=([^;]+)/);
+        if (m) {
+          var p = JSON.parse(decodeURIComponent(m[1]));
+          if (p && p.code && p.pin) {
+            r.code = String(p.code).trim();
+            r.pin = String(p.pin).trim();
+            r.me = (p.me === 'b' ? 'b' : 'a');
+          }
+        }
+      } catch (e) {}
+    }
+    return r;
   }
   function clearSession() {
     try { localStorage.removeItem('cd_room'); localStorage.removeItem('cd_pin'); localStorage.removeItem('cd_me'); } catch (e) {}
+    try { document.cookie = 'cd_sess=; path=/; max-age=0; SameSite=Lax'; } catch (e) {}
   }
   function nickOf(side) {
     if (!S.room) return side === 'a' ? '나' : '자기';
@@ -135,7 +154,8 @@
     if (!res.data) return { ok: false, msg: '「' + code + '」 방이 없어요. 코드를 확인하거나 새로 만들어 주세요' };
     if (String(res.data.pin).trim() !== pin) return { ok: false, msg: 'PIN이 맞지 않아요' };
     S.room = res.data; S.code = code; S.pin = pin; S.me = (role === 'b' ? 'b' : 'a');
-    saveSession();
+    var chk = $('#chkAuto');
+    saveSession(opts.auto ? true : (!chk || chk.checked));
     hideGate();
     setTab('home');
     await loadAll();
@@ -200,6 +220,7 @@
 
   /* ══════════════ 알림 & 연결 유지 ══════════════ */
   var pollTimer = null;
+  var pollTick = 0;
   var audioCtx = null;
   function isAlertOn() {
     try { return localStorage.getItem('cd_alert') !== '0'; } catch (e) { return true; }
@@ -256,6 +277,11 @@
   }
   async function pollNewMsgs() {
     if (!sb || !S.code) return;
+    pollTick++;
+    if (pollTick % 3 === 0) {
+      await refetchMsgs('poll');
+      return;
+    }
     var lastId = S.msgs.length ? S.msgs[S.msgs.length - 1].id : 0;
     var r = await sb.from('couple_messages').select('*').eq('room_code', S.code).gt('id', lastId).order('id', { ascending: true }).limit(100);
     if (!r.error && r.data && r.data.length) {
@@ -300,8 +326,8 @@
         notifyPartnerMsg(p.new);
       }
     })
-      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'couple_messages', filter: f }, function () { refetchMsgs(); })
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'couple_messages', filter: f }, function () { refetchMsgs(); })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'couple_messages', filter: f }, function () { refetchMsgs('delete'); })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'couple_messages', filter: f }, function () { refetchMsgs('update'); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'couple_feed', filter: f }, function () { reloadFeed(); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'couple_comments', filter: f }, function () { reloadComments(); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'couple_bucket', filter: f }, function () { reloadBucket(); })
@@ -314,9 +340,34 @@
       });
     S.chan = ch;
   }
-  async function refetchMsgs() {
+  async function refetchMsgs(reason, _unused) {
+    var prev = S.msgs.slice();
     var r = await sb.from('couple_messages').select('*').eq('room_code', S.code).order('id', { ascending: true }).limit(500);
-    if (!r.error) { S.msgs = r.data || []; renderChat(true); }
+    if (r.error) return;
+    var next = r.data || [];
+    var justMe = (Date.now() - (S.justActedAt || 0)) < 2500;
+    if (!justMe && prev.length) {
+      var prevMap = {};
+      prev.forEach(function (m) { prevMap[m.id] = m; });
+      var nextIds = {};
+      next.forEach(function (m) { nextIds[m.id] = true; });
+      var deletedPartner = prev.some(function (m) { return !nextIds[m.id] && m.sender !== S.me; });
+      var updatedPartner = next.some(function (m) { return prevMap[m.id] && prevMap[m.id].text !== m.text && m.sender !== S.me; });
+      var addedPartner = next.filter(function (m) { return !prevMap[m.id] && m.sender !== S.me; });
+      if (deletedPartner || reason === 'delete') {
+        toast('🗑️ ' + nickOf(partnerSide()) + '님이 톡을 삭제했어요');
+        if (isAlertOn()) playChime();
+      } else if (updatedPartner || reason === 'update') {
+        toast('✏️ ' + nickOf(partnerSide()) + '님이 톡을 수정했어요');
+        if (isAlertOn()) playChime();
+      }
+      if (addedPartner.length) addedPartner.forEach(notifyPartnerMsg);
+    }
+    S.msgs = next;
+    renderChat(reason === 'poll' ? false : true);
+    renderHome();
+    updateChatBadge();
+    if (S.tab === 'chat' && !document.hidden) markChatSeen();
   }
 
   /* ══════════════ 탭 ══════════════ */
@@ -576,25 +627,27 @@
       saveBtn.addEventListener('click', async function () {
         var v = (inp.value || '').trim();
         if (!v) { toast('내용을 입력해 주세요'); return; }
+        S.justActedAt = Date.now();
         var r = await sb.from('couple_messages').update({ text: v }).eq('id', m.id);
         if (r.error) { toast('수정 실패: ' + r.error.message); return; }
         m.text = v;
         closeSheet();
         renderChat(false);
-        toast('수정했어요');
+        toast('✏️ 톡을 수정했어요');
       });
       acts.appendChild(saveBtn);
     }
     var delBtn = el('button', 'btn-primary danger', '이 톡 삭제하기');
     delBtn.type = 'button';
     delBtn.addEventListener('click', async function () {
+      S.justActedAt = Date.now();
       var r = await sb.from('couple_messages').delete().eq('id', m.id);
       if (r.error) { toast('삭제 실패: ' + r.error.message); return; }
       S.msgs = S.msgs.filter(function (x) { return x.id !== m.id; });
       closeSheet();
       renderChat(false);
       renderHome();
-      toast('삭제했어요');
+      toast('🗑️ 톡을 삭제했어요');
     });
     acts.appendChild(delBtn);
     body.appendChild(acts);
