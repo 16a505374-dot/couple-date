@@ -1,7 +1,7 @@
 /* 우리 둘이 데이트 — 서비스워커
-   화면(HTML)은 항상 네트워크 우선, 정적 자산은 캐시 우선.
-   Supabase 같은 외부 요청은 그대로 통과시킨다. */
-var CACHE = 'couple-date-v1';
+   같은 출처(GitHub Pages) 자원은 항상 네트워크 우선 → 새 버전이 바로 반영되고,
+   오프라인일 때만 캐시를 쓴다. Supabase·CDN 등 외부 요청은 그대로 통과시킨다. */
+var CACHE = 'couple-date-v2';
 var ASSETS = [
   './', 'index.html', 'style.css', 'app.js', 'stickers.js', 'korea-map.js',
   'manifest.json', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'
@@ -11,7 +11,7 @@ self.addEventListener('install', function (e) {
   e.waitUntil(
     caches.open(CACHE).then(function (c) {
       return Promise.all(ASSETS.map(function (u) {
-        return c.add(u).catch(function () { /* 자산 하나 실패해도 설치 진행 */ });
+        return c.add(new Request(u, { cache: 'reload' })).catch(function () {});
       }));
     }).then(function () { return self.skipWaiting(); })
   );
@@ -30,30 +30,18 @@ self.addEventListener('fetch', function (e) {
   if (req.method !== 'GET') return;
   var url;
   try { url = new URL(req.url); } catch (err) { return; }
-  if (url.origin !== self.location.origin) return; /* Supabase/폰트 등은 그대로 */
-
-  if (req.mode === 'navigate') {
-    e.respondWith(
-      fetch(req).then(function (res) {
-        var copy = res.clone();
-        caches.open(CACHE).then(function (c) { c.put(req, copy); });
-        return res;
-      }).catch(function () {
-        return caches.match(req).then(function (hit) { return hit || caches.match('index.html'); });
-      })
-    );
-    return;
-  }
+  if (url.origin !== self.location.origin) return; /* Supabase/CDN은 그대로 */
 
   e.respondWith(
-    caches.match(req).then(function (hit) {
-      if (hit) return hit;
-      return fetch(req).then(function (res) {
-        if (res && res.status === 200 && res.type === 'basic') {
-          var copy = res.clone();
-          caches.open(CACHE).then(function (c) { c.put(req, copy); });
-        }
-        return res;
+    fetch(req).then(function (res) {
+      if (res && res.status === 200) {
+        var copy = res.clone();
+        caches.open(CACHE).then(function (c) { c.put(req, copy); });
+      }
+      return res;
+    }).catch(function () {
+      return caches.match(req).then(function (hit) {
+        return hit || (req.mode === 'navigate' ? caches.match('index.html') : Response.error());
       });
     })
   );
