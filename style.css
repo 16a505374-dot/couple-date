@@ -292,17 +292,18 @@ body[data-tab="home"] .hdr .h-title{color:var(--rose)}
 .map-count span{font-size:11px;color:var(--sub);font-weight:700}
 .map-wrap{margin:12px 10px 0;position:relative}
 .map-wrap svg{width:100%;height:auto;display:block;touch-action:manipulation}
-.prov{fill:#f1f4f7;stroke:#dfe5ec;stroke-width:1.2;transition:fill .25s}
+.prov{fill:#f1f4f7;stroke:#dfe5ec;stroke-width:1.2;transition:fill .25s;pointer-events:none}
 .prov.visited-1{fill:#cfe6ff;stroke:#a9cdf4}
 .prov.visited-2{fill:#a8d2fb;stroke:#7fb8ef}
 .prov.visited-3{fill:#7fbcf7;stroke:#5aa5e8}
 .city{cursor:pointer}
+.city .hit{fill:rgba(0,0,0,0);stroke:none}
 .city .halo{fill:#fff;stroke:#c3ccd6;stroke-width:1.6;transition:.2s}
 .city.visited .halo{fill:#2f8ef0;stroke:#fff;stroke-width:2}
-.city .lbl{font-size:11px;font-weight:800;fill:#5b6672;text-anchor:middle;pointer-events:none;paint-order:stroke;
-  stroke:#fff;stroke-width:3px;stroke-linejoin:round}
+.city .lbl{font-size:12px;font-weight:800;fill:#5b6672;text-anchor:middle;pointer-events:none;paint-order:stroke;
+  stroke:#fff;stroke-width:3.5px;stroke-linejoin:round}
 .city.visited .lbl{fill:#1d4f80}
-.city .magnet{font-size:15px;text-anchor:middle;pointer-events:none}
+.city .magnet{font-size:13px;text-anchor:middle;pointer-events:none}
 .city .dotmark{fill:#8c98a4}
 .city.visited .dotmark{fill:#fff}
 
