@@ -2005,6 +2005,11 @@
     init();
   }
 
+  /* iOS Safari/PWA 핀치·더블탭 확대 차단 */
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (ev) {
+    document.addEventListener(ev, function (e) { e.preventDefault(); }, { passive: false });
+  });
+
   /* PWA 서비스워커 (새 버전 감지 시 자동 새로고침) */
   if ('serviceWorker' in navigator) {
     var refreshing = false;
