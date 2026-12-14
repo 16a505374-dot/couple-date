@@ -719,8 +719,9 @@
     var daysInMonth = new Date(y, m + 1, 0).getDate();
     var today = todayStr();
     var prevDays = startDow;
+    var rows = Math.ceil((startDow + daysInMonth) / 7) * 7;
 
-    for (var i = 0; i < 42; i++) {
+    for (var i = 0; i < rows; i++) {
       var dayNum = i - prevDays + 1;
       if (dayNum < 1 || dayNum > daysInMonth) {
         grid.appendChild(el('div', 'cal-cell out', ''));
@@ -1033,6 +1034,18 @@
     start.type = 'date';
     start.value = S.room.start_date || '';
     f1.appendChild(start);
+    var quick = el('div');
+    quick.style.cssText = 'display:flex;gap:6px;margin-top:6px';
+    var qToday = el('button', 'btn-ghost', '오늘로');
+    qToday.type = 'button';
+    qToday.style.cssText = 'padding:8px;font-size:12.5px;flex:0 0 auto';
+    qToday.addEventListener('click', function () { start.value = todayStr(); });
+    var qClear = el('button', 'btn-ghost', '비우기');
+    qClear.type = 'button';
+    qClear.style.cssText = 'padding:8px;font-size:12.5px;flex:0 0 auto';
+    qClear.addEventListener('click', function () { start.value = ''; });
+    quick.appendChild(qToday); quick.appendChild(qClear);
+    f1.appendChild(quick);
     body.appendChild(f1);
 
     var f2 = el('div', 'f');
@@ -1266,6 +1279,10 @@
       var cl = Math.max(20, Math.min(45, Number($('#inCycle').value) || 28));
       var pl = Math.max(2, Math.min(10, Number($('#inPeriod').value) || 5));
       saveCycle({ last_period: lp, cycle_len: cl, period_len: pl });
+    });
+    $('#cycToday').addEventListener('click', function () {
+      $('#inLastPeriod').value = todayStr();
+      saveCycle({ last_period: todayStr() });
     });
 
     /* 버킷 */
