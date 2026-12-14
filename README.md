@@ -113,6 +113,16 @@ manifest.json   PWA 매니페스트, sw.js 서비스워커(오프라인 캐시 +
 - 상대가 읽는 순간 `couple_rooms` UPDATE 가 Realtime 으로 와서 화면을 다시 그리지 않고 `1` 만 지웁니다. Realtime 이 끊겨도 10초 폴링이 따라잡습니다.
 - `created_at` 과 `last_read_*` 가 모두 DB 시각 계열이라 두 기기의 시계 차이에 흔들리지 않습니다.
 
+## 🎨 토끼·흑곰 일러스트 아바타 · 프로필 사진 변경 (v34)
+
+- **톡 아바타가 그림으로**: 말풍선 옆 `.who` 원 안에 예전 동물 이모지 대신 **직접 그린 일러스트**가 동그랗게(object-fit: cover) 들어갑니다. 유진 = 흑곰(`assets/avatar-bear.png`), 은지 = 토끼(`assets/avatar-rabbit.png`) — 둘 다 256×256 PNG(약 70KB).
+- **내 사진으로 바꾸기**: ⚙️ 설정 → `내 프로필 사진` / `상대 프로필 사진` 에서 `📷 사진 변경`(앨범에서 고르면 400px JPEG 로 줄여 `couple-photos` 버킷에 올림) · `🎨 기본 캐릭터로 되돌리기`.
+- 저장은 `couple_rooms.avatar_a`·`avatar_b`(text, 빈 값 = 기본 일러스트). 빈 값이면 앱이 기본 일러스트를 쓰므로 상대의 옛 화면도 그대로 동작합니다. 마이그레이션: `supabase/migrations/20261214_couple_rooms_avatars.sql`.
+- `couple_rooms` Realtime UPDATE 로 상대 폰에도 즉시 반영되고, 사진을 못 불러오면 그 사람의 동물 이모지로 되돌아갑니다.
+- **생리 종료일 설정**: 주기 달력에서 날짜를 톡 치면 `🌸 이 날을 생리 시작일로` 옆에 `🌸 이 날을 생리 종료일로` 가 생겼습니다. 최근 시작일(기록된 연속 구간의 첫날 또는 `last_period`)부터 고른 날까지를 `period_days` 로 한 번에 채우고, 7일 이내면 `period_len` 도 함께 맞춥니다. 미래 날짜·시작일이 없는 경우는 안내 문구만 띄웁니다.
+- **iOS 키보드 '자동 완성 연락처' 차단**: `#chatInput`(과 톡 수정 입력창)에 `name="chat_message"`, `autocomplete="off"`, `autocorrect="off"`, `autocapitalize="off"`, `spellcheck="true"`, `enterkeyhint="send"` 를 넣어 키보드 위 연락처/주소 제안이 뜨지 않게 했습니다.
+- **키보드가 올라올 때 화면이 위로 밀리던 문제**: `applyKeyboardLayout()` 이 `visualViewport.offsetTop` 을 `--app-top`, 높이를 `--app-h` 로 잡고 `body.kb-open #app{position:fixed;top:var(--app-top);height:var(--app-h)}` 로 보이는 영역에만 고정하며, 문서 스크롤(`window.scrollY>0`)은 0으로 되돌립니다. 키보드가 내려가면 두 값을 지우고 원래 레이아웃으로 돌아갑니다.
+
 ## 🌸 생리 주기 — 지난 날 자동 예측 중단 · 실제 생리일 직접 기록 (v33)
 
 - **지난 날은 자동으로 칠하지 않습니다.** 예전에는 `last_period` 에서 주기마다 거꾸로/앞으로 반복 계산해 실제로 생리하지 않은 지난 달(10월 등)까지 "생리 기간"으로 보였습니다. 이제 예상일은 **오늘·앞으로만**, 연한 색(점선 테두리)으로 보입니다.
