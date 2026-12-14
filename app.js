@@ -266,7 +266,9 @@
       if (added.length) {
         renderChat(true);
         renderHome();
-        notifyPartnerMsg(added[added.length - 1]);
+        updateChatBadge();
+        if (S.tab === 'chat' && !document.hidden) markChatSeen();
+        added.filter(function (m) { return m.sender !== S.me; }).forEach(notifyPartnerMsg);
       }
     }
   }
@@ -293,10 +295,13 @@
         S.msgs.push(p.new);
         renderChat(true);
         renderHome();
+        updateChatBadge();
+        if (S.tab === 'chat' && !document.hidden) markChatSeen();
         notifyPartnerMsg(p.new);
       }
     })
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'couple_messages', filter: f }, function () { refetchMsgs(); })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'couple_messages', filter: f }, function () { refetchMsgs(); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'couple_feed', filter: f }, function () { reloadFeed(); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'couple_comments', filter: f }, function () { reloadComments(); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'couple_bucket', filter: f }, function () { reloadBucket(); })
@@ -334,7 +339,7 @@
     var m = TAB_META[tab];
     $('#hEmoji').textContent = m.em;
     $('#hTitle').textContent = tab === 'chat' ? (nickOf(partnerSide()) + '와의 톡') : m.title;
-    if (tab === 'chat') { renderChat(true); }
+    if (tab === 'chat') { renderChat(true); markChatSeen(); }
     if (tab === 'feed') { renderFeed(); }
     if (tab === 'cycle') { renderCycle(); }
     if (tab === 'map') { renderMap(); }
@@ -405,6 +410,7 @@
     renderBucket();
     renderMilestones();
     updateHeaderPill();
+    updateChatBadge();
   }
 
   function renderBucket() {
@@ -495,13 +501,73 @@
       var svg = (window.STICKER_SVG && Object.prototype.hasOwnProperty.call(window.STICKER_SVG, m.sticker_id))
         ? window.STICKER_SVG[m.sticker_id] : (window.STICKER_SVG ? window.STICKER_SVG.love : '');
       b.innerHTML = svg; /* 신뢰 상수만 */
+      if (mine) b.addEventListener('click', function () { openMsgMenu(m); });
       col.appendChild(b);
     } else {
-      col.appendChild(el('div', 'bubble', m.text || ''));
+      var tb = el('div', 'bubble', m.text || '');
+      if (mine) tb.addEventListener('click', function () { openMsgMenu(m); });
+      col.appendChild(tb);
     }
     col.appendChild(el('div', 'tm', timeStr(m.created_at)));
     wrap.appendChild(col);
     return wrap;
+  }
+  function seenKey() { return 'cd_seen_' + S.code + '_' + S.me; }
+  function getSeenId() {
+    try { return Number(localStorage.getItem(seenKey()) || 0); } catch (e) { return 0; }
+  }
+  function markChatSeen() {
+    if (!S.msgs.length) { updateChatBadge(); return; }
+    var maxId = S.msgs[S.msgs.length - 1].id || 0;
+    try { localStorage.setItem(seenKey(), String(maxId)); } catch (e) {}
+    updateChatBadge();
+  }
+  function updateChatBadge() {
+    var seen = getSeenId();
+    var unread = S.msgs.filter(function (m) { return m.sender !== S.me && Number(m.id) > seen; }).length;
+    var b = $('#chatBadge');
+    if (b) {
+      b.textContent = unread > 99 ? '99+' : String(unread);
+      b.hidden = unread <= 0 || S.tab === 'chat';
+    }
+  }
+  function openMsgMenu(m) {
+    var body = el('div', 'sheet-form');
+    body.appendChild(el('h3', null, m.kind === 'sticker' ? '이모티콘 관리' : '톡 수정 · 삭제'));
+    var inp = null;
+    if (m.kind !== 'sticker') {
+      inp = el('input', 'g-input');
+      inp.value = m.text || '';
+      inp.placeholder = '수정할 내용을 입력하세요';
+      body.appendChild(inp);
+      var saveBtn = el('button', 'btn-primary', '수정 저장');
+      saveBtn.type = 'button';
+      saveBtn.addEventListener('click', async function () {
+        var v = (inp.value || '').trim();
+        if (!v) { toast('내용을 입력해 주세요'); return; }
+        var r = await sb.from('couple_messages').update({ text: v }).eq('id', m.id);
+        if (r.error) { toast('수정 실패: ' + r.error.message); return; }
+        m.text = v;
+        closeSheet();
+        renderChat(false);
+        toast('수정했어요');
+      });
+      body.appendChild(saveBtn);
+    }
+    var delBtn = el('button', 'btn-danger', '이 톡 삭제하기');
+    delBtn.type = 'button';
+    delBtn.addEventListener('click', async function () {
+      var r = await sb.from('couple_messages').delete().eq('id', m.id);
+      if (r.error) { toast('삭제 실패: ' + r.error.message); return; }
+      S.msgs = S.msgs.filter(function (x) { return x.id !== m.id; });
+      closeSheet();
+      renderChat(false);
+      renderHome();
+      toast('삭제했어요');
+    });
+    body.appendChild(delBtn);
+    openSheet(body);
+    if (inp) setTimeout(function () { inp.focus(); }, 200);
   }
   async function sendMessage(kind, text, stickerId) {
     if (!sb || !S.code) return;
