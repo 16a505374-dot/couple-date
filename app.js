@@ -640,6 +640,7 @@
       subscribe();
       subscribeCall();
       if (call.state === 'active' || call.state === 'connecting') playRemoteAudio(0);
+      if (S.tab === 'home') wxSync(false);   /* 돌아왔을 때 15분이 지났으면 날씨도 새로 */
     }
   });
   window.addEventListener('pageshow', function () {
@@ -674,7 +675,7 @@
       .on('postgres_changes', { event: '*', schema: 'public', table: 'couple_plans', filter: f }, function () { reloadPlans(); })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'couple_rooms', filter: f }, function (p) {
         var n = (p && p.new) || {}, prev = S.room;
-        var onlyRead = !!prev && ['room_code', 'pin', 'nick_a', 'nick_b', 'avatar_a', 'avatar_b', 'start_date', 'last_period', 'cycle_len', 'period_len', 'love_days', 'period_days', 'score_a', 'score_b', 'birth_a', 'birth_b'].every(function (k) {
+        var onlyRead = !!prev && ['room_code', 'pin', 'nick_a', 'nick_b', 'avatar_a', 'avatar_b', 'start_date', 'last_period', 'cycle_len', 'period_len', 'love_days', 'period_days', 'score_a', 'score_b', 'birth_a', 'birth_b', 'region_a', 'region_b'].every(function (k) {
           return n[k] == null || JSON.stringify(n[k]) === JSON.stringify(prev[k]);
         });
         if (onlyRead) {           /* 상대가 톡을 읽은 것뿐이면 화면을 다시 그리지 않고 '1' 만 지운다 */
@@ -808,6 +809,222 @@
     if (b) b.textContent = nickLine('b');
   }
 
+  /* ══════════════ ☀️ 우리 동네 실시간 날씨 (v42 · Open-Meteo 무료 API) ══════════════ */
+  /* 설정에서 고른 두 사람의 동네(korea-map.js 도시 id)를 위·경도로 바꿔
+     현재 기온 · 오늘 최저/최고 · 강수확률을 받아 온다.
+     · 앱을 열거나 「우리」 탭으로 올 때, 15분이 지났을 때, 🔄 를 눌렀을 때 최신화
+     · 네트워크가 없어도 마지막으로 받은 값을 기기에 남겨 카드가 비지 않게 한다 */
+  var WX_TTL = 15 * 60 * 1000;
+  var WX_STORE = 'cd_wx_v42';
+  var WX = { a: null, b: null, at: 0, key: '~', busy: false, err: '' };
+  var WX_CODE = {
+    0: ['☀️', '맑음'], 1: ['🌤️', '대체로 맑음'], 2: ['⛅', '구름 조금'], 3: ['☁️', '흐림'],
+    45: ['🌫️', '안개'], 48: ['🌫️', '안개'],
+    51: ['🌦️', '약한 이슬비'], 53: ['🌦️', '이슬비'], 55: ['🌧️', '센 이슬비'],
+    56: ['🌧️', '어는 이슬비'], 57: ['🌧️', '어는 이슬비'],
+    61: ['🌦️', '약한 비'], 63: ['🌧️', '비'], 65: ['🌧️', '강한 비'],
+    66: ['🌧️', '어는 비'], 67: ['🌧️', '어는 비'],
+    71: ['🌨️', '약한 눈'], 73: ['🌨️', '눈'], 75: ['🌨️', '많은 눈'], 77: ['🌨️', '싸락눈'],
+    80: ['🌦️', '약한 소나기'], 81: ['🌧️', '소나기'], 82: ['⛈️', '센 소나기'],
+    85: ['🌨️', '눈 소나기'], 86: ['🌨️', '센 눈 소나기'],
+    95: ['⛈️', '천둥번개'], 96: ['⛈️', '천둥번개·우박'], 99: ['⛈️', '천둥번개·우박']
+  };
+  /* 시·도 순서 — 설정 드롭다운 묶음 순서 */
+  var WX_PROV_ORDER = ['11', '21', '22', '23', '24', '25', '26', '29', '31', '32', '33', '34', '35', '36', '37', '38', '39'];
+
+  function wxCity(id) {
+    if (!id || !window.KOREA_MAP || !KOREA_MAP.cities) return null;
+    for (var i = 0; i < KOREA_MAP.cities.length; i++) {
+      if (KOREA_MAP.cities[i].id === id) return KOREA_MAP.cities[i];
+    }
+    return null;
+  }
+  function wxRegionId(side) {
+    if (!S.room) return '';
+    return String((side === 'b' ? S.room.region_b : S.room.region_a) || '');
+  }
+  function wxRegion(side) { return wxCity(wxRegionId(side)); }
+  function wxKey() { return [S.code || '', wxRegionId('a'), wxRegionId('b')].join('|'); }
+  function wxInfo(code) {
+    var v = WX_CODE[Number(code)];
+    return v ? { em: v[0], tx: v[1] } : { em: '🌡️', tx: '날씨' };
+  }
+  function wxStamp(ms) {
+    if (!ms) return '';
+    var d = new Date(ms);
+    return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+  function wxLoadCache() {
+    try {
+      var j = JSON.parse(localStorage.getItem(WX_STORE) || 'null');
+      if (!j || j.key !== wxKey()) return;
+      WX.a = j.a || null; WX.b = j.b || null; WX.at = Number(j.at) || 0; WX.key = j.key;
+    } catch (e) {}
+  }
+  function wxSaveCache() {
+    try {
+      localStorage.setItem(WX_STORE, JSON.stringify({ key: WX.key, at: WX.at, a: WX.a, b: WX.b }));
+    } catch (e) {}
+  }
+  /* 동네 선택 드롭다운 — 시·도별로 묶고, 광역시처럼 도시가 하나뿐이면 바로 넣는다 */
+  function wxSelect(current) {
+    var sel = document.createElement('select');
+    sel.className = 'wx-sel';
+    var none = document.createElement('option');
+    none.value = '';
+    none.textContent = '동네를 골라 주세요';
+    sel.appendChild(none);
+    if (!window.KOREA_MAP) return sel;
+    var provs = {};
+    (KOREA_MAP.provinces || []).forEach(function (p) { provs[p.code] = p; });
+    WX_PROV_ORDER.forEach(function (code) {
+      var p = provs[code];
+      if (!p) return;
+      var list = (KOREA_MAP.cities || []).filter(function (c) { return c.prov === code; });
+      if (!list.length) return;
+      var addOpt = function (parent, c) {
+        var o = document.createElement('option');
+        o.value = c.id;
+        o.textContent = '📍 ' + c.name;
+        if (c.id === current) o.selected = true;
+        parent.appendChild(o);
+      };
+      if (list.length === 1 && list[0].name === p.short) {
+        addOpt(sel, list[0]);
+        return;
+      }
+      var g = document.createElement('optgroup');
+      g.label = p.name;
+      list.forEach(function (c) { addOpt(g, c); });
+      sel.appendChild(g);
+    });
+    return sel;
+  }
+
+  async function wxFetch() {
+    var ra = wxRegion('a'), rb = wxRegion('b');
+    if (!ra && !rb) return;
+    var key = wxKey();
+    var lats = [], lngs = [], sides = [];
+    if (ra) { lats.push(ra.lat); lngs.push(ra.lng); sides.push('a'); }
+    if (rb) { lats.push(rb.lat); lngs.push(rb.lng); sides.push('b'); }
+    WX.busy = true; WX.err = '';
+    renderWeather();
+    try {
+      var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + lats.join(',') +
+        '&longitude=' + lngs.join(',') +
+        '&current=temperature_2m,weather_code' +
+        '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max' +
+        '&timezone=Asia%2FSeoul&forecast_days=1';
+      var res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      var j = await res.json();
+      var arr = Array.isArray(j) ? j : [j];
+      var got = { a: null, b: null };
+      sides.forEach(function (side, idx) {
+        var d = arr[idx];
+        if (!d || !d.current || !d.daily || d.current.temperature_2m == null) return;
+        got[side] = {
+          temp: Math.round(Number(d.current.temperature_2m)),
+          code: Number(d.current.weather_code),
+          min: Math.round(Number(d.daily.temperature_2m_min[0])),
+          max: Math.round(Number(d.daily.temperature_2m_max[0])),
+          pop: d.daily.precipitation_probability_max[0] == null ? null : Math.round(Number(d.daily.precipitation_probability_max[0])),
+          time: d.current.time || ''
+        };
+      });
+      if (!got.a && !got.b) throw new Error('empty');
+      WX.a = got.a; WX.b = got.b; WX.key = key; WX.at = Date.now();
+      wxSaveCache();
+    } catch (e) {
+      /* 실패해도 직전 값을 그대로 두고 안내만 남긴다 */
+      WX.err = (navigator.onLine === false) ? '인터넷이 끊겨 있어요' : '날씨를 못 불러왔어요';
+    }
+    WX.busy = false;
+    if (WX.key === key) WX.key = key;
+    renderWeather();
+  }
+  /* force=true 면 15분이 안 지났어도 다시 받는다 */
+  function wxSync(force) {
+    var has = !!(wxRegion('a') || wxRegion('b'));
+    if (!has) {
+      WX.a = null; WX.b = null; WX.at = 0; WX.err = ''; WX.key = wxKey();
+      renderWeather();
+      return;
+    }
+    if (!WX.busy && WX.key !== wxKey()) wxLoadCache();
+    if (WX.key !== wxKey()) { WX.a = null; WX.b = null; WX.at = 0; WX.err = ''; WX.key = wxKey(); }
+    if (WX.busy) { renderWeather(); return; }
+    if (force || !WX.at || (Date.now() - WX.at) > WX_TTL) { wxFetch(); return; }
+    renderWeather();
+  }
+  function renderWeather() {
+    var host = $('#weatherCard');
+    if (!host) return;
+    host.textContent = '';
+    var cityA = wxRegion('a'), cityB = wxRegion('b');
+    var box = el('div', 'wx-card');
+
+    var head = el('div', 'wx-head');
+    head.appendChild(el('b', null, '☀️ 오늘 우리 동네 날씨'));
+    var fresh = el('button', 'wx-fresh' + (WX.busy ? ' on' : ''), WX.busy ? '⏳ 최신화 중' : '🔄 새로고침');
+    fresh.type = 'button';
+    fresh.addEventListener('click', function () { if (!WX.busy) wxSync(true); });
+    head.appendChild(fresh);
+    box.appendChild(head);
+
+    if (!cityA && !cityB) {
+      var tip = el('button', 'wx-empty');
+      tip.type = 'button';
+      tip.appendChild(el('b', null, '📍 동네 설정하기'));
+      tip.appendChild(el('span', null, '설정에서 두 사람 동네를 고르면 지금 기온·최저/최고·강수확률이 여기 바로 뜨지'));
+      tip.addEventListener('click', openSettings);
+      box.appendChild(tip);
+    } else {
+      [['a', cityA], ['b', cityB]].forEach(function (pair) {
+        var side = pair[0], city = pair[1];
+        var data = (WX.key === wxKey()) ? (side === 'b' ? WX.b : WX.a) : null;
+        var row = el('div', 'wx-row' + (city ? '' : ' unset'));
+        row.appendChild(el('span', 'wx-em', emojiOf(side)));
+        var who = el('div', 'wx-who');
+        who.appendChild(el('b', null, nameOf(side)));
+        who.appendChild(el('span', null, city ? city.name : '동네 미설정'));
+        row.appendChild(who);
+        if (!city) {
+          var set = el('button', 'wx-set', '📍 동네 설정하기');
+          set.type = 'button';
+          set.addEventListener('click', openSettings);
+          row.appendChild(set);
+          box.appendChild(row);
+          return;
+        }
+        if (!data) {
+          row.appendChild(el('span', 'wx-wait', WX.busy ? '불러오는 중…' : '—'));
+          box.appendChild(row);
+          return;
+        }
+        var info = wxInfo(data.code);
+        var main = el('div', 'wx-main');
+        main.appendChild(el('b', null, data.temp + '°'));
+        main.appendChild(el('span', 'wx-ico', info.em));
+        main.appendChild(el('span', 'wx-tx', info.tx));
+        row.appendChild(main);
+        var meta = el('div', 'wx-meta');
+        meta.appendChild(el('span', null, '최저 ' + data.min + '° · 최고 ' + data.max + '°'));
+        if (data.pop != null) meta.appendChild(el('span', 'wx-pop', '☔ ' + data.pop + '%'));
+        row.appendChild(meta);
+        box.appendChild(row);
+      });
+    }
+
+    var foot = el('div', 'wx-foot');
+    var line = WX.err ? ('⚠️ ' + WX.err + ' · 잠시 뒤 🔄 로 다시 시도해 줘')
+      : (WX.at ? ('기준 ' + wxStamp(WX.at) + ' · 15분마다 자동 최신화') : '실시간 날씨를 준비하고 있어요');
+    foot.appendChild(el('span', null, line));
+    box.appendChild(foot);
+    host.appendChild(box);
+  }
+
   /* ══════════════ 홈 ══════════════ */
   function renderHome() {
     var card = $('#ddayCard');
@@ -858,6 +1075,7 @@
     renderFortune();
     renderGameCard();
     renderAnalyzeCard();
+    wxSync(false);          /* ☀️ 동네 날씨 — 처음·15분 경과·동네 변경 때만 실제로 받아 온다 */
     updateHeaderPill();
     updateChatBadge();
   }
@@ -2376,6 +2594,16 @@
     };
     Object.keys(patch).forEach(function (k) { row[k] = patch[k]; });
     var r = await sb.from('couple_rooms').update(row).eq('room_code', S.code);
+    if (r.error && /region_[ab]|birth_[ab]|love_days|period_days/i.test(r.error.message || '')) {
+      /* 아직 마이그레이션이 안 닿은 DB 에서도 나머지 설정은 저장되게 — 새 컬럼만 빼고 한 번 더 */
+      var slim = Object.assign({}, row);
+      ['region_a', 'region_b', 'birth_a', 'birth_b', 'love_days', 'period_days', 'avatar_a', 'avatar_b'].forEach(function (k) { delete slim[k]; });
+      r = await sb.from('couple_rooms').update(slim).eq('room_code', S.code);
+      if (!r.error) {
+        r.error = null;
+        toast('이 기기 DB 에는 새 항목이 없어 일부만 저장했어요');
+      }
+    }
     if (r.error) { toast('저장 실패: ' + r.error.message); return false; }
     S.room = Object.assign({}, S.room, row);
     renderAll();
@@ -2909,6 +3137,23 @@
     bNote.style.cssText = 'font-size:11.5px;color:#8d97a3;line-height:1.45;margin:-6px 2px 12px';
     body.appendChild(bNote);
 
+    /* 📍 동네 — 「우리」 탭 실시간 날씨 카드 (v42) */
+    var fRegA = el('div', 'f');
+    fRegA.appendChild(el('label', null, '📍 내 동네 (' + nameOf(meSide) + ')'));
+    var regMe = wxSelect(wxRegionId(meSide));
+    fRegA.appendChild(regMe);
+    body.appendChild(fRegA);
+
+    var fRegB = el('div', 'f');
+    fRegB.appendChild(el('label', null, '📍 상대 동네 (' + nameOf(youSide) + ')'));
+    var regYou = wxSelect(wxRegionId(youSide));
+    fRegB.appendChild(regYou);
+    body.appendChild(fRegB);
+
+    var rNote = el('p', null, '동네를 고르면 「우리」 탭에 지금 기온·오늘 최저/최고·강수확률이 뜨고 15분마다 자동으로 최신화돼요.');
+    rNote.style.cssText = 'font-size:11.5px;color:#8d97a3;line-height:1.45;margin:-6px 2px 12px';
+    body.appendChild(rNote);
+
     var f2 = el('div', 'f');
     f2.appendChild(el('label', null, 'PIN (둘만 아는 4자리)'));
     var pin = el('input');
@@ -2954,6 +3199,8 @@
       patch['nick_' + youSide] = nB.value();
       patch['birth_' + meSide] = birthMe.value || '';
       patch['birth_' + youSide] = birthYou.value || '';
+      patch['region_' + meSide] = regMe.value || '';
+      patch['region_' + youSide] = regYou.value || '';
       if (patch.pin) S.pin = patch.pin;
       if (patch.nick_a) S.room.nick_a = patch.nick_a;
       if (patch.nick_b) S.room.nick_b = patch.nick_b;
@@ -4120,6 +4367,13 @@
     if ($('#dyDiaryWrite')) $('#dyDiaryWrite').addEventListener('click', function () { openDiarySheet(null); });
     if ($('#chatAnalyze')) $('#chatAnalyze').addEventListener('click', openTalkReport);
     bindGame();
+    updateSndBtns();
+    /* ☀️ 날씨 — 앱을 켜 둔 채 15분이 넘으면 「우리」 탭에서 조용히 다시 받아 온다 */
+    setInterval(function () {
+      if (!S.code || document.hidden || S.tab !== 'home') return;
+      if (WX.busy || !WX.at) return;
+      if (Date.now() - WX.at > WX_TTL) wxFetch();
+    }, 60 * 1000);
 
     /* 주기 */
     $('#calPrev').addEventListener('click', function () { shiftMonth(-1); });
@@ -4470,6 +4724,27 @@
      약속은 couple_plans 테이블에 방 단위로 저장돼서 상대 폰에도 실시간으로 뜬다. */
   var DOW = ['일', '월', '화', '수', '목', '금', '토'];
   function shortDow(ds) { var d = parseYMD(ds); return d ? DOW[d.getDay()] : ''; }
+  /* 🗓️ 약속 색상 태그 (v42) — couple_plans.color 키와 화면 색을 한 곳에 모아 둔다 */
+  var PLAN_COLORS = {
+    pink: { hex: '#ef4b78', soft: '#ffe9ef', dark: '#b8164a', name: '핑크' },
+    blue: { hex: '#3b82f6', soft: '#e8f1ff', dark: '#1d4ed8', name: '블루' },
+    mint: { hex: '#10b981', soft: '#e3f8f0', dark: '#047857', name: '민트' },
+    amber: { hex: '#f59e0b', soft: '#fff4dc', dark: '#a16207', name: '옐로우' },
+    purple: { hex: '#8b5cf6', soft: '#f2ecff', dark: '#6d28d9', name: '퍼플' },
+    orange: { hex: '#f97316', soft: '#ffefe3', dark: '#c2410c', name: '오렌지' }
+  };
+  var PLAN_COLOR_KEYS = ['pink', 'blue', 'mint', 'amber', 'purple', 'orange'];
+  function planColorKey(p) {
+    var k = p && String(p.color || '');
+    return (k && PLAN_COLORS[k]) ? k : 'pink';   /* ''·모르는 값은 핑크로 안전하게 */
+  }
+  function planColorOfDay(ds) {
+    var rows = S.plans || [];
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i].plan_date || '') === ds) return planColorKey(rows[i]);
+    }
+    return '';
+  }
   function mdLabel(ds) {
     var d = parseYMD(ds);
     if (!d) return String(ds || '');
@@ -4520,7 +4795,9 @@
     for (var k = 1; cells.length % 7; k++) cells.push({ d: new Date(y, mo + 1, k), out: true });
     cells.forEach(function (c) {
       var key = ymd(c.d);
-      var cls = 'cal-cell dy-cell' + (c.out ? ' out' : '') + (key === today ? ' today' : '') + (S.dyDate === key ? ' sel' : '');
+      var dw = c.d.getDay();
+      var cls = 'cal-cell dy-cell' + (c.out ? ' out' : '') + (key === today ? ' today' : '') + (S.dyDate === key ? ' sel' : '') +
+        (dw === 0 ? ' sun' : (dw === 6 ? ' sat' : ''));
       if (pm[key]) cls += ' has-plan';
       var cell = el('button', cls);
       cell.type = 'button';
@@ -4529,7 +4806,14 @@
       cell.appendChild(el('span', 'dy-num', String(c.d.getDate())));
       if (pm[key] || dm[key]) {
         var bw = el('span', 'mini-badges');
-        if (pm[key]) bw.appendChild(el('i', 'pl'));
+        if (pm[key]) {
+          var dot = el('i', 'pl');
+          var pk = planColorOfDay(key);
+          var pc = PLAN_COLORS[pk || 'pink'];
+          dot.style.background = pc.hex;
+          cell.style.setProperty('--pl-soft', pc.soft);
+          bw.appendChild(dot);
+        }
         if (dm[key]) bw.appendChild(el('i', 'di'));
         cell.appendChild(bw);
       }
@@ -4586,6 +4870,9 @@
   }
   function planNode(p) {
     var card = el('div', 'plan-card');
+    var ck = planColorKey(p);
+    var col = PLAN_COLORS[ck];
+    card.setAttribute('data-color', ck);
     var dd = parseYMD(p.plan_date);
     var left = el('div', 'pc-date');
     left.appendChild(el('b', null, dd ? String(dd.getDate()) : '?'));
@@ -4595,6 +4882,7 @@
     var body = el('div', 'pc-body');
     var top = el('div', 'pc-top');
     top.appendChild(el('b', 'pc-title', p.title || '약속'));
+    if (ck !== 'pink') top.appendChild(el('span', 'pc-tag', col.name));
     var lbl = planDdayLabel(p.plan_date);
     if (lbl) top.appendChild(el('span', 'pc-dd' + (lbl === '오늘' ? ' today' : ''), lbl));
     body.appendChild(top);
@@ -4654,6 +4942,33 @@
     f2.appendChild(inTitle);
     wrap.appendChild(f2);
 
+    /* 🎨 색상 태그 — 달력 점·카드 색에 그대로 반영된다 */
+    var fC = el('div', 'f');
+    fC.appendChild(el('label', null, '🎨 색상 태그'));
+    var picked = planColorKey(p || {});
+    var palette = el('div', 'pc-palette');
+    PLAN_COLOR_KEYS.forEach(function (k) {
+      var col = PLAN_COLORS[k];
+      var sw = el('button', 'pc-sw' + (k === picked ? ' on' : ''));
+      sw.type = 'button';
+      sw.setAttribute('data-color', k);
+      sw.setAttribute('aria-label', col.name);
+      sw.setAttribute('aria-pressed', k === picked ? 'true' : 'false');
+      sw.style.setProperty('--sw', col.hex);
+      sw.title = col.name;
+      sw.addEventListener('click', function () {
+        picked = k;
+        Array.prototype.forEach.call(palette.querySelectorAll('.pc-sw'), function (x) {
+          var on = x.getAttribute('data-color') === k;
+          x.classList.toggle('on', on);
+          x.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+      });
+      palette.appendChild(sw);
+    });
+    fC.appendChild(palette);
+    wrap.appendChild(fC);
+
     var f3 = el('div', 'f');
     f3.appendChild(el('label', null, '장소 (안 써도 돼요)'));
     var inPlace = document.createElement('input');
@@ -4689,6 +5004,7 @@
         title: title,
         place: (inPlace.value || '').trim(),
         memo: (inMemo.value || '').trim(),
+        color: picked,
         updated_at: new Date().toISOString()
       };
       var r;
@@ -4697,6 +5013,12 @@
         row.room_code = S.code;
         row.sender = S.me;
         r = await sb.from('couple_plans').insert(row);
+      }
+      if (r.error && /color/i.test(r.error.message || '')) {
+        /* color 컬럼이 아직 없는 DB 에서도 약속 자체는 저장되게 */
+        delete row.color;
+        if (p) r = await sb.from('couple_plans').update(row).eq('id', p.id);
+        else r = await sb.from('couple_plans').insert(row);
       }
       save.disabled = false;
       if (r.error) { toast('저장 실패: ' + r.error.message); return; }
@@ -5376,14 +5698,339 @@
     host.appendChild(box);
   }
 
+  /* ══════════════ 🎵 「토끼와 흑곰 팡!」 소리 (v42 · Web Audio 100% 자체 합성) ══════════════ */
+  /* 외부 MP3 없이 오실레이터로 만든다. iOS 사파리는 사용자 터치 전에는 소리를 막으므로
+     게임 화면 첫 터치(pointerdown·touchstart·click)에서 AudioContext 를 resume/unlock 한다. */
+  var SND = {
+    ctx: null, sfxGain: null, bgmGain: null, master: null,
+    bgmOn: true, sfxOn: true,
+    playing: false, step: 0, nextAt: 0, timer: null, hatBuf: null
+  };
+  (function () {
+    try {
+      var j = JSON.parse(localStorage.getItem('cd_snd_v42') || 'null');
+      if (j) { SND.bgmOn = j.bgm !== false; SND.sfxOn = j.sfx !== false; }
+    } catch (e) {}
+  })();
+  function sndSavePrefs() {
+    try { localStorage.setItem('cd_snd_v42', JSON.stringify({ bgm: SND.bgmOn, sfx: SND.sfxOn })); } catch (e) {}
+  }
+  /* 음이름 → 주파수 (A4=440Hz). 멜로디·베이스를 이름으로 적어 두기 위해 */
+  var NOTE_FREQ = {};
+  (function () {
+    var names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+    for (var oct = 1; oct <= 7; oct++) {
+      for (var i = 0; i < 12; i++) {
+        var midi = (oct + 1) * 12 + i;
+        NOTE_FREQ[names[i] + oct] = 440 * Math.pow(2, (midi - 69) / 12);
+      }
+    }
+  })();
+  function sndCtx() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!SND.ctx) {
+      if (!audioCtx) audioCtx = new AC();
+      SND.ctx = audioCtx;
+      SND.master = audioCtx.createGain();
+      SND.master.gain.value = 1;
+      SND.master.connect(audioCtx.destination);
+      SND.sfxGain = audioCtx.createGain();
+      SND.sfxGain.gain.value = 0.32;
+      SND.sfxGain.connect(SND.master);
+      SND.bgmGain = audioCtx.createGain();
+      SND.bgmGain.gain.value = 0.0001;
+      SND.bgmGain.connect(SND.master);
+    }
+    if (SND.ctx.state === 'suspended') { try { SND.ctx.resume(); } catch (e) {} }
+    return SND.ctx;
+  }
+  function sndUnlock() {
+    var c = sndCtx();
+    if (!c) return;
+    if (c.state === 'suspended') { try { c.resume(); } catch (e) {} }
+    /* iOS: 무음 버퍼를 한 번 재생해야 잠금이 확실히 풀린다 */
+    try {
+      var b = c.createBuffer(1, 1, 22050);
+      var s = c.createBufferSource();
+      s.buffer = b;
+      s.connect(c.destination);
+      s.start(0);
+    } catch (e) {}
+  }
+  function sndBeep(freq, at, dur, vol, type, dest) {
+    var c = SND.ctx;
+    if (!c || !freq) return;
+    var o = c.createOscillator(), g = c.createGain();
+    o.type = type || 'sine';
+    o.frequency.setValueAtTime(freq, at);
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0003, vol), at + 0.014);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    o.connect(g);
+    g.connect(dest || SND.sfxGain);
+    o.start(at);
+    o.stop(at + dur + 0.03);
+  }
+  /* ① 블록 교체 — 짧은 스와이프(whoosh) + 가벼운 톡 */
+  function sfxSwap() {
+    if (!SND.sfxOn) return;
+    var c = sndCtx();
+    if (!c) return;
+    var t = c.currentTime;
+    var len = Math.floor(c.sampleRate * 0.16);
+    var buf = c.createBuffer(1, len, c.sampleRate);
+    var d = buf.getChannelData(0);
+    for (var i = 0; i < len; i++) {
+      var k = 1 - i / len;
+      d[i] = (Math.random() * 2 - 1) * k * k;
+    }
+    var src = c.createBufferSource();
+    src.buffer = buf;
+    var bp = c.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 1.2;
+    bp.frequency.setValueAtTime(850, t);
+    bp.frequency.exponentialRampToValueAtTime(2800, t + 0.13);
+    var g = c.createGain();
+    g.gain.value = 0.5;
+    src.connect(bp); bp.connect(g); g.connect(SND.sfxGain);
+    src.start(t);
+    sndBeep(920, t + 0.01, 0.09, 0.18, 'triangle');
+  }
+  /* ② 매치 — 콤보가 올라갈수록 도-미-솔-시-도 로 음이 높아진다 */
+  var SFX_SCALE = [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.51];
+  function sfxMatch(combo) {
+    if (!SND.sfxOn) return;
+    var c = sndCtx();
+    if (!c) return;
+    var t = c.currentTime + 0.005;
+    var n = Math.min(SFX_SCALE.length - 1, Math.max(0, (combo || 1) - 1));
+    var f = SFX_SCALE[n];
+    sndBeep(f, t, 0.3, 0.5, 'sine');
+    sndBeep(f * 2, t + 0.006, 0.2, 0.16, 'sine');
+    sndBeep(f * 1.5, t + 0.06, 0.22, 0.16, 'triangle');
+    if (combo >= 2) sndBeep(f * 3, t + 0.09, 0.18, 0.1, 'sine');
+  }
+  /* ③ 무효 교체 — 귀여운 「뾱」 (내려가는 보잉) */
+  function sfxBounce() {
+    if (!SND.sfxOn) return;
+    var c = sndCtx();
+    if (!c) return;
+    var t = c.currentTime;
+    var o = c.createOscillator(), g = c.createGain(), o2 = c.createOscillator(), g2 = c.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(780, t);
+    o.frequency.exponentialRampToValueAtTime(230, t + 0.19);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.5, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+    o.connect(g); g.connect(SND.sfxGain);
+    o2.type = 'triangle';
+    o2.frequency.setValueAtTime(1180, t);
+    o2.frequency.exponentialRampToValueAtTime(300, t + 0.17);
+    g2.gain.setValueAtTime(0.18, t);
+    g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+    o2.connect(g2); g2.connect(SND.sfxGain);
+    o.start(t); o.stop(t + 0.27);
+    o2.start(t); o2.stop(t + 0.23);
+  }
+  /* ④ 스테이지 종료/신기록 팡파르 */
+  function sfxFanfare(big) {
+    if (!SND.sfxOn) return;
+    var c = sndCtx();
+    if (!c) return;
+    var t = c.currentTime + 0.03;
+    var seq = big ? [523.25, 659.25, 783.99, 1046.5, 1318.51]
+      : [523.25, 659.25, 783.99, 1046.5];
+    seq.forEach(function (f, i) {
+      var at = t + i * 0.11;
+      sndBeep(f, at, 0.34, 0.42, 'triangle');
+      sndBeep(f * 2, at, 0.2, 0.12, 'sine');
+    });
+    if (big) {
+      var last = t + seq.length * 0.11 + 0.1;
+      sndBeep(1046.5, last, 0.7, 0.44, 'triangle');
+      sndBeep(1567.98, last, 0.6, 0.18, 'sine');
+      sndBeep(2093, last + 0.06, 0.5, 0.12, 'sine');
+    }
+  }
+  /* ⑤ 특수 블록(줄무늬·별) 폭발 — 낮게 깔리는 붐 + 반짝 */
+  function sfxSpecial() {
+    if (!SND.sfxOn) return;
+    var c = sndCtx();
+    if (!c) return;
+    var t = c.currentTime;
+    var o = c.createOscillator(), g = c.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(190, t);
+    o.frequency.exponentialRampToValueAtTime(58, t + 0.34);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.4, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
+    var lp = c.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1300;
+    o.connect(lp); lp.connect(g); g.connect(SND.sfxGain);
+    o.start(t); o.stop(t + 0.44);
+    sndBeep(1318.51, t + 0.02, 0.3, 0.28, 'sine');
+    sndBeep(1760, t + 0.09, 0.26, 0.18, 'sine');
+  }
+  /* ⑥ 레벨업 — 올라가는 아르페지오 */
+  function sfxLevelUp(lv) {
+    if (!SND.sfxOn) return;
+    var c = sndCtx();
+    if (!c) return;
+    var t = c.currentTime + 0.02;
+    var seq = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
+    seq.forEach(function (f, i) {
+      sndBeep(f, t + i * 0.075, 0.32, 0.34, 'triangle');
+      sndBeep(f * 2, t + i * 0.075, 0.18, 0.1, 'sine');
+    });
+    var end = t + seq.length * 0.075 + 0.04;
+    sndBeep(2093, end, 0.55, 0.16, 'sine');
+    sndBeep(1046.5, end, 0.5, 0.3, 'triangle');
+  }
+
+  /* ── 배경음(BGM): 8마디(64개 8분음표) 루프 — 부드러운 마림바·신스 ── */
+  var BGM_BPM = 108;
+  /* 8분음표 64칸. '-' 는 쉼표. C 장조 펜타토닉 중심의 경쾌한 아케이드 퍼즐 멜로디 */
+  var BGM_MELODY = [
+    'E5', '-', 'G5', 'A5', 'G5', '-', 'E5', '-',
+    'D5', '-', 'E5', 'G5', 'E5', '-', 'D5', '-',
+    'C5', '-', 'E5', 'G5', 'A5', '-', 'G5', 'E5',
+    'D5', '-', 'C5', 'D5', 'E5', '-', '-', '-',
+    'A5', '-', 'G5', 'E5', 'D5', '-', 'E5', 'G5',
+    'A5', '-', 'C6', 'A5', 'G5', '-', 'E5', 'D5',
+    'C5', 'E5', 'G5', 'A5', 'G5', 'E5', 'D5', 'C5',
+    'G4', '-', 'A4', '-', 'C5', '-', '-', '-'
+  ];
+  var BGM_BASS = ['C2', 'G2', 'A2', 'F2', 'C2', 'G2', 'F2', 'G2'];
+  function bgmStepDur() { return 60 / BGM_BPM / 2; }
+  function bgmHat(at, vol) {
+    var c = SND.ctx;
+    if (!c) return;
+    if (!SND.hatBuf) {
+      var len = Math.floor(c.sampleRate * 0.05);
+      SND.hatBuf = c.createBuffer(1, len, c.sampleRate);
+      var d = SND.hatBuf.getChannelData(0);
+      for (var i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+    }
+    var s = c.createBufferSource();
+    s.buffer = SND.hatBuf;
+    var hp = c.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 7000;
+    var g = c.createGain();
+    g.gain.value = vol;
+    s.connect(hp); hp.connect(g); g.connect(SND.bgmGain);
+    s.start(at);
+  }
+  function bgmNote(freq, at, dur, vol, type) {
+    if (!freq || !SND.ctx) return;
+    var c = SND.ctx;
+    var o = c.createOscillator(), g = c.createGain();
+    o.type = type || 'triangle';
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0003, vol), at + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    o.connect(g); g.connect(SND.bgmGain);
+    o.start(at); o.stop(at + dur + 0.03);
+    /* 마림바 느낌의 3배음 — 아주 짧게 */
+    var o2 = c.createOscillator(), g2 = c.createGain();
+    o2.type = 'sine';
+    o2.frequency.value = freq * 3;
+    g2.gain.setValueAtTime(0.0001, at);
+    g2.gain.exponentialRampToValueAtTime(vol * 0.22, at + 0.01);
+    g2.gain.exponentialRampToValueAtTime(0.0001, at + dur * 0.35);
+    o2.connect(g2); g2.connect(SND.bgmGain);
+    o2.start(at); o2.stop(at + dur * 0.4);
+  }
+  function bgmScheduleStep(step, at) {
+    var d = bgmStepDur();
+    var m = BGM_MELODY[step % BGM_MELODY.length];
+    if (m && m !== '-') bgmNote(NOTE_FREQ[m], at, d * 1.6, 0.5, 'triangle');
+    if (step % 8 === 0 || step % 8 === 4) {
+      var bar = Math.floor(step / 8);
+      bgmNote(NOTE_FREQ[BGM_BASS[bar % BGM_BASS.length]], at, d * 2.3, 0.42, 'sine');
+    }
+    if (step % 2 === 1) bgmHat(at, 0.06);
+  }
+  function bgmPump() {
+    var c = SND.ctx;
+    if (!c || !SND.playing) return;
+    if (c.state === 'suspended') return;
+    var ahead = c.currentTime + 0.45;
+    var guard = 0;
+    while (SND.nextAt < ahead && guard++ < 32) {
+      bgmScheduleStep(SND.step, SND.nextAt);
+      SND.nextAt += bgmStepDur();
+      SND.step = (SND.step + 1) % BGM_MELODY.length;
+    }
+  }
+  function bgmStart() {
+    if (!SND.bgmOn) return;
+    var c = sndCtx();
+    if (!c) return;
+    if (SND.playing) return;
+    SND.playing = true;
+    SND.step = 0;
+    SND.nextAt = c.currentTime + 0.1;
+    var now = c.currentTime;
+    SND.bgmGain.gain.cancelScheduledValues(now);
+    SND.bgmGain.gain.setValueAtTime(Math.max(0.0001, SND.bgmGain.gain.value), now);
+    SND.bgmGain.gain.linearRampToValueAtTime(0.34, now + 0.6);
+    if (SND.timer) clearInterval(SND.timer);
+    SND.timer = setInterval(bgmPump, 130);
+    bgmPump();
+  }
+  function bgmStop(fade) {
+    if (!SND.ctx) { SND.playing = false; return; }
+    var c = SND.ctx;
+    SND.playing = false;
+    if (SND.timer) { clearInterval(SND.timer); SND.timer = null; }
+    var now = c.currentTime;
+    try {
+      SND.bgmGain.gain.cancelScheduledValues(now);
+      SND.bgmGain.gain.setValueAtTime(Math.max(0.0001, SND.bgmGain.gain.value), now);
+      SND.bgmGain.gain.linearRampToValueAtTime(0.0001, now + (fade ? 0.25 : 0.06));
+    } catch (e) {}
+  }
+  function updateSndBtns() {
+    var b = $('#sndBgm'), s = $('#sndSfx');
+    if (b) {
+      b.classList.toggle('off', !SND.bgmOn);
+      b.textContent = SND.bgmOn ? '🎵 BGM' : '🔇 BGM';
+      b.setAttribute('aria-pressed', SND.bgmOn ? 'true' : 'false');
+    }
+    if (s) {
+      s.classList.toggle('off', !SND.sfxOn);
+      s.textContent = SND.sfxOn ? '🔊 효과음' : '🔈 효과음';
+      s.setAttribute('aria-pressed', SND.sfxOn ? 'true' : 'false');
+    }
+  }
+
   /* ══════════════ 🎮 미니게임 「토끼와 흑곰 팡!」 ══════════════ */
   var G = {
     R: 7, C: 7, N: 49,
     TYPES: ['🐰', '🐻', '💖', '🍓', '⭐', '🎀'],
-    grid: [], cells: [], score: 0, moves: 25, mode: 'moves', left: 60,
+    grid: [], spec: [], cells: [], score: 0, moves: 30, mode: 'moves', left: 60,
     on: false, started: false, busy: false, sel: -1, combo: 0, timer: null, down: -1,
-    sx: 0, sy: 0, swiped: false
+    sx: 0, sy: 0, swiped: false, lv: 1, lastSwap: -1
   };
+  /* ── 레벨 · 점수 배율 (v42) ── */
+  var G_START_MOVES = 30;
+  var G_LV_TARGETS = [500, 1200, 2200, 3400, 4800, 6400, 8200, 10200, 12400, 14800, 17400, 20200];
+  var G_LV_MULT = [1, 1.2, 1.5, 1.8, 2, 2.2, 2.5, 2.8, 3, 3.2, 3.5, 4];
+  function gTarget(lv) {
+    if (lv <= G_LV_TARGETS.length) return G_LV_TARGETS[lv - 1];
+    return G_LV_TARGETS[G_LV_TARGETS.length - 1] + (lv - G_LV_TARGETS.length) * 3000;
+  }
+  function gMult(lv) {
+    var n = Math.max(1, lv || G.lv || 1);
+    return n <= G_LV_MULT.length ? G_LV_MULT[n - 1] : G_LV_MULT[G_LV_MULT.length - 1] + (n - G_LV_MULT.length) * 0.3;
+  }
   /* 손가락으로 밀면(Swipe) 그 방향 옆 블록과 바로 자리를 바꾸는 거리 (px) */
   var G_SWIPE = 24;
   function gIdx(r, c) { return r * G.C + c; }
@@ -5405,6 +6052,11 @@
       board.appendChild(c);
       G.cells.push(c);
     }
+    if (!G.spec.length) gClearSpecs();
+  }
+  function gClearSpecs() {
+    G.spec = new Array(G.N);
+    for (var i = 0; i < G.N; i++) G.spec[i] = null;
   }
   function gPaint() {
     for (var i = 0; i < G.N; i++) {
@@ -5420,6 +6072,10 @@
         if (em) em.textContent = G.TYPES[t];
         c.classList.remove('blank');
       }
+      var sp = G.spec[i];
+      c.classList.toggle('sp-row', sp === 'row');
+      c.classList.toggle('sp-col', sp === 'col');
+      c.classList.toggle('sp-star', sp === 'star');
     }
   }
   function gFormsMatchAt(i, t) {
@@ -5431,6 +6087,7 @@
   function gNewGrid() {
     for (var attempt = 0; attempt < 80; attempt++) {
       G.grid = new Array(G.N);
+      gClearSpecs();
       for (var i = 0; i < G.N; i++) {
         var t, guard = 0;
         do { t = gRandType(); guard++; } while (guard < 26 && gFormsMatchAt(i, t));
@@ -5490,13 +6147,84 @@
     c.classList.add(cls);
     setTimeout(function () { c.classList.remove(cls); }, ms || 320);
   }
-  function gFloat(text) {
+  /* 게임 판 위에 뜨는 글자 — +30 · COMBO x2! · 안내 문구가 겹겹이 떠오른다 */
+  function sfxFloat(text, kind) {
     var host = $('#gameFloat');
     if (!host) return;
-    host.textContent = '';
-    var s = el('span', 'fl', text);
+    var s = el('span', 'fl' + (kind ? ' fl-' + kind : ''), text);
+    s.style.setProperty('--dx', ((Math.random() * 26) - 13).toFixed(0) + 'px');
     host.appendChild(s);
-    setTimeout(function () { if (host.firstChild === s) host.textContent = ''; }, 760);
+    setTimeout(function () { if (s.parentNode) s.parentNode.removeChild(s); }, 950);
+    while (host.children.length > 4) host.removeChild(host.firstChild);
+  }
+  /* ── 블록이 실제로 옆 칸으로 미끄러지는 애니메이션 (FLIP식 translate) ──
+     두 칸의 이모지만 상대 칸으로 옮겨 그린 뒤, 데이터를 바꾸고 transform 을 지우면
+     화면에는 끊김 없이 자리가 바뀐 것처럼 보인다. */
+  function gSlideMove(a, b, bounce) {
+    var ca = G.cells[a], cb = G.cells[b];
+    if (!ca || !cb) return Promise.resolve();
+    var ra = ca.getBoundingClientRect(), rb = cb.getBoundingClientRect();
+    var dx = rb.left - ra.left, dy = rb.top - ra.top;
+    var dur = bounce ? 210 : 160;
+    var ease = bounce ? 'cubic-bezier(.34,1.56,.64,1)' : 'cubic-bezier(.45,.05,.25,1)';
+    var emA = ca.firstChild, emB = cb.firstChild;
+    if (emA) {
+      emA.style.transition = 'transform ' + dur + 'ms ' + ease;
+      emA.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(1.12)';
+      emA.style.zIndex = '2';
+    }
+    if (emB) {
+      emB.style.transition = 'transform ' + dur + 'ms ' + ease;
+      emB.style.transform = 'translate(' + (-dx) + 'px,' + (-dy) + 'px) scale(.92)';
+    }
+    return new Promise(function (r) { setTimeout(r, dur); });
+  }
+  function gSlideReset(a, b) {
+    [a, b].forEach(function (i) {
+      var c = G.cells[i];
+      var em = c && c.firstChild;
+      if (!em) return;
+      em.style.transition = 'none';
+      em.style.transform = '';
+      em.style.zIndex = '';
+    });
+  }
+  function gSlideResetAll() {
+    for (var i = 0; i < G.N; i++) gSlideReset(i, i);
+  }
+  /* ── 매치 순간 반짝임 파티클 + 퍼지는 링 ── */
+  function gBurst(i, count) {
+    var layer = $('#gameFx');
+    var cell = G.cells[i];
+    if (!layer || !cell) return;
+    var lr = layer.getBoundingClientRect();
+    var cr = cell.getBoundingClientRect();
+    var cx = cr.left - lr.left + cr.width / 2;
+    var cy = cr.top - lr.top + cr.height / 2;
+    var glyphs = ['✨', '⭐', '💖', '🌟', '💫'];
+    var ring = document.createElement('span');
+    ring.className = 'fx-ring';
+    ring.style.left = cx + 'px';
+    ring.style.top = cy + 'px';
+    layer.appendChild(ring);
+    setTimeout(function () { if (ring.parentNode) ring.parentNode.removeChild(ring); }, 560);
+    var n = count || 6;
+    for (var k = 0; k < n; k++) {
+      var p = document.createElement('span');
+      p.className = 'fx-p';
+      p.textContent = glyphs[(Math.random() * glyphs.length) | 0];
+      var ang = (Math.PI * 2 * k / n) + Math.random() * 0.5;
+      var dist = 24 + Math.random() * 34;
+      p.style.left = cx + 'px';
+      p.style.top = cy + 'px';
+      p.style.fontSize = (9 + Math.random() * 6).toFixed(1) + 'px';
+      p.style.setProperty('--tx', (Math.cos(ang) * dist).toFixed(1) + 'px');
+      p.style.setProperty('--ty', (Math.sin(ang) * dist - 12).toFixed(1) + 'px');
+      layer.appendChild(p);
+      (function (node) {
+        setTimeout(function () { if (node.parentNode) node.parentNode.removeChild(node); }, 620);
+      })(p);
+    }
   }
   function gHud() {
     var sc = $('#gameScore'), mv = $('#gameMoves'), lb = $('#gameMovesLb'), cb = $('#gameCombo');
@@ -5513,23 +6241,35 @@
       mv.parentNode.classList.toggle('hot', G.moves <= 5);
     }
     cb.textContent = 'x' + Math.max(1, G.combo);
+    /* Lv. 배지 · 배율 · 다음 레벨까지 게이지 */
+    var lvEl = $('#gameLv'), multEl = $('#gameMult'), bar = $('#gameLvBar'), nextEl = $('#gameLvNext');
+    if (lvEl) lvEl.textContent = 'Lv.' + G.lv;
+    var mult = gMult();
+    if (multEl) multEl.textContent = '×' + mult.toFixed(1);
+    var prev = G.lv <= 1 ? 0 : gTarget(G.lv - 1);
+    var goal = gTarget(G.lv);
+    var pct = goal > prev ? Math.round(((G.score - prev) / (goal - prev)) * 100) : 0;
+    if (bar) bar.style.width = Math.max(0, Math.min(100, pct)) + '%';
+    if (nextEl) nextEl.textContent = fmtNum(Math.max(0, goal - G.score)) + '점 더!';
   }
   function gBestLine() {
     var a = Number((S.room && S.room.score_a) || 0), b = Number((S.room && S.room.score_b) || 0);
     if (!a && !b) return '아직 기록이 없어요 · 첫 판의 주인공이 되어봐요!';
-    return '최고점 ' + emojiOf('a') + ' ' + nameOf('a') + ' ' + fmtNum(a) + '점 · ' +
-      emojiOf('b') + ' ' + nameOf('b') + ' ' + fmtNum(b) + '점';
+    var la = Number((S.room && S.room.level_a) || 1), lb = Number((S.room && S.room.level_b) || 1);
+    return '최고점 ' + emojiOf('a') + ' ' + nameOf('a') + ' Lv.' + la + ' · ' + fmtNum(a) + '점  |  ' +
+      emojiOf('b') + ' ' + nameOf('b') + ' Lv.' + lb + ' · ' + fmtNum(b) + '점';
   }
   function gBoardRows(withMe) {
     var wrap = document.createDocumentFragment();
     var a = Number((S.room && S.room.score_a) || 0), b = Number((S.room && S.room.score_b) || 0);
+    var la = Number((S.room && S.room.level_a) || 1), lb = Number((S.room && S.room.level_b) || 1);
     var win = a === b ? null : (a > b ? 'a' : 'b');
-    [['a', a], ['b', b]].forEach(function (pair) {
-      var side = pair[0], pt = pair[1];
+    [['a', a, la], ['b', b, lb]].forEach(function (pair) {
+      var side = pair[0], pt = pair[1], lv = pair[2];
       var row = el('div', 'go-row' + (win === side && pt > 0 ? ' win' : '') + (withMe && side === S.me ? ' me' : ''));
       row.appendChild(el('span', 'go-em', emojiOf(side)));
       row.appendChild(el('span', 'go-nm', nameOf(side) + (withMe && side === S.me ? ' (나)' : '')));
-      row.appendChild(el('span', 'go-pt', fmtNum(pt) + '점' + (win === side && pt > 0 ? ' 🏆' : '')));
+      row.appendChild(el('span', 'go-pt', 'Lv.' + lv + ' · ' + fmtNum(pt) + '점' + (win === side && pt > 0 ? ' 🏆' : '')));
       wrap.appendChild(row);
     });
     return wrap;
@@ -5544,18 +6284,19 @@
     btn.appendChild(el('span', 'mc-em', '🎮'));
     var tx = el('span', 'mc-tx');
     tx.appendChild(el('b', null, '토끼와 흑곰 팡!'));
-    tx.appendChild(el('span', null, '같은 블록 3개를 맞춰 터뜨리는 3매치 퍼즐'));
+    tx.appendChild(el('span', null, '레벨업하며 터뜨리는 3매치 퍼즐 · 보너스 이동'));
     var vs = el('span', 'mc-versus');
     var a = Number((S.room && S.room.score_a) || 0), b = Number((S.room && S.room.score_b) || 0);
+    var la = Number((S.room && S.room.level_a) || 1), lb = Number((S.room && S.room.level_b) || 1);
     if (!a && !b) {
       vs.appendChild(el('span', 'w', '🏆 첫 기록의 주인공을 노려봐요'));
     } else {
       var lead = a === b ? null : (a > b ? 'a' : 'b');
       if (lead) {
         vs.appendChild(el('span', null, '🏆 1등: '));
-        vs.appendChild(el('b', null, nameOf(lead) + ' (' + fmtNum(lead === 'a' ? a : b) + '점)'));
+        vs.appendChild(el('b', null, nameOf(lead) + ' (Lv.' + (lead === 'a' ? la : lb) + ' · ' + fmtNum(lead === 'a' ? a : b) + '점)'));
         var other = lead === 'a' ? 'b' : 'a';
-        vs.appendChild(el('span', null, ' vs ' + nameOf(other) + ' (' + fmtNum(other === 'a' ? a : b) + '점)'));
+        vs.appendChild(el('span', null, ' vs ' + nameOf(other) + ' (Lv.' + (other === 'a' ? la : lb) + ' · ' + fmtNum(other === 'a' ? a : b) + '점)'));
       } else {
         vs.appendChild(el('span', 'w', '🤝 동점! ' + fmtNum(a) + '점으로 팽팽해요'));
       }
@@ -5588,14 +6329,17 @@
     G.on = true;
     G.started = false;
     G.busy = false;
-    G.score = 0; G.moves = 25; G.left = 60; G.combo = 0; G.sel = -1; G.down = -1; G.swiped = false;
+    G.score = 0; G.moves = G_START_MOVES; G.left = 60; G.combo = 0; G.sel = -1; G.down = -1; G.swiped = false;
+    G.lv = 1; G.lastSwap = -1;
     if (G.timer) { clearInterval(G.timer); G.timer = null; }
+    gSlideResetAll();
     gNewGrid();
     gPaint();
     $('#gameStart').hidden = false;
     $('#gameOver').hidden = true;
     $('#gameBest').textContent = gBestLine();
     $('#gameScore').textContent = '0';
+    updateSndBtns();
     gHud();
     ov.hidden = false;
     ov.setAttribute('aria-hidden', 'false');
@@ -5603,6 +6347,8 @@
   function closeGame() {
     G.on = false; G.started = false; G.busy = false; G.sel = -1; G.down = -1;
     if (G.timer) { clearInterval(G.timer); G.timer = null; }
+    bgmStop(true);                 /* 게임 화면을 벗어나면 배경음은 바로 멈춘다 */
+    gSlideResetAll();
     var ov = $('#gameOv');
     if (!ov) return;
     ov.hidden = true;
@@ -5611,13 +6357,18 @@
   }
   function gStart(mode) {
     G.mode = mode === 'time' ? 'time' : 'moves';
-    G.score = 0; G.moves = 25; G.left = 60; G.combo = 0; G.sel = -1; G.down = -1; G.swiped = false;
+    G.score = 0; G.moves = G_START_MOVES; G.left = 60; G.combo = 0; G.sel = -1; G.down = -1; G.swiped = false;
+    G.lv = 1; G.lastSwap = -1;
     G.busy = false; G.started = true;
     if (G.timer) { clearInterval(G.timer); G.timer = null; }
+    gSlideResetAll();
     gNewGrid();
     gPaint();
     $('#gameStart').hidden = true;
     $('#gameOver').hidden = true;
+    updateSndBtns();
+    sndUnlock();                   /* 이 터치가 iOS 오디오 잠금을 푸는 순간 */
+    if (SND.bgmOn) bgmStart();
     gHud();
     if (G.mode === 'time') {
       G.timer = setInterval(function () {
@@ -5669,39 +6420,190 @@
         if (G.grid[i] != null) {
           if (write !== r) {
             G.grid[gIdx(write, c)] = G.grid[i];
+            G.spec[gIdx(write, c)] = G.spec[i];
             G.grid[i] = null;
+            G.spec[i] = null;
           }
           write--;
         }
       }
-      for (var r2 = write; r2 >= 0; r2--) G.grid[gIdx(r2, c)] = gRandType();
+      for (var r2 = write; r2 >= 0; r2--) {
+        G.grid[gIdx(r2, c)] = gRandType();
+        G.spec[gIdx(r2, c)] = null;
+      }
     }
+  }
+  /* ── 매치 묶음(가로·세로 줄) — 특수 블록을 만들 위치를 찾는 데 쓴다 ── */
+  function gMatchGroups() {
+    var groups = [], r, c, run, k, cells;
+    for (r = 0; r < G.R; r++) {
+      run = 1;
+      for (c = 1; c <= G.C; c++) {
+        var same = c < G.C && G.grid[gIdx(r, c)] != null && G.grid[gIdx(r, c)] === G.grid[gIdx(r, c - 1)];
+        if (same) run++;
+        else {
+          if (run >= 3) {
+            cells = [];
+            for (k = c - run; k < c; k++) cells.push(gIdx(r, k));
+            groups.push({ cells: cells, dir: 'h' });
+          }
+          run = 1;
+        }
+      }
+    }
+    for (c = 0; c < G.C; c++) {
+      run = 1;
+      for (r = 1; r <= G.R; r++) {
+        var same2 = r < G.R && G.grid[gIdx(r, c)] != null && G.grid[gIdx(r, c)] === G.grid[gIdx(r - 1, c)];
+        if (same2) run++;
+        else {
+          if (run >= 3) {
+            cells = [];
+            for (k = r - run; k < r; k++) cells.push(gIdx(k, c));
+            groups.push({ cells: cells, dir: 'v' });
+          }
+          run = 1;
+        }
+      }
+    }
+    return groups;
+  }
+  /* 4개 → 줄무늬(가로·세로) 폭탄 · 5개 또는 ㄱ·ㄴ자(T/L) → 별 폭탄 */
+  function gPlanSpecials() {
+    var groups = gMatchGroups();
+    var inH = {}, inV = {};
+    groups.forEach(function (gp) {
+      gp.cells.forEach(function (i) { if (gp.dir === 'h') inH[i] = true; else inV[i] = true; });
+    });
+    var out = [], used = {};
+    groups.forEach(function (gp) {
+      gp.cells.forEach(function (i) {
+        if (used[i] || !(inH[i] && inV[i])) return;
+        used[i] = true;
+        out.push({ i: i, kind: 'star' });
+      });
+    });
+    groups.forEach(function (gp) {
+      if (gp.cells.length < 4) return;
+      var pivot = -1;
+      if (G.lastSwap >= 0 && gp.cells.indexOf(G.lastSwap) >= 0) pivot = G.lastSwap;
+      if (pivot < 0) pivot = gp.cells[Math.floor(gp.cells.length / 2)];
+      if (used[pivot]) return;
+      used[pivot] = true;
+      out.push({ i: pivot, kind: gp.cells.length >= 5 ? 'star' : (gp.dir === 'h' ? 'row' : 'col') });
+    });
+    return out;
+  }
+  /* 터지는 칸에 특수 블록이 있으면 줄·3x3 까지 함께 터뜨린다 */
+  function gExpandClears(seed) {
+    var set = {}, queue = [], detonated = 0;
+    seed.forEach(function (i) {
+      if (!set[i]) { set[i] = true; queue.push(i); }
+    });
+    var guard = 0;
+    while (queue.length && guard++ < 600) {
+      var i = queue.shift();
+      var sp = G.spec[i];
+      if (!sp) continue;
+      G.spec[i] = null;
+      detonated++;
+      var add = [];
+      if (sp === 'row') {
+        for (var c = 0; c < G.C; c++) add.push(gIdx(gRow(i), c));
+      } else if (sp === 'col') {
+        for (var r = 0; r < G.R; r++) add.push(gIdx(r, gCol(i)));
+      } else if (sp === 'star') {
+        for (var dr = -1; dr <= 1; dr++) {
+          for (var dc = -1; dc <= 1; dc++) {
+            var rr = gRow(i) + dr, cc = gCol(i) + dc;
+            if (rr >= 0 && rr < G.R && cc >= 0 && cc < G.C) add.push(gIdx(rr, cc));
+          }
+        }
+      }
+      add.forEach(function (j) {
+        if (G.grid[j] == null) return;
+        if (!set[j]) { set[j] = true; queue.push(j); }
+      });
+    }
+    return { cells: Object.keys(set).map(Number), detonated: detonated };
   }
   async function gResolve() {
     var m = gFindMatches();
     while (m.length) {
       if (!G.on) return;
       G.combo++;
-      var gain = Math.round(m.length * 10 * (1 + (G.combo - 1) * 0.5));
+      /* ① 터질 칸 계산 — 4개·ㄱ자 매치는 특수 블록을 남기고, 특수 블록이 섞이면 줄·3x3 으로 번진다 */
+      var specials = gPlanSpecials();
+      var keep = {};
+      specials.forEach(function (s) { keep[s.i] = true; });
+      var ex = gExpandClears(m);
+      var cleared = ex.cells.filter(function (i) { return !keep[i] && G.grid[i] != null; });
+      var mult = gMult();
+      var gain = Math.round(cleared.length * 10 * (1 + (G.combo - 1) * 0.5) * mult);
       G.score += gain;
-      gFloat('+' + gain + (G.combo > 1 ? '  Combo x' + G.combo + '!' : '  팡!'));
+      sfxFloat('+' + gain, 'score');
+      if (G.combo > 1) sfxFloat('COMBO x' + G.combo + (mult > 1 ? ' ×' + mult.toFixed(1) : '') + '!', 'combo');
+      else if (mult > 1) sfxFloat('Lv.' + G.lv + ' ×' + mult.toFixed(1), 'pop');
+      else sfxFloat('팡!', 'pop');
+      if (ex.detonated) sfxSpecial();
+      sfxMatch(G.combo);
       gHud();
-      m.forEach(function (i) { gCellAnim(i, 'pop', 300); });
+      cleared.forEach(function (i) { gCellAnim(i, 'pop', 300); gBurst(i, G.combo > 1 ? 7 : 5); });
       await waitMs(215);
-      m.forEach(function (i) { G.grid[i] = null; });
+      cleared.forEach(function (i) { G.grid[i] = null; G.spec[i] = null; });
+      /* ② 새 특수 블록을 그 자리에 남긴다 */
+      specials.forEach(function (s) {
+        if (G.grid[s.i] == null) G.grid[s.i] = gRandType();
+        G.spec[s.i] = s.kind;
+        gCellAnim(s.i, 'made', 340);
+      });
+      if (specials.length) {
+        var starMade = specials.some(function (s) { return s.kind === 'star'; });
+        sfxFloat(starMade ? '⭐ 별 폭탄 탄생!' : '🎯 줄무늬 폭탄 탄생!', 'pop');
+      }
       gPaint();
-      await waitMs(50);
+      await waitMs(60);
       gCollapse();
       gPaint();
       for (var i2 = 0; i2 < G.N; i2++) if (G.grid[i2] != null) gCellAnim(i2, 'drop', 240);
       await waitMs(180);
+      await gLevelCheck();          /* ③ 목표 점수를 넘으면 LEVEL UP */
+      if (!G.on) return;
       m = gFindMatches();
     }
     G.combo = 0;
+    G.lastSwap = -1;
     gHud();
   }
+  /* 레벨 목표 점수(gTarget)를 넘으면 레벨업 — 이동 리필 + 배율 상승 */
+  async function gLevelCheck() {
+    var guard = 0;
+    while (G.on && G.score >= gTarget(G.lv) && guard++ < 6) {
+      G.lv++;
+      var bonus = 10 + Math.min(5, G.lv - 1);      /* Lv.2 11회 … Lv.6+ 15회 */
+      var label;
+      if (G.mode === 'time') { G.left += 15; label = '시간 +15초'; }
+      else { G.moves += bonus; label = '이동 +' + bonus + '회'; }
+      gHud();
+      sfxLevelUp(G.lv);
+      gLevelUpFx(G.lv, label);
+      await waitMs(1000);
+    }
+  }
+  function gLevelUpFx(lv, label) {
+    var stage = document.querySelector('.game-stage');
+    if (!stage) return;
+    var d = el('div', 'lvup');
+    d.appendChild(el('span', 'lv-em', '🎉'));
+    d.appendChild(el('b', null, 'LEVEL UP!'));
+    d.appendChild(el('span', 'lv-sub', 'Lv.' + lv + ' · ' + label + ' · 점수 ×' + gMult(lv).toFixed(1)));
+    stage.appendChild(d);
+    sfxFloat('🎉 LEVEL UP! Lv.' + lv, 'combo');
+    for (var i = 0; i < G.N; i += 6) gBurst(i, 4);
+    setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 1400);
+  }
   async function gShuffle() {
-    gFloat('🔀 막혀서 섞는 중…');
+    sfxFloat('🔀 막혀서 섞는 중…', 'hint');
     for (var i = 0; i < G.N; i++) gCellAnim(i, 'drop', 260);
     await waitMs(210);
     if (!G.on) return;
@@ -5711,19 +6613,30 @@
   }
   async function gDoSwap(a, b) {
     if (G.busy || !G.started || !G.on) return;
+    if (G.grid[a] == null || G.grid[b] == null) return;
+    if (!gAdjacent(a, b)) return;
     G.busy = true;
     gClearSel();
+    G.lastSwap = b;               /* 방금 옮긴 칸 — 4개·5개 매치의 특수 블록이 여기에 생긴다 */
+    sfxSwap();
+    /* ① 선택한 블록이 살짝 커지며 옆 칸으로 미끄러진다 */
+    await gSlideMove(a, b);
+    if (!G.on) { gSlideReset(a, b); G.busy = false; return; }
+    /* ② 미끄러진 그림이 곰 데이터가 되어 자리를 바꾼다 */
     var t = G.grid[a]; G.grid[a] = G.grid[b]; G.grid[b] = t;
-    gCellAnim(a, 'swap', 200); gCellAnim(b, 'swap', 200);
+    gSlideReset(a, b);
     gPaint();
-    await waitMs(130);
-    if (!G.on) { G.busy = false; return; }
     if (!gFindMatches().length) {
+      /* ③ 안 터지는 교체 — 「뾱」 소리와 함께 튕기며 제자리로 */
+      sfxBounce();
+      sfxFloat('😅 여긴 안 터져요', 'hint');
+      gCellAnim(a, 'bad', 300); gCellAnim(b, 'bad', 300);
+      await waitMs(110);
+      await gSlideMove(a, b, true);
       t = G.grid[a]; G.grid[a] = G.grid[b]; G.grid[b] = t;
+      gSlideReset(a, b);
       gPaint();
-      gCellAnim(a, 'bad', 260); gCellAnim(b, 'bad', 260);
-      gFloat('😅 여긴 안 터져요');
-      await waitMs(230);
+      await waitMs(90);
       G.busy = false;
       return;
     }
@@ -5740,19 +6653,37 @@
     G.started = false;
     G.busy = true;
     if (G.timer) { clearInterval(G.timer); G.timer = null; }
+    bgmStop(true);
     var key = S.me === 'b' ? 'score_b' : 'score_a';
+    var lvKey = S.me === 'b' ? 'level_b' : 'level_a';
     var before = Number((S.room && S.room[key]) || 0);
+    var beforeLv = Number((S.room && S.room[lvKey]) || 1);
     var isNew = G.score > before;
-    if (isNew && S.room) {
-      S.room[key] = G.score;
+    var lvNew = G.lv > beforeLv;
+    sfxFanfare(isNew || lvNew);    /* 최고기록·최고 레벨 갱신이면 더 길게 */
+    if ((isNew || lvNew) && S.room) {
+      if (isNew) S.room[key] = G.score;
+      if (lvNew) S.room[lvKey] = G.lv;
       var upd = {};
-      upd[key] = G.score;
+      upd[key] = Math.max(before, G.score);
+      upd[lvKey] = Math.max(beforeLv, G.lv);
       sb.from('couple_rooms').update(upd).eq('room_code', S.code).then(function (r) {
-        if (r && r.error) toast('최고점 저장 실패: ' + r.error.message);
+        if (r && r.error && /level_[ab]/i.test(r.error.message || '')) {
+          /* level 컬럼이 아직 없는 DB 에서도 점수는 저장 */
+          var slim = {};
+          slim[key] = Math.max(before, G.score);
+          sb.from('couple_rooms').update(slim).eq('room_code', S.code).then(function () {}, function () {});
+        } else if (r && r.error) {
+          toast('최고점 저장 실패: ' + r.error.message);
+        }
       }, function () {});
     }
-    $('#gameOverTitle').textContent = isNew ? '🎉 신기록!' : '한 판 끝!';
+    $('#gameOverTitle').textContent = (isNew || lvNew) ? '🎉 신기록!' : '한 판 끝!';
     $('#gameOverScore').textContent = fmtNum(G.score);
+    var lvLine = $('#gameOverLv');
+    if (lvLine) {
+      lvLine.textContent = 'Lv.' + G.lv + ' 도달' + (lvNew ? ' · 최고 레벨 갱신!' : (beforeLv > 1 ? ' · 최고 Lv.' + beforeLv : ''));
+    }
     var msg;
     var mine = Number((S.room && S.room[key]) || 0);
     var other = Number((S.room && S.room[S.me === 'b' ? 'score_a' : 'score_b']) || 0);
@@ -5773,6 +6704,40 @@
   function bindGame() {
     var board = $('#gameBoard');
     if (!board) return;
+    /* 🎵 iOS 사파리: 게임 화면 첫 터치(블록·버튼)에서 AudioContext 잠금을 푼다 */
+    var ov = $('#gameOv');
+    if (ov) {
+      ['pointerdown', 'touchstart', 'click'].forEach(function (ev) {
+        ov.addEventListener(ev, function () { sndUnlock(); }, { passive: true });
+      });
+    }
+    var bgmBtn = $('#sndBgm'), sfxBtn = $('#sndSfx');
+    if (bgmBtn) bgmBtn.addEventListener('click', function () {
+      SND.bgmOn = !SND.bgmOn;
+      sndSavePrefs(); updateSndBtns(); sndUnlock();
+      if (SND.bgmOn) {
+        if (G.on && G.started) bgmStart();
+        sfxFloat('🎵 배경음 켜짐', 'hint');
+      } else {
+        bgmStop(false);
+        sfxFloat('🔇 배경음 꺼짐', 'hint');
+      }
+    });
+    if (sfxBtn) sfxBtn.addEventListener('click', function () {
+      SND.sfxOn = !SND.sfxOn;
+      sndSavePrefs(); updateSndBtns(); sndUnlock();
+      if (SND.sfxOn) sfxSwap();
+      sfxFloat(SND.sfxOn ? '🔊 효과음 켜짐' : '🔈 효과음 꺼짐', 'hint');
+    });
+    /* 앱을 숨기면 배경음을 멈추고, 돌아오면 게임 중일 때만 다시 켠다 */
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) {
+        if (SND.playing) bgmStop(false);
+      } else if (SND.bgmOn && G.on && G.started) {
+        sndUnlock();
+        bgmStart();
+      }
+    });
     board.addEventListener('pointerdown', function (e) {
       if (!G.on || !G.started || G.busy) return;
       var i = gIdxFromPoint(e.clientX, e.clientY);

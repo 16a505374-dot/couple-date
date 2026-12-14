@@ -1046,3 +1046,159 @@ body.kb-open .reply-bar{padding-bottom:6px}
 .msg .quote.gone{font-style:italic;opacity:.74}
 .msg.flash .col .bubble{animation:msgFlash .6s ease 2}
 @keyframes msgFlash{0%,100%{box-shadow:0 0 0 0 rgba(255,215,110,0)}50%{box-shadow:0 0 0 3px rgba(255,215,110,.95)}}
+
+/* ══════════════════════════════════════════════════
+   v42 — ☀️ 동네 실시간 날씨 · 🎮 팡! 슬라이드/이펙트/사운드 · 🗓️ 약속 색상
+   ══════════════════════════════════════════════════ */
+
+/* ── ☀️ 「우리」 탭: 오늘 우리 동네 날씨 ── */
+#weatherCard{margin:12px 16px 0}
+.wx-card{background:#fff;border:1px solid #ffe1e9;border-radius:20px;padding:12px 13px;box-shadow:var(--shadow)}
+.wx-head{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.wx-head b{font-size:13.5px;font-weight:900;letter-spacing:-.35px;color:#3a2b33}
+.wx-fresh{margin-left:auto;flex:none;font-size:10.5px;font-weight:900;color:#c24d74;
+  background:#fff2f6;border:1px solid #ffdbe5;border-radius:999px;padding:5px 9px;letter-spacing:-.2px}
+.wx-fresh.on{color:#8a6a75;background:#f7f3f5;border-color:#ece4e7}
+.wx-fresh:active{transform:scale(.96)}
+.wx-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 1px;border-top:1px dashed #f7e7ec}
+.wx-row:first-of-type{border-top:none}
+.wx-row.unset{padding-bottom:6px}
+.wx-em{flex:none;width:32px;height:32px;border-radius:11px;background:#fff6f9;border:1px solid #ffe6ee;
+  display:grid;place-items:center;font-size:17px;line-height:1}
+.wx-who{flex:1;min-width:0}
+.wx-who b{display:block;font-size:13px;font-weight:900;color:#33272c;letter-spacing:-.3px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wx-who span{display:block;font-size:10.5px;font-weight:800;color:#a08d95;margin-top:1px}
+.wx-main{margin-left:auto;display:flex;align-items:baseline;gap:5px}
+.wx-main b{font-size:22px;font-weight:900;color:#1f2937;letter-spacing:-1px;line-height:1}
+.wx-main .wx-ico{font-size:15px;line-height:1}
+.wx-main .wx-tx{font-size:11px;font-weight:800;color:#7c6a72;letter-spacing:-.2px}
+.wx-meta{flex:0 0 100%;display:flex;gap:8px;justify-content:flex-end;
+  font-size:10.5px;font-weight:800;color:#948089;margin-top:-1px}
+.wx-meta .wx-pop{color:#3b82f6}
+.wx-set{flex:none;font-size:10.5px;font-weight:900;color:#c24d74;background:#fff2f6;
+  border:1px solid #ffdbe5;border-radius:999px;padding:6px 10px}
+.wx-set:active{transform:scale(.96)}
+.wx-wait{flex:none;font-size:11px;font-weight:800;color:#b7a7ae}
+.wx-empty{display:block;width:100%;text-align:left;padding:11px 12px;border-radius:14px;
+  background:linear-gradient(135deg,#fff8fb,#fff2f6);border:1px dashed #ffd3e2}
+.wx-empty b{display:block;font-size:12.5px;font-weight:900;color:#c24d74}
+.wx-empty span{display:block;margin-top:3px;font-size:11px;line-height:1.45;font-weight:700;color:#9a7c87}
+.wx-empty:active{transform:scale(.995)}
+.wx-foot{margin-top:7px;font-size:10px;font-weight:700;color:#b3a3aa;letter-spacing:-.1px}
+/* 설정 시트의 동네 드롭다운 */
+.sheet .f .wx-sel{width:100%;border:1.5px solid var(--line);border-radius:12px;padding:11px 12px;
+  font-size:14px;font-weight:700;background:#fbfcfd;color:#2b3440;font-family:inherit;appearance:none;
+  background-image:linear-gradient(45deg,transparent 50%,#98a2b3 50%),linear-gradient(135deg,#98a2b3 50%,transparent 50%);
+  background-position:calc(100% - 17px) 18px,calc(100% - 12px) 18px;background-size:5px 5px,5px 5px;background-repeat:no-repeat}
+
+/* ── 🎮 팡! 사운드 토글 ── */
+.game-top .gt-snd{margin-left:auto;display:flex;gap:5px}
+.game-top .game-x{margin-left:6px}
+.snd-btn{font-size:10.5px;font-weight:900;color:#fff;letter-spacing:-.2px;
+  background:rgba(255,255,255,.17);border:1px solid rgba(255,255,255,.24);border-radius:999px;padding:6px 9px;white-space:nowrap}
+.snd-btn.off{color:rgba(255,255,255,.55);background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.13)}
+.snd-btn:active{transform:scale(.95)}
+
+/* ── 🎮 매치 순간 반짝임 파티클 ── */
+.game-fx{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden}
+.fx-p{position:absolute;transform:translate(-50%,-50%);line-height:1;
+  animation:fxBurst .6s ease-out forwards;will-change:transform,opacity}
+@keyframes fxBurst{0%{opacity:0;transform:translate(-50%,-50%) scale(.4)}
+  18%{opacity:1}68%{opacity:1}
+  100%{opacity:0;transform:translate(calc(-50% + var(--tx,0px)),calc(-50% + var(--ty,0px))) scale(1.2)}}
+.fx-ring{position:absolute;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;
+  border:2px solid rgba(255,255,255,.9);box-shadow:0 0 14px rgba(255,215,110,.85);
+  animation:fxRing .55s ease-out forwards}
+@keyframes fxRing{0%{transform:scale(.35);opacity:.95}100%{transform:scale(3.4);opacity:0}}
+
+/* ── 🎮 블록이 실제로 미끄러지는 이모지 이동 ── */
+.gb .gb-em{display:inline-block;transform-origin:center;will-change:transform}
+
+/* ── 🎮 떠오르는 글자 (+30 · COMBO x2! · 안내) ── */
+.game-float{display:flex;flex-direction:column;align-items:center;gap:1px;z-index:3}
+.game-float .fl{animation:flUp .85s ease forwards;display:inline-block;font-size:17px;white-space:nowrap}
+.game-float .fl-score{font-size:22px;font-weight:900;color:#ffe08a;letter-spacing:-.8px}
+.game-float .fl-combo{font-size:20px;font-weight:900;color:#ffb3d0;letter-spacing:-.6px}
+.game-float .fl-pop{font-size:16px;font-weight:900;color:#fff}
+.game-float .fl-hint{font-size:12.5px;font-weight:800;color:rgba(255,255,255,.86);letter-spacing:-.2px}
+@keyframes flUp{0%{transform:translate(var(--dx,0px),12px) scale(.8);opacity:0}
+  25%{transform:translate(var(--dx,0px),0) scale(1.06);opacity:1}
+  100%{transform:translate(var(--dx,0px),-34px) scale(1);opacity:0}}
+.game-panel{z-index:4}
+
+/* ── 📅 다이어리 달력: 주말 숫자 색 ── */
+#v-diary .cal-dow span:first-child{color:#e11d48;font-weight:900}
+#v-diary .cal-dow span:last-child{color:#2563eb;font-weight:900}
+.dy-cell .dy-num{font-weight:800}
+.dy-cell.sun .dy-num{color:#e11d48}
+.dy-cell.sat .dy-num{color:#2563eb}
+.dy-cell.sel.sun .dy-num,.dy-cell.sel.sat .dy-num{color:#c2185b}
+.dy-cell.out .dy-num{color:#d8cfc6}
+.dy-cell.has-plan{background:var(--pl-soft,#fff0f3)}
+
+/* ── 🗓️ 약속 색상 태그 ── */
+.plan-card{border-left:4px solid var(--pc,#ef4b78)}
+.plan-card[data-color="pink"]{--pc:#ef4b78;--pc-soft:#ffe9ef;--pc-dark:#b8164a}
+.plan-card[data-color="blue"]{--pc:#3b82f6;--pc-soft:#e8f1ff;--pc-dark:#1d4ed8}
+.plan-card[data-color="mint"]{--pc:#10b981;--pc-soft:#e3f8f0;--pc-dark:#047857}
+.plan-card[data-color="amber"]{--pc:#f59e0b;--pc-soft:#fff4dc;--pc-dark:#a16207}
+.plan-card[data-color="purple"]{--pc:#8b5cf6;--pc-soft:#f2ecff;--pc-dark:#6d28d9}
+.plan-card[data-color="orange"]{--pc:#f97316;--pc-soft:#ffefe3;--pc-dark:#c2410c}
+.plan-card .pc-date{background:var(--pc-soft,#fff3e6)}
+.plan-card .pc-date b{color:var(--pc-dark,#b45309)}
+.plan-card .pc-date span{color:var(--pc,#c08a5a);opacity:.9}
+.plan-card .pc-dd{color:var(--pc-dark,#c2185b);background:var(--pc-soft,#fff0f4)}
+.plan-card .pc-dd.today{background:#ffe08a;color:#7a3d00}
+.pc-tag{flex:none;font-size:9.5px;font-weight:900;letter-spacing:-.2px;
+  color:var(--pc-dark,#b8164a);background:var(--pc-soft,#ffe9ef);border-radius:999px;padding:2px 7px}
+.pc-palette{display:flex;gap:11px;margin-top:6px;padding:2px}
+.pc-sw{width:30px;height:30px;border-radius:50%;background:var(--sw,#ef4b78);position:relative;
+  box-shadow:inset 0 0 0 2px rgba(255,255,255,.75)}
+.pc-sw.on{box-shadow:0 0 0 2.5px #fff,0 0 0 5px var(--sw,#ef4b78)}
+.pc-sw.on::after{content:'✓';position:absolute;inset:0;display:grid;place-items:center;
+  color:#fff;font-size:13px;font-weight:900;text-shadow:0 1px 2px rgba(0,0,0,.35)}
+.pc-sw:active{transform:scale(.93)}
+
+/* ── 🎮 Lv. 표시 · 다음 레벨 게이지 ── */
+.game-lv{display:flex;align-items:center;gap:7px;flex:none;padding:0 2px}
+.gl-badge{flex:none;font-size:11.5px;font-weight:900;color:#4a1d33;letter-spacing:-.3px;
+  background:linear-gradient(135deg,#ffe08a,#ffb347);padding:4px 9px;border-radius:999px;
+  box-shadow:0 8px 18px -14px rgba(255,179,71,.95)}
+.gl-mult{flex:none;font-size:10px;font-weight:900;color:#ffd76e;letter-spacing:-.2px}
+.gl-bar{flex:1;height:8px;border-radius:999px;background:rgba(255,255,255,.16);
+  border:1px solid rgba(255,255,255,.14);overflow:hidden}
+.gl-bar i{display:block;height:100%;width:0%;border-radius:999px;
+  background:linear-gradient(90deg,#ffd76e,#ff9d6b);transition:width .35s ease;
+  box-shadow:0 0 10px rgba(255,215,110,.65)}
+.gl-next{flex:none;font-size:10px;font-weight:900;color:rgba(255,255,255,.75);letter-spacing:-.2px}
+.game-panel .gp-lv{font-size:11px;line-height:1.55;color:rgba(255,255,255,.7);margin:0 0 2px}
+.game-panel .gp-lv b{color:#ffd76e}
+.game-panel .go-lv{font-size:12px;font-weight:900;color:#ffd76e;margin:0 0 2px;letter-spacing:-.2px}
+
+/* ── 🎉 LEVEL UP 연출 ── */
+.lvup{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);z-index:6;
+  display:flex;flex-direction:column;align-items:center;gap:2px;pointer-events:none;
+  animation:lvPop 1.4s ease forwards}
+.lvup .lv-em{font-size:40px;line-height:1;animation:lvEm .7s ease}
+.lvup b{font-size:26px;font-weight:900;letter-spacing:-1px;color:#ffd76e;
+  text-shadow:0 4px 18px rgba(0,0,0,.6),0 0 22px rgba(255,215,110,.75)}
+.lvup .lv-sub{font-size:12px;font-weight:900;color:#fff;background:rgba(0,0,0,.36);
+  padding:5px 11px;border-radius:999px;letter-spacing:-.2px}
+@keyframes lvPop{0%{opacity:0;transform:translateY(-50%) scale(.7)}
+  14%{opacity:1;transform:translateY(-50%) scale(1.08)}
+  24%{transform:translateY(-50%) scale(1)}
+  78%{opacity:1}100%{opacity:0;transform:translateY(-62%) scale(1)}}
+@keyframes lvEm{0%,100%{transform:rotate(0) scale(1)}40%{transform:rotate(-14deg) scale(1.2)}70%{transform:rotate(12deg) scale(1.1)}}
+
+/* ── 🎯 특수 블록 (줄무늬 · 별) ── */
+.gb.sp-row,.gb.sp-col{background:rgba(255,255,255,.24);box-shadow:inset 0 0 0 2px rgba(255,255,255,.65)}
+.gb.sp-row::after,.gb.sp-col::after{content:'';position:absolute;border-radius:6px;
+  background:repeating-linear-gradient(90deg,rgba(255,255,255,.9) 0 3px,transparent 3px 7px);opacity:.6}
+.gb.sp-row::after{inset:45% 8%;height:4px;background:rgba(255,255,255,.85)}
+.gb.sp-col::after{inset:8% 45%;width:4px;background:rgba(255,255,255,.85)}
+.gb.sp-star{background:radial-gradient(circle at 30% 30%,rgba(255,255,255,.45),rgba(255,214,110,.35));
+  box-shadow:inset 0 0 0 2px rgba(255,215,110,.9),0 0 14px rgba(255,215,110,.5)}
+.gb.sp-star::after{content:'✨';position:absolute;right:1px;bottom:0;font-size:9px;line-height:1}
+.gb.made{animation:gbMade .34s ease}
+@keyframes gbMade{0%{transform:scale(.4);filter:brightness(2)}60%{transform:scale(1.16)}100%{transform:scale(1)}}

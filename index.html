@@ -8,13 +8,13 @@
 <title>토끼와 흑곰</title>
 <meta name="description" content="둘만 쓰는 커플 데이트 앱 — 톡, 사진 피드, 생리 주기 캘린더, 여행 자석 지도">
 <link rel="manifest" href="manifest.json">
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=41">
-<link rel="icon" href="favicon-32.png?v=41" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=42">
+<link rel="icon" href="favicon-32.png?v=42" sizes="32x32">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="토끼와 흑곰">
-<link rel="stylesheet" href="style.css?v=41">
+<link rel="stylesheet" href="style.css?v=42">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 </head>
 <body data-tab="home">
@@ -25,7 +25,7 @@
   <!-- ══════════ 입장 게이트 ══════════ -->
   <section id="gate" hidden>
     <div class="g-logo">
-      <img src="icon-192.png?v=41" alt="">
+      <img src="icon-192.png?v=42" alt="">
       <h1>토끼와 흑곰</h1>
       <p class="g-sub">우리 방 코드와 PIN만 알면<br>둘만의 공간이 열려요</p>
     </div>
@@ -71,6 +71,10 @@
     <!-- ══════════ 홈 ══════════ -->
     <section id="v-home" class="view on">
       <div id="ddayCard"></div>
+
+      <!-- ☀️ 오늘 우리 동네 날씨 (v42) -->
+      <div id="weatherCard"></div>
+
       <div class="stat-row">
         <button type="button" class="stat s1" data-jump="chat"><b id="stMsgs">0</b><span>주고받은 톡</span></button>
         <button type="button" class="stat s2" data-jump="feed"><b id="stPhotos">0</b><span>함께한 사진</span></button>
@@ -282,21 +286,33 @@
     <div class="game-shell">
       <div class="game-top">
         <span class="gt-title">🎮 토끼와 흑곰 팡!</span>
+        <div class="gt-snd">
+          <button type="button" class="snd-btn" id="sndBgm" aria-pressed="true" aria-label="배경음 켜기/끄기">🎵 BGM</button>
+          <button type="button" class="snd-btn" id="sndSfx" aria-pressed="true" aria-label="효과음 켜기/끄기">🔊 효과음</button>
+        </div>
         <button type="button" class="game-x" id="gameClose" aria-label="게임 닫기">✕</button>
       </div>
       <div class="game-hud">
         <div class="gh"><b id="gameScore">0</b><span>점수</span></div>
-        <div class="gh"><b id="gameMoves">25</b><span id="gameMovesLb">남은 수</span></div>
+        <div class="gh"><b id="gameMoves">30</b><span id="gameMovesLb">남은 수</span></div>
         <div class="gh"><b id="gameCombo">x1</b><span>콤보</span></div>
+      </div>
+      <div class="game-lv">
+        <span class="gl-badge" id="gameLv">Lv.1</span>
+        <span class="gl-mult" id="gameMult">x1.0</span>
+        <div class="gl-bar" role="progressbar" aria-label="다음 레벨까지"><i id="gameLvBar"></i></div>
+        <span class="gl-next" id="gameLvNext">500점 더!</span>
       </div>
       <div class="game-stage">
         <div class="game-board" id="gameBoard" role="grid" aria-label="7 곱하기 7 퍼즐판"></div>
+        <div class="game-fx" id="gameFx" aria-hidden="true"></div>
         <div class="game-float" id="gameFloat" aria-live="polite"></div>
         <div class="game-panel" id="gameStart">
           <p class="gp-em">🐰🐻</p>
           <h3>토끼와 흑곰 팡!</h3>
           <p class="gp-sub">같은 블록 3개를 가로·세로로 맞춰 터뜨려요.<br>블록을 손가락으로 밀거나, 두 칸을 차례로 톡!</p>
-          <button type="button" class="gs-btn" data-mode="moves">⏱ 25수 도전</button>
+          <p class="gp-sub gp-lv">🎉 레벨이 올라갈 때마다 <b>이동 +10~15회</b>가 채워지고 점수 배율도 올라가요.<br>4개를 맞추면 <b>줄무늬 폭탄</b>, 5개·ㄱ자는 <b>별 폭탄</b>이 생겨요!</p>
+          <button type="button" class="gs-btn" data-mode="moves">⏱ 30수 도전</button>
           <button type="button" class="gs-btn alt" data-mode="time">⚡ 60초 타임어택</button>
           <p class="gp-best" id="gameBest"></p>
         </div>
@@ -304,6 +320,7 @@
           <p class="gp-em">✨</p>
           <h3 id="gameOverTitle">한 판 끝!</h3>
           <p class="go-score"><b id="gameOverScore">0</b><span>점</span></p>
+          <p class="go-lv" id="gameOverLv"></p>
           <p class="go-msg" id="gameOverMsg"></p>
           <div class="go-board" id="gameOverBoard"></div>
           <button type="button" class="gs-btn" id="gameAgain">한 판 더!</button>
@@ -335,8 +352,8 @@
   </div>
 </div>
 
-<script src="stickers.js?v=41"></script>
-<script src="korea-map.js?v=41"></script>
-<script src="app.js?v=41"></script>
+<script src="stickers.js?v=42"></script>
+<script src="korea-map.js?v=42"></script>
+<script src="app.js?v=42"></script>
 </body>
 </html>
