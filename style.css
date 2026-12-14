@@ -499,6 +499,10 @@ body[data-tab="chat"] .nav button.on{color:#3d5164}
 
 /* 톡 입력창에 커서가 들어가 키보드가 올라오면 — 하단 탭바를 감추고 입력창을 키보드 바로 위에 붙인다 */
 body.kb-open .nav{display:none}
+/* 키보드가 올라오면 보이는 영역(--app-top ~ --app-h)에만 앱을 고정한다.
+   이렇게 해야 iOS 가 문서를 밀어 올려도 입력창이 상태바 쪽으로 잘려 올라가거나
+   키보드 위에 흰 공백이 생기지 않는다. */
+body.kb-open #app{position:fixed;left:0;right:0;top:var(--app-top,0px);height:var(--app-h,100dvh);margin-top:0;margin-bottom:0}
 body.kb-open .chat-input{padding-bottom:8px}
 body.kb-open .tray{max-height:26vh}
 body.kb-open #v-chat .chat-scroll{padding-bottom:2px}
@@ -546,6 +550,11 @@ body[data-tab="map"] .nav button.on{color:var(--blue)}
 .sheet .acts .ok{background:var(--rose);color:#fff}
 .sheet .acts .no{background:#f2f4f6;color:var(--sub)}
 .sheet .acts .danger{background:#fff0f0;color:#e0393e}
+/* 주기 날짜 시트 — 시작일·종료일 두 버튼 + 닫기 */
+.sheet .acts.wrap{flex-wrap:wrap}
+.sheet .acts.wrap button{flex:1 1 47%;font-size:13.5px;padding:12px 6px;letter-spacing:-.3px;white-space:nowrap}
+.sheet .acts.wrap .no{flex:1 1 100%}
+.sheet .acts .end{background:#fff0f6;color:#c8345f}
 .city-detail .cd-head{display:flex;align-items:center;gap:10px;margin-bottom:14px}
 .city-detail .cd-head .em{font-size:26px}
 .city-detail .cd-head b{font-size:18px}

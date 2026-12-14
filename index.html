@@ -101,7 +101,9 @@
       <div class="chat-input">
         <button class="sticker-btn" id="stickerBtn" aria-label="이모티콘">😊</button>
         <button class="sticker-btn" id="chatPhotoBtn" aria-label="사진 보내기">📷</button>
-        <input id="chatInput" placeholder="메시지를 입력하세요" autocomplete="off">
+        <input id="chatInput" name="chat_message" type="text" placeholder="메시지를 입력하세요"
+               autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="true"
+               enterkeyhint="send" aria-autocomplete="none">
         <button class="send" id="chatSend" aria-label="전송">↑</button>
       </div>
       <input type="file" id="chatPhotoFile" accept="image/*" hidden>

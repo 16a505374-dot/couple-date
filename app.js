@@ -933,9 +933,14 @@
     if (on === kbOpen) { if (!on) fitAppHeight(); return; }
     kbOpen = on;
     body.classList.toggle('kb-open', on);
-    /* 키보드가 내려가면 화면 높이를 원래대로 되돌린다 — 예전엔 이 값이 남아
+    /* 키보드가 내려가면 화면 높이·위치를 원래대로 되돌린다 — 예전엔 이 값이 남아
        앱이 화면보다 길어지고 아래에 빈 시트가 비치는 일이 있었다. */
-    if (!on) { root.style.removeProperty('--app-h'); fitAppHeight(); }
+    if (!on) {
+      root.style.removeProperty('--app-h');
+      root.style.removeProperty('--app-top');
+      fitAppHeight();
+      if ((window.scrollY || 0) > 0) window.scrollTo(0, 0);
+    }
   }
   function applyKeyboardLayout() {
     kbRaf = 0;
@@ -951,9 +956,18 @@
     /* 키보드가 올라오면 보이는 화면 높이가 확 줄어든다 — 그때만 탭바를 감춘다 */
     if (vv.height > kbBaseH - 120) { kbSetOpen(false); return; }
     kbSetOpen(true);
-    /* 아이폰이 입력창을 보여주려고 화면을 밀어 올렸으면 그만큼 더 길게 잡아 맨 아래를 키보드에 맞춘다 */
-    var h = Math.round(vv.height + (vv.offsetTop || 0));
+    /* 아이폰이 입력창을 보여주려고 문서를 밀어 올리면 앱이 위로 잘려 올라가고
+       아래에 흰 공백이 생긴다 — 문서 스크롤을 먼지고, 보이는 영역에 정확히 고정한다. */
+    var scrolled = Math.round(window.scrollY || 0);
+    if (scrolled !== 0) {
+      window.scrollTo(0, 0);
+      /* 스크롤이 되돌아간 뒤 위치를 다시 한 번 맞춘다 */
+      setTimeout(queueKeyboardLayout, 60);
+    }
+    var top = Math.max(0, Math.round(vv.offsetTop || 0));
+    var h = Math.round(vv.height || 0);
     if (h > 0) root.style.setProperty('--app-h', h + 'px');
+    root.style.setProperty('--app-top', top + 'px');
   }
   function queueKeyboardLayout() {
     if (kbRaf) return;
@@ -1331,6 +1345,14 @@
     if (m.kind === 'text' || !m.kind) {
       var fd = el('div', 'g-field');
       inp = el('input', 'g-input');
+      /* iOS 키보드가 주소·연락처 칸으로 오인해 '자동 완성 연락처'를 띄우지 않게 */
+      inp.type = 'text';
+      inp.name = 'chat_message_edit';
+      inp.setAttribute('autocomplete', 'off');
+      inp.setAttribute('autocorrect', 'off');
+      inp.setAttribute('autocapitalize', 'off');
+      inp.setAttribute('spellcheck', 'true');
+      inp.setAttribute('enterkeyhint', 'send');
       inp.value = m.text || '';
       inp.placeholder = '수정할 내용을 입력하세요';
       fd.appendChild(inp);
@@ -1934,19 +1956,68 @@
         : '💗 둘만의 밤을 남겼어요. 피임한 날이면 🛡️ 피임했어요를 골라 주세요.'));
     }
 
-    var acts = el('div', 'acts');
-    var ok = el('button', 'ok', '이 날을 생리 시작일로');
+    var acts = el('div', 'acts wrap');
+    var ok = el('button', 'ok', '🌸 이 날을 생리 시작일로');
     ok.type = 'button';
     ok.addEventListener('click', async function () {
       await saveCycle({ last_period: ds });
       closeSheet();
     });
+    /* 종료일 — 최근 시작일부터 이 날까지를 실제 생리일로 한 번에 채운다 */
+    var endBtn = el('button', 'end', '🌸 이 날을 생리 종료일로');
+    endBtn.type = 'button';
+    endBtn.addEventListener('click', function () { setPeriodEnd(ds); });
     var no = el('button', 'no', '닫기');
     no.type = 'button';
     no.addEventListener('click', closeSheet);
-    acts.appendChild(ok); acts.appendChild(no);
+    acts.appendChild(ok); acts.appendChild(endBtn); acts.appendChild(no);
     body.appendChild(acts);
     openSheet();
+  }
+
+  /* 🌸 종료일로 정할 때의 시작일 — 고른 날부터 거슬러 올라가 가장 가까운
+     생리 기록(연속된 날들의 첫날) 또는 마지막 생리 시작일(last_period)을 쓴다. */
+  function periodStartForEnd(ds) {
+    var map = periodMap();
+    var lp = (S.room && S.room.last_period) || '';
+    var cand = '', cur = ds;
+    for (var i = 0; i < 400 && cur; i++) {
+      if (map[cur]) { cand = cur; break; }
+      cur = addDays(cur, -1);
+    }
+    if (cand) {
+      for (var j = 0; j < 10; j++) {
+        var prev = addDays(cand, -1);
+        if (prev && map[prev]) cand = prev; else break;
+      }
+    }
+    if (lp && lp <= ds && (!cand || lp > cand)) cand = lp;
+    return cand;
+  }
+  function shortMD(ds) {
+    var d = parseYMD(ds);
+    return d ? ((d.getMonth() + 1) + '/' + d.getDate()) : ds;
+  }
+  /* 🌸 이 날을 생리 종료일로 — 시작일부터 고른 날까지 실제 생리일로 채운다 */
+  async function setPeriodEnd(ds) {
+    if (String(ds) > todayStr()) { toast('아직 오지 않은 날은 생리 종료일로 정할 수 없어요'); return; }
+    var start = periodStartForEnd(ds);
+    if (!start) {
+      toast('먼저 생리 시작일이 필요해요 — 시작한 날을 눌러 「이 날을 생리 시작일로」를 골라 주세요');
+      return;
+    }
+    var span = dayDiff(start, ds) + 1;
+    if (!(span > 0)) { toast('생리 종료일은 시작일보다 앞설 수 없어요'); return; }
+    var map = Object.assign({}, periodMap());
+    var cur = start;
+    for (var i = 0; i < span; i++) { map[cur] = true; cur = addDays(cur, 1); }
+    var patch = { period_days: map };
+    if (span >= 2 && span <= 7) patch.period_len = span;
+    var saved = await saveCycle(patch, { silent: true });
+    if (!saved) return;
+    openDaySheet(ds);
+    toast('🌸 ' + shortMD(start) + '~' + shortMD(ds) + ' ' + span + '일을 생리 기간으로 채웠어요'
+      + (patch.period_len ? ' · 생리 기간 ' + patch.period_len + '일로 저장' : ''));
   }
 
   async function togglePeriodDay(ds, on) {
