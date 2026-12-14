@@ -101,6 +101,8 @@ var document = {
   querySelector: function () { return null; }
 };
 function __fireDoc(ev) { var l = __docH[ev] || []; for (var i = 0; i < l.length; i++) l[i]({ type: ev }); }
+function __fireDocTarget(ev, target) { var l = __docH[ev] || []; for (var i = 0; i < l.length; i++) l[i]({ type: ev, target: target }); }
+function __fakeBtn() { return { closest: function (sel) { return sel.indexOf('#sndBgm') >= 0 ? this : null; } }; }
 function __setHidden(h) { document.hidden = h; __fireDoc('visibilitychange'); }
 var window = {
   AudioContext: FakeCtx,
@@ -319,12 +321,25 @@ ok(c.eval("SND.kickPending") is False, '7) 그 제스처 뒤에는 기다림을 
 ok(c.eval("SND.playing") is True and c.eval("__activeIntervals()") == 1, '7) 깨우는 동안 BGM 은 끊기지 않고 하나')
 
 
-# ══════════ 8. 이벤트 바인딩 확인 ══════════
+# ══════════ 8. 🔇 버튼을 누른 제스처는 BGM 을 먼저 켜지 않는다 ══════════
+c = fresh()
+c.eval("__AC.allowResume = true; __game(true, true); sndUnlock();")
+drain(c)
+c.eval("SND.playing = false; if (SND.timer) { clearInterval(SND.timer); SND.timer = null; }")
+c.eval("__fireDocTarget('pointerdown', __fakeBtn());")
+drain(c)
+ok(c.eval("SND.playing") is False, '8) 🔇 버튼 제스처에서는 BGM 을 먼저 켜지 않는다')
+c.eval("__fireDoc('pointerdown');")
+drain(c)
+ok(c.eval("SND.playing") is True, '8) 일반 터치에서는 BGM 이 되살아난다')
+
+
+# ══════════ 9. 이벤트 바인딩 확인 ══════════
 c = fresh()
 for ev in ('pointerdown', 'touchstart', 'keydown', 'visibilitychange'):
-    ok(c.eval("(__docH[%s] || []).length" % json.dumps(ev)) >= 1, '8) document 에 %s 리스너' % ev)
+    ok(c.eval("(__docH[%s] || []).length" % json.dumps(ev)) >= 1, '9) document 에 %s 리스너' % ev)
 for ev in ('pagehide', 'pageshow', 'focus'):
-    ok(c.eval("(__winH[%s] || []).length" % json.dumps(ev)) >= 1, '8) window 에 %s 리스너' % ev)
+    ok(c.eval("(__winH[%s] || []).length" % json.dumps(ev)) >= 1, '9) window 에 %s 리스너' % ev)
 
 
 # ══════════ 결과 ══════════

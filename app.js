@@ -6273,8 +6273,12 @@
     if (running && sndWantBgm() && !SND.playing) bgmStart();
   }
   /* 제스처(pointerdown·touchstart·keydown): 상태가 running 이 아니면 매번 다시 깨운다 */
-  function sndGesture() {
+  function sndGesture(e) {
     if (!SND.ctx) return;                 /* 아직 소리를 한 번도 안 쓴 화면이면 만들지 않는다 */
+    var t = e && e.target;
+    if (t && t.closest && t.closest('#sndBgm, #sndSfx')) {
+      return;   /* 🔇 버튼은 제 핸들러가 직접 깨우고 끄므로 여기서 BGM 을 먼저 켜지 않는다 */
+    }
     if (SND.kickPending) {
       /* iOS 는 돌아온 뒤 상태를 running 이라고 해 놓고 실제로는 조용히 죽여 두기도 한다.
          복귀 후 첫 제스처에서는 상태와 상관없이 resume + 무음 버퍼로 한 번 더 깨운다. */
