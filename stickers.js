@@ -6,3 +6,7 @@ const STICKER_LIST = [
   ["night","굿나잇"],["sulk","삐짐"],["thump","심쿵"],["lol","ㅋㅋㅋ"]
 ];
 const STICKER_MAP = Object.fromEntries(STICKER_LIST);
+
+/* 전역 노출 (classic script) */
+window.STICKER_SVG = STICKER_SVG;
+window.STICKER_LIST = STICKER_LIST;
