@@ -780,7 +780,7 @@
     $('#hEmoji').textContent = tab === 'home' ? (emojiOf('a') + emojiOf('b')) : m.em;
     $('#hTitle').textContent = tab === 'chat' ? (nameOf(partnerSide()) + '와의 톡') : m.title;
     if (tab === 'chat') { renderChat(true); markChatSeen(); showReactHint(); }
-    if (tab === 'feed') { renderFeed(); renderDiary(); }
+    if (tab === 'feed') { renderFeed(); }
     if (tab === 'diary') { renderDiaryTab(); }
     if (tab === 'cycle') { renderCycle(); }
     if (tab === 'map') { renderMap(); }
