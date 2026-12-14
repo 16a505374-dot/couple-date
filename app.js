@@ -140,6 +140,8 @@
     setTab('home');
     await loadAll();
     subscribe();
+    startMsgPoll();
+    updateAlertBtn();
     if (S.room.start_date) toast('다시 만나서 반가워요 💕');
     return { ok: true };
   }
@@ -196,6 +198,91 @@
     if (!r.error && r.data) { S.room = r.data; renderAll(); }
   }
 
+  /* ══════════════ 알림 & 연결 유지 ══════════════ */
+  var pollTimer = null;
+  var audioCtx = null;
+  function isAlertOn() {
+    try { return localStorage.getItem('cd_alert') !== '0'; } catch (e) { return true; }
+  }
+  function setAlertOn(v) {
+    try { localStorage.setItem('cd_alert', v ? '1' : '0'); } catch (e) {}
+    updateAlertBtn();
+  }
+  function updateAlertBtn() {
+    var b = $('#hAlert');
+    if (!b) return;
+    var on = isAlertOn();
+    b.textContent = on ? '🔔' : '🔕';
+    b.setAttribute('aria-label', on ? '톡 알림 켜짐 (누르면 끄기)' : '톡 알림 꺼짐 (누르면 켜기)');
+    b.style.opacity = on ? '1' : '0.55';
+  }
+  function playChime() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      var now = audioCtx.currentTime;
+      [660, 880].forEach(function (freq, idx) {
+        var osc = audioCtx.createOscillator();
+        var gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.001, now + idx * 0.09);
+        gain.gain.exponentialRampToValueAtTime(0.12, now + idx * 0.09 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.09 + 0.22);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(now + idx * 0.09); osc.stop(now + idx * 0.09 + 0.24);
+      });
+    } catch (e) {}
+  }
+  function notifyPartnerMsg(m) {
+    if (!m || m.sender === S.me || !isAlertOn()) return;
+    playChime();
+    try { if (navigator.vibrate) navigator.vibrate([70, 40, 70]); } catch (e) {}
+    var preview = m.kind === 'sticker' ? '귀여운 이모티콘을 보냈어요' : (m.text || '');
+    if (S.tab !== 'chat') toast('💬 ' + nickOf(m.sender) + ': ' + preview.slice(0, 28));
+    if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+      try {
+        new Notification(nickOf(m.sender) + ' · 우리 둘이 데이트', { body: preview, icon: 'icon-192.png', tag: 'cd-chat' });
+      } catch (e) {}
+    }
+  }
+  function startMsgPoll() {
+    if (pollTimer) clearInterval(pollTimer);
+    pollTimer = setInterval(function () {
+      if (!document.hidden && S.code && sb) pollNewMsgs();
+    }, 3500);
+  }
+  async function pollNewMsgs() {
+    if (!sb || !S.code) return;
+    var lastId = S.msgs.length ? S.msgs[S.msgs.length - 1].id : 0;
+    var r = await sb.from('couple_messages').select('*').eq('room_code', S.code).gt('id', lastId).order('id', { ascending: true }).limit(100);
+    if (!r.error && r.data && r.data.length) {
+      var added = [];
+      r.data.forEach(function (m) {
+        if (!S.msgs.some(function (x) { return x.id === m.id; })) { S.msgs.push(m); added.push(m); }
+      });
+      if (added.length) {
+        renderChat(true);
+        renderHome();
+        notifyPartnerMsg(added[added.length - 1]);
+      }
+    }
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && S.code) {
+      pollNewMsgs();
+      subscribe();
+    }
+  });
+  window.addEventListener('pageshow', function () {
+    if (S.code) { pollNewMsgs(); subscribe(); }
+  });
+  window.addEventListener('online', function () {
+    if (S.code) { pollNewMsgs(); subscribe(); }
+  });
+
   /* ══════════════ 실시간 ══════════════ */
   function subscribe() {
     if (S.chan) { try { sb.removeChannel(S.chan); } catch (e) {} }
@@ -206,6 +293,7 @@
         S.msgs.push(p.new);
         renderChat(true);
         renderHome();
+        notifyPartnerMsg(p.new);
       }
     })
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'couple_messages', filter: f }, function () { refetchMsgs(); })
@@ -1248,6 +1336,19 @@
     $('#btnCreate').addEventListener('click', openCreateSheet);
     $('#btnHelp').addEventListener('click', openHelp);
     $('#hSettings').addEventListener('click', openSettings);
+    $('#hAlert').addEventListener('click', function () {
+      var next = !isAlertOn();
+      setAlertOn(next);
+      if (next) {
+        playChime();
+        if ('Notification' in window && Notification.permission === 'default') {
+          try { Notification.requestPermission(); } catch (e) {}
+        }
+        toast('🔔 새 톡 알림을 켰어요');
+      } else {
+        toast('🔕 새 톡 알림을 껐어요');
+      }
+    });
 
     Array.prototype.forEach.call(document.querySelectorAll('#nav button'), function (b) {
       b.addEventListener('click', function () { setTab(b.getAttribute('data-tab')); });
