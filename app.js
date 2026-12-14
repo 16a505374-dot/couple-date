@@ -587,8 +587,8 @@
       .on('postgres_changes', { event: '*', schema: 'public', table: 'couple_map', filter: f }, function () { reloadMap(); })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'couple_rooms', filter: f }, function (p) {
         var n = (p && p.new) || {}, prev = S.room;
-        var onlyRead = !!prev && ['room_code', 'pin', 'nick_a', 'nick_b', 'start_date', 'last_period', 'cycle_len', 'period_len'].every(function (k) {
-          return n[k] == null || n[k] === prev[k];
+        var onlyRead = !!prev && ['room_code', 'pin', 'nick_a', 'nick_b', 'start_date', 'last_period', 'cycle_len', 'period_len', 'love_days'].every(function (k) {
+          return n[k] == null || JSON.stringify(n[k]) === JSON.stringify(prev[k]);
         });
         if (onlyRead) {           /* 상대가 톡을 읽은 것뿐이면 화면을 다시 그리지 않고 '1' 만 지운다 */
           S.room.last_read_a = n.last_read_a || null;
@@ -1579,6 +1579,59 @@
   }
   var PHASE_LABEL = { period: '생리 기간', ovul: '배란일', fertile: '가임기', safe: '안전한 날' };
   var PHASE_COLOR = { period: 'var(--pink)', ovul: 'var(--purple)', fertile: 'var(--orange)', safe: 'var(--mint)' };
+  /* 날짜 시트에서 보여 줄 다정한 말 (⚠️ 조심해야 하는 날 · 💚 안전한 날) */
+  var PHASE_FACE = {
+    period: '🌸 생리 기간',
+    ovul: '⚠️ 배란일 · 조심해야 하는 날',
+    fertile: '⚠️ 조심해야 하는 날(가임기)',
+    safe: '💚 비교적 안전한 날'
+  };
+
+  /* ══════════ 💗 사랑한 날 (couple_rooms.love_days) ══════════
+     { "YYYY-MM-DD": { protect: true|false } } — 기록된 날 = 사랑한 날,
+     protect = 🛡️ 피임했어요 배지. 양쪽 기기는 couple_rooms 실시간으로 맞춘다. */
+  function loveMap() {
+    var v = S.room && S.room.love_days;
+    if (!v) return {};
+    if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return {}; } }
+    if (Array.isArray(v)) {                      /* 배열로 저장된 경우도 받아 준다 */
+      var o = {};
+      v.forEach(function (d) { if (d) o[String(d).slice(0, 10)] = {}; });
+      return o;
+    }
+    return (typeof v === 'object') ? v : {};
+  }
+  function isLoveDay(ds) { return !!(loveMap()[ds]); }
+  function isLoveProtected(ds) {
+    var e = loveMap()[ds];
+    if (!e || typeof e !== 'object') return false;
+    return !!(e.protect || e.p || e.protected);
+  }
+  function loveMonthCounts(y, m) {
+    var map = loveMap(), n = 0, prot = 0, pre = y + '-' + pad2(m + 1) + '-';
+    Object.keys(map).forEach(function (k) {
+      if (String(k).indexOf(pre) === 0) { n++; if (isLoveProtected(k)) prot++; }
+    });
+    return { n: n, prot: prot };
+  }
+  function renderLoveBanner() {
+    var wrap = $('#cycLove');
+    if (!wrap) return;
+    wrap.textContent = '';
+    var nowD = new Date();
+    var y = S.calY || nowD.getFullYear(), m = (S.calY ? S.calM : nowD.getMonth());
+    var lc = loveMonthCounts(y, m);
+    if (!lc.n) {
+      var mute = el('span', 'lv-pill mute', '🤍 ' + (m + 1) + '월 사랑한 날 — 아직 없어요');
+      wrap.appendChild(mute);
+      return;
+    }
+    var pill = el('span', 'lv-pill');
+    pill.appendChild(el('span', null, '💗'));
+    pill.appendChild(el('b', null, (m + 1) + '월 사랑한 날 ' + lc.n + '번'));
+    wrap.appendChild(pill);
+    if (lc.prot) wrap.appendChild(el('span', 'lv-prot', '🛡️ ' + lc.prot));
+  }
 
   function renderCycle() {
     var hero = $('#cycHero');
@@ -1644,6 +1697,7 @@
     var today = todayStr();
     var prevDays = startDow;
     var rows = Math.ceil((startDow + daysInMonth) / 7) * 7;
+    var lmap = loveMap();
 
     for (var i = 0; i < rows; i++) {
       var dayNum = i - prevDays + 1;
@@ -1662,6 +1716,13 @@
       }
       if (ds === today) cell.classList.add('today');
       if (c && c.phase === 'period' && ds !== today) cell.classList.add('logged');
+      if (lmap[ds]) {                     /* 💗 사랑한 날 — 오른쪽 위 하트 배지 */
+        var lv = lmap[ds], prot = !!(lv && typeof lv === 'object' && (lv.protect || lv.p || lv.protected));
+        cell.classList.add('love');
+        var badge = el('span', 'love-badge' + (prot ? ' prot' : ''), prot ? '💗🛡' : '💗');
+        badge.setAttribute('aria-label', prot ? '사랑한 날 · 피임 기록 있음' : '사랑한 날');
+        cell.appendChild(badge);
+      }
       cell.addEventListener('click', (function (dateStr) {
         return function () { openDaySheet(dateStr); };
       })(ds));
@@ -1672,6 +1733,7 @@
       note.style.gridColumn = '1 / -1';
       grid.appendChild(note);
     }
+    renderLoveBanner();
   }
 
   function openDaySheet(ds) {
@@ -1680,15 +1742,44 @@
     var d = parseYMD(ds);
     body.appendChild(el('h3', null, (d.getMonth() + 1) + '월 ' + d.getDate() + '일 · ' + ['일', '월', '화', '수', '목', '금', '토'][d.getDay()] + '요일'));
     var c = cycleCalc(ds);
+    var phase = el('p', 'day-phase');
     if (c) {
-      var p = el('p', null, '이 날은 「' + PHASE_LABEL[c.phase] + '」 (주기 ' + c.cycleDay + '일차)');
-      p.style.cssText = 'font-size:13.5px;color:#6b7684;margin:0 0 14px';
-      body.appendChild(p);
+      phase.textContent = PHASE_FACE[c.phase] + '  ›  주기 ' + c.cycleDay + '일차';
+      phase.style.color = PHASE_COLOR[c.phase];
     } else {
-      var p2 = el('p', null, '아직 주기 기록 범위 밖이에요');
-      p2.style.cssText = 'font-size:13.5px;color:#6b7684;margin:0 0 14px';
-      body.appendChild(p2);
+      phase.textContent = '아직 주기 기록 범위 밖이에요';
+      phase.style.color = '#9aa4b1';
     }
+    body.appendChild(phase);
+
+    /* 💗 사랑한 날 토글 */
+    var on = isLoveDay(ds), prot = isLoveProtected(ds);
+    var card = el('button', 'love-card' + (on ? ' on' : ''));
+    card.type = 'button';
+    card.setAttribute('aria-pressed', on ? 'true' : 'false');
+    card.appendChild(el('span', 'lc-em', on ? '💗' : '🤍'));
+    var tx = el('span', 'lc-tx');
+    tx.appendChild(el('b', null, on ? '사랑한 날 · 기록됨' : '사랑한 날'));
+    tx.appendChild(el('span', null, on ? '이 날을 둘만의 밤으로 남겨뒀어요' : '둘만의 밤을 남겨둘까요?'));
+    card.appendChild(tx);
+    card.addEventListener('click', function () { toggleLoveDay(ds, !on, on ? prot : false); });
+    body.appendChild(card);
+
+    if (on) {
+      var chips = el('div', 'love-chips');
+      var c1 = el('button', 'love-chip' + (!prot ? ' on' : ''), '💕 그냥 기록만');
+      c1.type = 'button';
+      c1.addEventListener('click', function () { toggleLoveDay(ds, true, false); });
+      var c2 = el('button', 'love-chip' + (prot ? ' on' : ''), '🛡️ 피임했어요');
+      c2.type = 'button';
+      c2.addEventListener('click', function () { toggleLoveDay(ds, true, true); });
+      chips.appendChild(c1); chips.appendChild(c2);
+      body.appendChild(chips);
+      body.appendChild(el('p', 'love-tip', prot
+        ? '🛡️ 피임한 날로 표시됐어요. 달력에서 하트와 함께 표시돼요.'
+        : '💗 둘만의 밤을 남겼어요. 피임한 날이면 🛡️ 피임했어요를 골라 주세요.'));
+    }
+
     var acts = el('div', 'acts');
     var ok = el('button', 'ok', '이 날을 생리 시작일로');
     ok.type = 'button';
@@ -1704,8 +1795,20 @@
     openSheet();
   }
 
-  async function saveCycle(patch) {
-    if (!S.code) return;
+  async function toggleLoveDay(ds, on, protect) {
+    var map = Object.assign({}, loveMap());
+    if (!on) delete map[ds];
+    else map[ds] = { protect: !!protect };
+    var saved = await saveCycle({ love_days: map }, { silent: true });
+    if (!saved) return;
+    openDaySheet(ds);
+    toast(!on ? '💗 기록을 지웠어요'
+      : (protect ? '🛡️ 사랑한 날 · 피임으로 기록했어요' : '💗 사랑한 날로 기록했어요'));
+  }
+
+  async function saveCycle(patch, opts) {
+    opts = opts || {};
+    if (!S.code) return false;
     var row = {
       room_code: S.code,
       pin: S.pin,
@@ -1715,14 +1818,16 @@
       last_period: S.room.last_period || '',
       cycle_len: Number(S.room.cycle_len) || 28,
       period_len: Number(S.room.period_len) || 5,
+      love_days: loveMap(),
       updated_at: new Date().toISOString()
     };
     Object.keys(patch).forEach(function (k) { row[k] = patch[k]; });
     var r = await sb.from('couple_rooms').update(row).eq('room_code', S.code);
-    if (r.error) { toast('저장 실패: ' + r.error.message); return; }
+    if (r.error) { toast('저장 실패: ' + r.error.message); return false; }
     S.room = Object.assign({}, S.room, row);
     renderAll();
-    toast('저장했어요');
+    if (!opts.silent) toast('저장했어요');
+    return true;
   }
 
   /* ══════════════ 지도 ══════════════ */
