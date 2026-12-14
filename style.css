@@ -506,11 +506,17 @@ body[data-tab="chat"] .nav button.on{color:#3d5164}
 
 /* 톡 입력창에 커서가 들어가 키보드가 올라오면 — 하단 탭바를 감추고 입력창을 키보드 바로 위에 붙인다 */
 body.kb-open .nav{display:none}
-/* 키보드가 올라오면 보이는 영역(--app-top ~ --app-h)에만 앱을 고정한다.
-   이렇게 해야 iOS 가 문서를 밀어 올려도 입력창이 상태바 쪽으로 잘려 올라가거나
-   키보드 위에 흰 공백이 생기지 않는다. */
-body.kb-open #app{position:fixed;left:0;right:0;top:var(--app-top,0px);height:var(--app-h,100dvh);margin-top:0;margin-bottom:0}
-body.kb-open .chat-input{padding-bottom:8px}
+/* 키보드가 올라오면 앱 판을 키보드 위 보이는 영역에 딱 맞춘다 (v36).
+   top 은 늘 0 이고(--app-top 은 키보드 높이를 잴 수 없는 예외 상황에서만 값이 들어간다),
+   높이는 app.js 가 visualViewport 를 재서 --app-h 로 넣는다 — top 과 높이를 함께 밀면
+   입력창이 키보드 위로 붕 뜨거나 헤더가 화면 밖으로 잘리기 때문이다. */
+body.kb-open #app{
+  position:fixed;left:0;right:0;top:var(--app-top,0px);height:var(--app-h,100dvh);
+  margin:0 auto;transition:none;
+}
+/* 입력창은 톡 화면의 마지막 칸이라 flex 만으로도 바닥에 붙지만,
+   키보드가 열린 동안에는 어떤 경우에도 키보드 바로 위에 붙도록 한 번 더 못 박는다. */
+body.kb-open .chat-input{flex:none;padding-bottom:8px;align-self:stretch}
 body.kb-open .tray{max-height:26vh}
 body.kb-open #v-chat .chat-scroll{padding-bottom:2px}
 body[data-tab="feed"] .nav button.on{color:var(--rose)}

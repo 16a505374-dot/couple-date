@@ -917,9 +917,17 @@
   /* ══════════════ 톡 입력창 · 키보드 ══════════════ */
   /* 아이폰은 키보드가 올라와도 레이아웃 높이가 그대로여서 입력창이 키보드에 가린다.
      visualViewport 높이를 #app 높이로 써서 입력창을 키보드 바로 위에 붙이고,
-     그동안은 하단 탭바(.nav)를 감춰 톡 화면이 키보드 위를 꽉 쓰게 한다. */
-  var kbRaf = 0, kbOpen = false;
-  var kbBaseH = (window.visualViewport ? window.visualViewport.height : window.innerHeight) || 0;
+     그동안은 하단 탭바(.nav)를 감춰 톡 화면이 키보드 위를 꽉 쓰게 한다.
+
+     v36 — 키보드가 올라오는 도중에 잰 값이 그대로 굳어서 입력창이 키보드 위로 120~150px
+     붕 뜨던 문제를 고쳤다. 예전에는 vv.offsetTop 을 --app-top 으로, vv.height 를 --app-h 로
+     넣었는데, 애니메이션 중간 프레임에서 잰 두 값이 함께 틀어지면 앱이 위로 밀리고
+     아래가 비어 버렸다. 이제는
+       · top 은 늘 0 (문서 스크롤을 계속 0 으로 되돌린다)
+       · 높이는 "재기 → 실제로 그려진 입력창 아랫끝을 다시 재서 어긋난 만큼 보정"하는 닫힌 고리
+       · focus 뒤 0·50·120·220·350·500·700ms 에 한 번씩 다시 맞춰 애니메이션이 끝난 뒤 값을 잡는다 */
+  var kbOpen = false, kbBase = 0, kbFix = 0, kbTop = 0, kbSeen = -1;
+  var kbTimers = [];
   function kbTyping() {
     var a = document.activeElement;
     if (!a) return false;
@@ -940,14 +948,89 @@
       if (document.body && document.body.scrollTop) document.body.scrollTop = 0;
     } catch (e) {}
   }
+  /* 키보드 위로 보이는 화면 높이 (visualViewport 가 없으면 window 기준) */
+  function kbVisible() {
+    var vv = window.visualViewport;
+    return Math.round((vv ? vv.height : window.innerHeight) || 0);
+  }
+  function kbApplyHeight() {
+    var root = document.documentElement;
+    if (!kbOpen) { root.style.removeProperty('--app-h'); return; }
+    var h = Math.max(200, Math.round(kbBase + kbFix));
+    root.style.setProperty('--app-h', h + 'px');
+  }
+  function kbApplyTop() {
+    var root = document.documentElement;
+    if (!kbOpen || !kbTop) { root.style.removeProperty('--app-top'); return; }
+    root.style.setProperty('--app-top', Math.round(kbTop) + 'px');
+  }
+  /* 실제로 그려진 입력창 아랫끝을 키보드 위 끝에 맞춘다.
+     높이를 재는 값이 어떤 이유로 틀어져도(중간 프레임 측정·안드로이드 리사이즈 등)
+     이 보정이 마지막에 입력창을 키보드에 딱 붙인다.
+     기준은 "보이는 화면의 위 끝(vv.offsetTop) + 키보드 위까지의 높이(vv.height)". */
+  function kbFixInput() {
+    var bar = $('.chat-input');
+    if (!bar) return;
+    for (var i = 0; i < 4; i++) {
+      var vv = window.visualViewport;
+      var want = Math.round(((vv && vv.offsetTop) || 0) + kbVisible());
+      var bottom = Math.round(bar.getBoundingClientRect().bottom);
+      var gap = Math.round(bottom - want);
+      if (!isFinite(gap) || !want) return;
+      if (Math.abs(gap) < 2) return;
+      if (Math.abs(gap) > 420) return;      /* 말이 안 되는 값은 버린다 */
+      kbFix = Math.max(-420, Math.min(420, kbFix - gap));
+      kbApplyHeight();
+    }
+  }
+  /* 헤더가 화면 위로 잘려 올라갔으면 아래로 되돌린다 (v35 의 --app-top 이 남긴 증상).
+     보이는 화면의 위 끝은 vv.offsetTop 이므로 거기에 헤더 위 끝을 맞춘다. */
+  function kbFixHeader() {
+    var hdr = $('#hdr');
+    if (!hdr || hdr.hidden) return;
+    var vv = window.visualViewport;
+    var want = Math.round((vv && vv.offsetTop) || 0);
+    for (var i = 0; i < 3; i++) {
+      var top = Math.round(hdr.getBoundingClientRect().top);
+      var gap = top - want;
+      if (!isFinite(gap)) return;
+      if (Math.abs(gap) < 2) return;
+      if (Math.abs(gap) > 420) return;
+      kbTop -= gap;
+      kbApplyTop();
+    }
+  }
+  /* 키보드가 열린 동안의 레이아웃을 한 번 맞춘다 — 여러 번 불려도 안전하다 */
+  function applyKeyboardLayout() {
+    if (!kbTyping()) { kbSetOpen(false); return; }
+    var vv = window.visualViewport;
+    /* visualViewport 가 없으면 키보드 높이를 알 수 없으니 탭바만이라도 감춘다 */
+    if (!vv) { kbSetOpen(true); return; }
+    var usable = kbVisible();
+    if (!usable || usable < 200) return;           /* 아직 안 올라왔거나 잰 값이 이상하다 */
+    /* 잰 높이가 바뀌었으면(=키보드가 아직 움직이는 중) 그 값을 새 기준으로 삼는다 */
+    if (usable !== kbSeen) { kbSeen = usable; kbBase = usable; kbFix = 0; }
+    if (!kbOpen) { kbTop = 0; kbSetOpen(true); }
+    resetDocScroll();
+    kbApplyHeight();
+    kbFixHeader();
+    kbFixInput();
+    kbApplyHeight();
+  }
+  /* 옛 이름 유지 — 다른 곳에서 불러도 같은 일을 한다 */
+  function queueKeyboardLayout() { applyKeyboardLayout(); }
   function kbSetOpen(on) {
     var root = document.documentElement, body = document.body;
-    if (on === kbOpen) { if (!on) fitAppHeight(); return; }
+    if (on === kbOpen) {
+      if (!on) { root.style.removeProperty('--app-h'); root.style.removeProperty('--app-top'); fitAppHeight(); }
+      return;
+    }
     kbOpen = on;
     body.classList.toggle('kb-open', on);
     /* 키보드가 내려가면 화면 높이·위치를 원래대로 되돌린다 — 예전엔 이 값이 남아
        앱이 화면보다 길어지고 아래에 빈 시트가 비치는 일이 있었다. */
     if (!on) {
+      kbSeen = -1; kbBase = 0; kbFix = 0; kbTop = 0;
       root.style.removeProperty('--app-h');
       root.style.removeProperty('--app-top');
       fitAppHeight();
@@ -957,45 +1040,25 @@
       setTimeout(resetDocScroll, 360);
     }
   }
-  function applyKeyboardLayout() {
-    kbRaf = 0;
-    var root = document.documentElement;
-    var vv = window.visualViewport;
-    if (!kbTyping()) {
-      if (vv) kbBaseH = vv.height;
-      kbSetOpen(false);
-      return;
+  /* 키보드가 올라오는 동안 잰 값은 틀리기 쉽다 — 애니메이션이 끝난 뒤까지 몇 번 더 맞춘다 */
+  function kbKick() {
+    for (var i = 0; i < kbTimers.length; i++) clearTimeout(kbTimers[i]);
+    kbTimers = [];
+    var delays = [0, 50, 120, 220, 350, 500, 700];
+    for (var j = 0; j < delays.length; j++) {
+      kbTimers.push(setTimeout(function () {
+        applyKeyboardLayout();
+        if (S.tab === 'chat') scrollChatBottom();
+      }, delays[j]));
     }
-    /* visualViewport 가 없으면 키보드 높이를 알 수 없으니 탭바만이라도 감춘다 */
-    if (!vv) { kbSetOpen(true); return; }
-    /* 키보드가 올라오면 보이는 화면 높이가 확 줄어든다 — 그때만 탭바를 감춘다 */
-    if (vv.height > kbBaseH - 120) { kbSetOpen(false); return; }
-    kbSetOpen(true);
-    /* 아이폰이 입력창을 보여주려고 문서를 밀어 올리면 앱이 위로 잘려 올라가고
-       아래에 흰 공백이 생긴다 — 문서 스크롤을 먼지고, 보이는 영역에 정확히 고정한다. */
-    var scrolled = Math.round(window.scrollY || 0);
-    if (scrolled !== 0) {
-      window.scrollTo(0, 0);
-      /* 스크롤이 되돌아간 뒤 위치를 다시 한 번 맞춘다 */
-      setTimeout(queueKeyboardLayout, 60);
-    }
-    var top = Math.max(0, Math.round(vv.offsetTop || 0));
-    var h = Math.round(vv.height || 0);
-    if (h > 0) root.style.setProperty('--app-h', h + 'px');
-    root.style.setProperty('--app-top', top + 'px');
-  }
-  function queueKeyboardLayout() {
-    if (kbRaf) return;
-    kbRaf = requestAnimationFrame(applyKeyboardLayout);
   }
   function setupKeyboardLayout() {
     var inp = $('#chatInput');
     if (!inp || inp.__kbWired) return;
     inp.__kbWired = true;
     inp.addEventListener('focus', function () {
-      queueKeyboardLayout();
       /* 키보드가 다 올라온 뒤 한 번 더 맞추고, 방금 온 톡까지 보이게 내린다 */
-      setTimeout(function () { queueKeyboardLayout(); scrollChatBottom(); }, 300);
+      kbKick();
     });
     inp.addEventListener('blur', function () {
       setTimeout(function () {
@@ -1008,11 +1071,11 @@
     });
     var vv = window.visualViewport;
     if (vv) {
-      vv.addEventListener('resize', queueKeyboardLayout);
-      vv.addEventListener('scroll', queueKeyboardLayout);
+      vv.addEventListener('resize', function () { applyKeyboardLayout(); });
+      vv.addEventListener('scroll', function () { applyKeyboardLayout(); });
     }
-    window.addEventListener('resize', queueKeyboardLayout);
-    window.addEventListener('orientationchange', function () { setTimeout(queueKeyboardLayout, 250); });
+    window.addEventListener('resize', function () { if (kbTyping()) applyKeyboardLayout(); });
+    window.addEventListener('orientationchange', function () { setTimeout(applyKeyboardLayout, 250); });
   }
   /* 화면 높이를 px 로도 잡아 둔다 — iPadOS 15 처럼 100dvh 가 없는 브라우저에서도 화면을 꽉 채우게 */
   function fitAppHeight() {
@@ -1043,6 +1106,10 @@
     document.addEventListener('focusin', function (e) {
       var t = e.target;
       if (!t || !/^(INPUT|TEXTAREA)$/.test(t.tagName) || t.type === 'checkbox') return;
+      /* 톡 입력창은 applyKeyboardLayout 이 키보드 위에 직접 맞춘다.
+         여기서 scrollIntoView 를 부르면 iOS 가 화면을 한 번 더 밀어 올려
+         입력창이 키보드 위로 붕 뜨는 원인이 되므로 건너뛴다. */
+      if (t.id === 'chatInput') return;
       setTimeout(function () {
         try { t.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (err) {}
       }, 320);
