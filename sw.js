@@ -45,7 +45,8 @@ self.addEventListener('fetch', function (e) {
       }
       return res;
     }).catch(function () {
-      return caches.match(req).then(function (hit) {
+      /* 오프라인 — ?v=46 같은 버전 꼬리표가 붙은 요청도 프리캐시된 같은 파일로 응답한다 */
+      return caches.match(req, { ignoreSearch: true }).then(function (hit) {
         return hit || (req.mode === 'navigate' ? caches.match('index.html') : Response.error());
       });
     })
