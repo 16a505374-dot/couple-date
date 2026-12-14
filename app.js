@@ -995,9 +995,15 @@
   }
   function kbApplyHeight() {
     var root = document.documentElement;
-    if (!kbOpen) { root.style.removeProperty('--app-h'); return; }
+    if (!kbOpen) {
+      root.style.removeProperty('--app-h');
+      root.style.removeProperty('--sheet-max');
+      return;
+    }
     var h = Math.max(200, Math.round(kbBase + kbFix));
     root.style.setProperty('--app-h', h + 'px');
+    /* 시트는 키보드 위 보이는 높이 안에서만 — visualViewport.height - 20px */
+    root.style.setProperty('--sheet-max', Math.max(200, Math.round(kbVisible() - 20)) + 'px');
   }
   function kbApplyTop() {
     var root = document.documentElement;
@@ -1011,6 +1017,15 @@
   function kbFixInput() {
     var bar = $('.chat-input');
     if (!bar) return;
+    /* 톡 화면이 화면에 떠 있을 때만 의미가 있다 — 다른 탭에서는 톡 입력창이 숨겨져
+       getBoundingClientRect 가 0 이라 이 보정이 앱 높이를 망가뜨렸다 (v40 iOS 시트 버그). */
+    var chatView = $('#v-chat');
+    if (chatView && !chatView.classList.contains('on')) return;
+    var act = document.activeElement;
+    var shNow = $('#sheet');
+    if (act && shNow && shNow.classList.contains('on') && shNow.contains(act)) return;
+    var first = bar.getBoundingClientRect();
+    if (!first.height) return;
     for (var i = 0; i < 4; i++) {
       var vv = window.visualViewport;
       var want = Math.round(((vv && vv.offsetTop) || 0) + kbVisible());
@@ -1022,6 +1037,48 @@
       kbFix = Math.max(-420, Math.min(420, kbFix - gap));
       kbApplyHeight();
     }
+  }
+  /* 시트(설정·약속·일기 등)의 아랫변이 키보드 위 끝에 오도록 앱 높이를 닫힌 고리로 보정한다 */
+  function kbFixSheet() {
+    var sh = $('#sheet');
+    if (!sh || !sheetOpenNow()) return;
+    if (!sh.getBoundingClientRect().height) return;
+    for (var i = 0; i < 4; i++) {
+      var vv = window.visualViewport;
+      var want = Math.round(((vv && vv.offsetTop) || 0) + kbVisible());
+      var bottom = Math.round(sh.getBoundingClientRect().bottom);
+      if (!isFinite(bottom) || !want) return;
+      var gap = Math.round(bottom - want);
+      if (Math.abs(gap) < 2) return;
+      if (Math.abs(gap) > 520) return;
+      kbFix = Math.max(-520, Math.min(520, kbFix - gap));
+      kbApplyHeight();
+    }
+  }
+  /* 시트 안 입력창이 키보드에 가리지 않게 시트 본문을 그 자리에서 스크롤한다
+     (fixed 로 띄워진 시트라 scrollIntoView 가 조상 스크롤을 못 찾는 경우가 있다) */
+  function sheetScrollToField(t) {
+    var body = $('#sheetBody'), sh = $('#sheet');
+    if (!body || !sh || !t || !sheetOpenNow() || !sh.contains(t)) return;
+    var br = body.getBoundingClientRect();
+    var tr = t.getBoundingClientRect();
+    if (!br.height || !tr.height) return;
+    var vv = window.visualViewport;
+    var kbTop = vv ? (vv.offsetTop + vv.height) : window.innerHeight;
+    var visibleBottom = Math.min(br.bottom, kbTop);
+    var pad = 16;
+    var delta = 0;
+    if (tr.bottom > visibleBottom - pad) delta = tr.bottom - (visibleBottom - pad);
+    else if (tr.top < br.top + pad) delta = tr.top - (br.top + pad);
+    if (delta) {
+      /* keep it gentle: one small step, then let the browser keep scrolling if needed */
+      body.scrollTop = Math.max(0, body.scrollTop + delta);
+    }
+  }
+  function sheetScrollToFieldSoon() {
+    var a = document.activeElement;
+    if (!a || !/^(INPUT|TEXTAREA)$/.test(a.tagName)) return;
+    sheetScrollToField(a);
   }
   /* 헤더가 화면 위로 잘려 올라갔으면 아래로 되돌린다 (v35 의 --app-top 이 남긴 증상).
      보이는 화면의 위 끝은 vv.offsetTop 이므로 거기에 헤더 위 끝을 맞춘다. */
@@ -1054,15 +1111,18 @@
     resetDocScroll();
     kbApplyHeight();
     kbFixHeader();
+    if (sheetOpenNow()) kbFixSheet();
     kbFixInput();
     kbApplyHeight();
+    /* 시트 안 입력창이면 키보드 위로 보이게 본문을 스크롤 */
+    if (sheetOpenNow()) sheetScrollToFieldSoon();
   }
   /* 옛 이름 유지 — 다른 곳에서 불러도 같은 일을 한다 */
   function queueKeyboardLayout() { applyKeyboardLayout(); }
   function kbSetOpen(on) {
     var root = document.documentElement, body = document.body;
     if (on === kbOpen) {
-      if (!on) { root.style.removeProperty('--app-h'); root.style.removeProperty('--app-top'); fitAppHeight(); }
+      if (!on) { root.style.removeProperty('--app-h'); root.style.removeProperty('--app-top'); root.style.removeProperty('--sheet-max'); fitAppHeight(); }
       return;
     }
     kbOpen = on;
@@ -1073,6 +1133,7 @@
       kbSeen = -1; kbBase = 0; kbFix = 0; kbTop = 0;
       root.style.removeProperty('--app-h');
       root.style.removeProperty('--app-top');
+      root.style.removeProperty('--sheet-max');
       fitAppHeight();
       resetDocScroll();
       /* iOS 는 키보드가 다 내려온 다음에 문서를 밀어 올린 상태를 남기기도 한다 */
@@ -1150,9 +1211,17 @@
          여기서 scrollIntoView 를 부르면 iOS 가 화면을 한 번 더 밀어 올려
          입력창이 키보드 위로 붕 뜨는 원인이 되므로 건너뛴다. */
       if (t.id === 'chatInput') return;
-      setTimeout(function () {
-        try { t.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (err) {}
-      }, 320);
+      var sh = $('#sheet');
+      var inSheet = !!(sh && sh.classList.contains('on') && sh.contains(t));
+      var focusScroll = function (smooth) {
+        if (!t.isConnected) return;
+        try { t.scrollIntoView({ block: 'center', inline: 'nearest', behavior: smooth ? 'smooth' : 'auto' }); } catch (err) {}
+        if (inSheet) sheetScrollToField(t);
+      };
+      /* 키보드가 올라오기 시작하는 150ms, 애니메이션이 끝나는 400ms, 한 번 더 650ms */
+      setTimeout(function () { focusScroll(true); }, 150);
+      setTimeout(function () { focusScroll(false); }, 400);
+      setTimeout(function () { focusScroll(false); }, 650);
     });
   }
   /* 공감 기능을 한 번만 알려주는 힌트 */

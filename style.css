@@ -553,7 +553,9 @@ body[data-tab="map"] .nav button.on{color:var(--blue)}
   transform:translateY(calc(100% + 60px));
   transition:transform .26s cubic-bezier(.2,.8,.3,1), visibility 0s linear .26s;
   visibility:hidden;
-  max-height:86%;display:flex;flex-direction:column;overflow:hidden;
+  max-height:var(--sheet-max, 86%);display:flex;flex-direction:column;
+  overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;
+  touch-action:pan-y;-webkit-overflow-scrolling:touch;
   box-shadow:0 -10px 40px -20px rgba(0,0,0,.5);
 }
 /* 닫혀 있을 땐 완전히 숨긴다 — 아래에 흰 시트가 살짝 비치지 않게 */
@@ -561,7 +563,10 @@ body[data-tab="map"] .nav button.on{color:var(--blue)}
   transition:transform .26s cubic-bezier(.2,.8,.3,1), visibility 0s linear 0s}
 /* 내용만 스크롤한다 — ✕ 버튼과 드래그 바는 늘 제자리에 남는다 */
 .sheet #sheetBody{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;
-  -webkit-overflow-scrolling:touch;padding:0 16px}
+  -webkit-overflow-scrolling:touch;padding:0 16px;
+  touch-action:pan-y;scroll-padding-top:12px;scroll-padding-bottom:16px}
+/* 키보드가 올라온 동안에는 시트를 키보드 바로 위에 (앱 판이 보이는 높이로 줄어든다) */
+body.kb-open .sheet{padding-bottom:10px}
 .sheet > .grab{flex:none}
 /* 시트 오른쪽 위 닫기(✕) — 어떤 시트든 항상 보이고, 늘 닫힌다 */
 .sheet .sheet-x{
