@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#ffe1e8">
+<title>우리 둘이 데이트</title>
+<meta name="description" content="둘만 쓰는 커플 데이트 앱 — 톡, 사진 피드, 생리 주기 캘린더, 여행 자석 지도">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="favicon-32.png" sizes="32x32">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="우리 둘이">
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" defer></script>
+</head>
+<body data-tab="home">
+<div id="app">
+
+  <div id="boot" class="boot"><div class="sp"></div></div>
+
+  <!-- ══════════ 입장 게이트 ══════════ -->
+  <section id="gate" hidden>
+    <div class="g-logo">
+      <img src="icon-192.png" alt="">
+      <h1>우리 둘이 데이트</h1>
+      <p class="g-sub">우리 방 코드와 PIN만 알면<br>둘만의 공간이 열려요</p>
+    </div>
+    <div class="g-card">
+      <p class="g-err" id="gateErr"></p>
+      <div class="g-field">
+        <label class="g-label" for="inRoom">우리 방 코드</label>
+        <input class="g-input" id="inRoom" placeholder="yujin-love" autocapitalize="off" autocorrect="off" spellcheck="false">
+      </div>
+      <div class="g-field">
+        <label class="g-label" for="inPin">PIN (숫자 4자리)</label>
+        <input class="g-input" id="inPin" inputmode="numeric" maxlength="8" placeholder="••••" type="password">
+      </div>
+      <div class="g-field">
+        <span class="g-label">나는 누구?</span>
+        <div class="role-pick">
+          <button type="button" data-role="a" id="roleA"><span class="em">🙋‍♀️</span><span id="roleAName">나</span></button>
+          <button type="button" data-role="b" id="roleB"><span class="em">🧑‍💻</span><span id="roleBName">자기</span></button>
+        </div>
+      </div>
+      <button class="btn-primary" id="btnEnter">들어가기</button>
+      <div class="g-links">
+        <button type="button" id="btnCreate">우리 방 새로 만들기</button>
+        <button type="button" id="btnHelp">사용법</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════ 헤더 ══════════ -->
+  <header class="hdr" id="hdr" hidden>
+    <div class="h-title"><span id="hEmoji">💑</span><span id="hTitle">우리 둘이 데이트</span></div>
+    <div class="h-right">
+      <span class="pill" id="hPill">D+0</span>
+      <button class="icon-btn" id="hSettings" aria-label="설정">⚙️</button>
+    </div>
+  </header>
+
+  <div class="views" id="views" hidden>
+
+    <!-- ══════════ 홈 ══════════ -->
+    <section id="v-home" class="view on">
+      <div id="ddayCard"></div>
+      <div class="stat-row">
+        <div class="stat s1"><b id="stMsgs">0</b><span>주고받은 톡</span></div>
+        <div class="stat s2"><b id="stPhotos">0</b><span>함께한 사진</span></div>
+        <div class="stat s3"><b id="stCities">0</b><span>다녀온 도시</span></div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head"><h2>🎯 우리의 버킷리스트</h2><span class="more" id="bucketMore"></span></div>
+        <div class="card">
+          <div class="bucket-add">
+            <input id="bucketInput" placeholder="같이 하고 싶은 거 적어줘 (예: 제주 한 달 살기)">
+            <button type="button" id="bucketAddBtn">추가</button>
+          </div>
+          <ul class="bucket-list" id="bucketList"></ul>
+        </div>
+      </div>
+
+      <div class="sec" style="margin-bottom:22px">
+        <div class="sec-head"><h2>📅 다가오는 기념일</h2></div>
+        <div class="card"><ul class="bucket-list" id="milestoneList"></ul></div>
+      </div>
+    </section>
+
+    <!-- ══════════ 톡 ══════════ -->
+    <section id="v-chat" class="view">
+      <div class="chat-scroll" id="chatScroll"><div id="chatList"></div></div>
+      <div class="tray" id="stickerTray" hidden></div>
+      <div class="chat-input">
+        <button class="sticker-btn" id="stickerBtn" aria-label="이모티콘">😊</button>
+        <input id="chatInput" placeholder="메시지를 입력하세요" autocomplete="off">
+        <button class="send" id="chatSend" aria-label="전송">↑</button>
+      </div>
+    </section>
+
+    <!-- ══════════ 피드 ══════════ -->
+    <section id="v-feed" class="view">
+      <div class="feed-head">
+        <h1>our days</h1>
+        <button class="new-photo" id="btnNewPhoto">＋ 사진 올리기</button>
+      </div>
+      <div class="feed-tabs" id="feedTabs">
+        <span class="on" data-f="all">전체</span>
+        <span data-f="a">내 사진</span>
+        <span data-f="b">자기 사진</span>
+      </div>
+      <div class="feed-list" id="feedList"></div>
+      <input type="file" id="photoFile" accept="image/*" hidden>
+    </section>
+
+    <!-- ══════════ 주기 ══════════ -->
+    <section id="v-cycle" class="view">
+      <div id="cycHero"></div>
+      <div class="cal-card">
+        <div class="cal-head">
+          <b id="calTitle">2026년 12월</b>
+          <div class="nav">
+            <button type="button" id="calPrev" aria-label="이전 달">‹</button>
+            <button type="button" id="calToday" aria-label="이번 달" style="font-size:12px">오늘</button>
+            <button type="button" id="calNext" aria-label="다음 달">›</button>
+          </div>
+        </div>
+        <div class="cal-dow"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div>
+        <div class="cal-grid" id="calGrid"></div>
+        <div class="legend">
+          <span><i style="background:#ff4d79"></i>생리 기간</span>
+          <span><i style="background:#ff9800"></i>가임기</span>
+          <span><i style="background:#8e44ad"></i>배란일</span>
+          <span><i style="background:#10b981"></i>안전한 날</span>
+        </div>
+      </div>
+      <div class="cyc-settings">
+        <div class="row">
+          <label for="inLastPeriod">마지막 생리 시작일</label>
+          <input type="date" id="inLastPeriod">
+        </div>
+        <div class="row">
+          <label for="inCycle">주기 (일)</label>
+          <input type="number" id="inCycle" min="20" max="45" inputmode="numeric">
+        </div>
+        <div class="row">
+          <label for="inPeriod">생리 기간 (일)</label>
+          <input type="number" id="inPeriod" min="2" max="10" inputmode="numeric">
+        </div>
+        <button class="btn-primary sv" id="cycSave" style="padding:12px;font-size:14px">저장</button>
+      </div>
+    </section>
+
+    <!-- ══════════ 지도 ══════════ -->
+    <section id="v-map" class="view">
+      <div class="map-hero">
+        <h1>🗺️ 우리가 다녀온 곳</h1>
+        <p>도시를 콕 찍으면 지도에 자석이 꽂혀요. 다시 찍으면 메모를 남길 수 있어요.</p>
+        <div class="map-count">
+          <div><b id="mapCities">0</b><span>다녀온 도시</span></div>
+          <div><b id="mapProvs">0</b><span>색칠한 권역</span></div>
+          <div><b id="mapMemos">0</b><span>남긴 추억</span></div>
+        </div>
+      </div>
+      <div class="map-wrap"><svg id="koreaSvg" role="img" aria-label="대한민국 여행 지도"></svg></div>
+      <div class="map-legend">
+        <span><i style="background:#f1f4f7;border:1px solid #dfe5ec"></i>아직 안 가봤어요</span>
+        <span><i style="background:#7fbcf7"></i>다녀온 권역</span>
+        <span>🧲 자석 핀</span>
+      </div>
+      <div class="map-list">
+        <h3>다녀온 도시</h3>
+        <div class="visit-chips" id="visitChips"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ══════════ 하단 내비 ══════════ -->
+  <nav class="nav" id="nav" hidden>
+    <button type="button" data-tab="home" class="on"><span class="em">🏠</span><span class="lb">우리</span></button>
+    <button type="button" data-tab="chat"><span class="em">💬</span><span class="lb">톡</span></button>
+    <button type="button" data-tab="feed"><span class="em">📸</span><span class="lb">피드</span></button>
+    <button type="button" data-tab="cycle"><span class="em">🌸</span><span class="lb">주기</span></button>
+    <button type="button" data-tab="map"><span class="em">🗺️</span><span class="lb">지도</span></button>
+  </nav>
+
+  <div class="backdrop" id="backdrop"></div>
+  <div class="sheet" id="sheet" role="dialog" aria-modal="true">
+    <div class="grab"></div>
+    <div id="sheetBody"></div>
+  </div>
+  <div class="toast" id="toast"></div>
+</div>
+
+<script src="stickers.js"></script>
+<script src="korea-map.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
