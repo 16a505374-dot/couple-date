@@ -385,6 +385,7 @@
     if (!res.data) return { ok: false, msg: '「' + code + '」 방이 없어요. 코드를 확인하거나 새로 만들어 주세요' };
     if (String(res.data.pin).trim() !== pin) return { ok: false, msg: 'PIN이 맞지 않아요' };
     S.room = res.data; S.code = code; S.pin = pin; S.me = (role === 'b' ? 'b' : 'a');
+    S.replyTo = null;
     var chk = $('#chkAuto');
     saveSession(opts.auto ? true : (!chk || chk.checked));
     hideGate();
