@@ -8,13 +8,13 @@
 <title>토끼와 흑곰</title>
 <meta name="description" content="둘만 쓰는 커플 데이트 앱 — 톡, 사진 피드, 생리 주기 캘린더, 여행 자석 지도">
 <link rel="manifest" href="manifest.json">
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=38">
-<link rel="icon" href="favicon-32.png?v=38" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=39">
+<link rel="icon" href="favicon-32.png?v=39" sizes="32x32">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="토끼와 흑곰">
-<link rel="stylesheet" href="style.css?v=38">
+<link rel="stylesheet" href="style.css?v=39">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 </head>
 <body data-tab="home">
@@ -25,7 +25,7 @@
   <!-- ══════════ 입장 게이트 ══════════ -->
   <section id="gate" hidden>
     <div class="g-logo">
-      <img src="icon-192.png?v=38" alt="">
+      <img src="icon-192.png?v=39" alt="">
       <h1>토끼와 흑곰</h1>
       <p class="g-sub">우리 방 코드와 PIN만 알면<br>둘만의 공간이 열려요</p>
     </div>
@@ -77,6 +77,15 @@
         <button type="button" class="stat s3" data-jump="map"><b id="stCities">0</b><span>다녀온 도시</span></button>
       </div>
 
+      <!-- 🔮 오늘의 커플 운세 (v39) -->
+      <div id="fortuneCard"></div>
+
+      <!-- 🎮 토끼와 흑곰 팡! (v39) -->
+      <div id="gameCard"></div>
+
+      <!-- ⚖️ AI 톡 분석 리포트 (v39) -->
+      <div id="analyzeCard"></div>
+
       <div class="sec">
         <div class="sec-head"><h2>🎯 우리의 버킷리스트</h2><span class="more" id="bucketMore"></span></div>
         <div class="card">
@@ -96,6 +105,9 @@
 
     <!-- ══════════ 톡 ══════════ -->
     <section id="v-chat" class="view">
+      <div class="chat-top">
+        <button type="button" class="chat-analyze" id="chatAnalyze">⚖️ AI 톡 분석 · 사랑의 판결</button>
+      </div>
       <div class="chat-scroll" id="chatScroll"><div id="chatList"></div></div>
       <div class="tray" id="stickerTray" hidden></div>
       <div class="chat-input">
@@ -110,17 +122,23 @@
     </section>
 
     <!-- ══════════ 피드 ══════════ -->
-    <section id="v-feed" class="view">
+    <section id="v-feed" class="view" data-m="photo">
       <div class="feed-head">
         <h1>our days</h1>
         <button class="new-photo" id="btnNewPhoto">＋ 사진 올리기</button>
+        <button class="new-diary" id="btnNewDiary" hidden>✍️ 일기 쓰기</button>
+      </div>
+      <div class="seg" id="feedSeg" role="tablist" aria-label="피드 종류">
+        <button type="button" class="on" data-m="photo" role="tab">📸 사진 피드</button>
+        <button type="button" data-m="diary" role="tab">📖 교환일기</button>
       </div>
       <div class="feed-tabs" id="feedTabs">
         <span class="on" data-f="all">전체</span>
-        <span data-f="a">내 사진</span>
-        <span data-f="b">자기 사진</span>
+        <span data-f="a" id="feedTabA">🐻 흑곰 사진</span>
+        <span data-f="b" id="feedTabB">🐰 토끼 사진</span>
       </div>
       <div class="feed-list" id="feedList"></div>
+      <div class="diary-list" id="diaryList"></div>
       <input type="file" id="photoFile" accept="image/*" hidden>
     </section>
 
@@ -208,6 +226,42 @@
   </div>
   <div class="toast" id="toast"></div>
 
+  <!-- ══════════ 🎮 미니게임 「토끼와 흑곰 팡!」 (v39) ══════════ -->
+  <div class="game-ov" id="gameOv" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-label="토끼와 흑곰 팡">
+    <div class="game-shell">
+      <div class="game-top">
+        <span class="gt-title">🎮 토끼와 흑곰 팡!</span>
+        <button type="button" class="game-x" id="gameClose" aria-label="게임 닫기">✕</button>
+      </div>
+      <div class="game-hud">
+        <div class="gh"><b id="gameScore">0</b><span>점수</span></div>
+        <div class="gh"><b id="gameMoves">25</b><span id="gameMovesLb">남은 수</span></div>
+        <div class="gh"><b id="gameCombo">x1</b><span>콤보</span></div>
+      </div>
+      <div class="game-stage">
+        <div class="game-board" id="gameBoard" role="grid" aria-label="7 곱하기 7 퍼즐판"></div>
+        <div class="game-float" id="gameFloat" aria-live="polite"></div>
+        <div class="game-panel" id="gameStart">
+          <p class="gp-em">🐰🐻</p>
+          <h3>토끼와 흑곰 팡!</h3>
+          <p class="gp-sub">같은 블록 3개를 가로·세로로 맞춰 터뜨려요.<br>스와이프하거나 두 칸을 차례로 톡!</p>
+          <button type="button" class="gs-btn" data-mode="moves">⏱ 25수 도전</button>
+          <button type="button" class="gs-btn alt" data-mode="time">⚡ 60초 타임어택</button>
+          <p class="gp-best" id="gameBest"></p>
+        </div>
+        <div class="game-panel" id="gameOver" hidden>
+          <p class="gp-em">✨</p>
+          <h3 id="gameOverTitle">한 판 끝!</h3>
+          <p class="go-score"><b id="gameOverScore">0</b><span>점</span></p>
+          <p class="go-msg" id="gameOverMsg"></p>
+          <div class="go-board" id="gameOverBoard"></div>
+          <button type="button" class="gs-btn" id="gameAgain">한 판 더!</button>
+          <button type="button" class="gs-btn alt" id="gameQuit">닫기</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- ══════════ 무료 음성통화 (WebRTC) ══════════ -->
   <div class="call-ov" id="callOv" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-label="무료 음성통화">
     <div class="call-card">
@@ -230,8 +284,8 @@
   </div>
 </div>
 
-<script src="stickers.js?v=38"></script>
-<script src="korea-map.js?v=38"></script>
-<script src="app.js?v=38"></script>
+<script src="stickers.js?v=39"></script>
+<script src="korea-map.js?v=39"></script>
+<script src="app.js?v=39"></script>
 </body>
 </html>

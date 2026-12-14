@@ -35,8 +35,8 @@
   /* ── 상태 ── */
   var S = {
     room: null, code: '', pin: '', me: 'a', tab: 'home',
-    msgs: [], feed: [], comments: [], bucket: [], mapRows: [],
-    feedFilter: 'all', calY: 0, calM: 0, chan: null, booted: false, stickerOpen: false
+    msgs: [], feed: [], comments: [], bucket: [], mapRows: [], diaries: [],
+    feedFilter: 'all', feedMode: 'photo', calY: 0, calM: 0, chan: null, booted: false, stickerOpen: false
   };
 
   /* ── 작은 도우미 ── */
@@ -422,14 +422,17 @@
       sb.from('couple_feed').select('*').eq('room_code', code).order('id', { ascending: false }).limit(120),
       sb.from('couple_comments').select('*').eq('room_code', code).order('id', { ascending: true }).limit(2000),
       sb.from('couple_bucket').select('*').eq('room_code', code).order('id', { ascending: true }),
-      sb.from('couple_map').select('*').eq('room_code', code)
+      sb.from('couple_map').select('*').eq('room_code', code),
+      sb.from('couple_diaries').select('*').eq('room_code', code).order('id', { ascending: false }).limit(300)
     ]);
     S.msgs = (q[0].data || []);
     S.feed = (q[1].data || []);
     S.comments = (q[2].data || []);
     S.bucket = (q[3].data || []);
     S.mapRows = (q[4].data || []);
-    var errs = q.filter(function (r) { return r.error; });
+    S.diaries = (q[5].data || []);
+    /* 교환일기 테이블이 아직 없는 예전 DB 에서도 앱 전체가 멈추지 않게 그 오류만 넘긴다 */
+    var errs = q.filter(function (r, i) { return r.error && i !== 5; });
     if (errs.length) { throw new Error(errs[0].error.message || 'fetch failed'); }
     renderAll();
   }
@@ -657,9 +660,10 @@
       .on('postgres_changes', { event: '*', schema: 'public', table: 'couple_comments', filter: f }, function () { reloadComments(); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'couple_bucket', filter: f }, function () { reloadBucket(); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'couple_map', filter: f }, function () { reloadMap(); })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'couple_diaries', filter: f }, function () { reloadDiaries(); })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'couple_rooms', filter: f }, function (p) {
         var n = (p && p.new) || {}, prev = S.room;
-        var onlyRead = !!prev && ['room_code', 'pin', 'nick_a', 'nick_b', 'avatar_a', 'avatar_b', 'start_date', 'last_period', 'cycle_len', 'period_len', 'love_days', 'period_days'].every(function (k) {
+        var onlyRead = !!prev && ['room_code', 'pin', 'nick_a', 'nick_b', 'avatar_a', 'avatar_b', 'start_date', 'last_period', 'cycle_len', 'period_len', 'love_days', 'period_days', 'score_a', 'score_b'].every(function (k) {
           return n[k] == null || JSON.stringify(n[k]) === JSON.stringify(prev[k]);
         });
         if (onlyRead) {           /* 상대가 톡을 읽은 것뿐이면 화면을 다시 그리지 않고 '1' 만 지운다 */
@@ -763,7 +767,7 @@
     $('#hEmoji').textContent = tab === 'home' ? (emojiOf('a') + emojiOf('b')) : m.em;
     $('#hTitle').textContent = tab === 'chat' ? (nameOf(partnerSide()) + '와의 톡') : m.title;
     if (tab === 'chat') { renderChat(true); markChatSeen(); showReactHint(); }
-    if (tab === 'feed') { renderFeed(); }
+    if (tab === 'feed') { renderFeed(); renderDiary(); }
     if (tab === 'cycle') { renderCycle(); }
     if (tab === 'map') { renderMap(); }
     if (tab === 'home') { renderHome(); }
@@ -781,7 +785,8 @@
 
   /* ══════════════ 렌더: 전체 ══════════════ */
   function renderAll() {
-    renderHome(); renderChat(false); renderFeed(); renderCycle(); renderMap();
+    updateFeedFilterLabels();
+    renderHome(); renderChat(false); renderFeed(); renderDiary(); renderCycle(); renderMap();
     $('#hEmoji').textContent = S.tab === 'home' ? (emojiOf('a') + emojiOf('b')) : (TAB_META[S.tab] || TAB_META.home).em;
     $('#hTitle').textContent = S.tab === 'chat' ? (nameOf(partnerSide()) + '와의 톡') : (TAB_META[S.tab] || TAB_META.home).title;
     updateHeaderPill();
@@ -834,6 +839,9 @@
 
     renderBucket();
     renderMilestones();
+    renderFortune();
+    renderGameCard();
+    renderAnalyzeCard();
     updateHeaderPill();
     updateChatBadge();
   }
@@ -3846,6 +3854,13 @@
         renderFeed();
       });
     });
+    /* 피드 세그먼트 (📸 사진 피드 ↔ 📖 교환일기) */
+    Array.prototype.forEach.call(document.querySelectorAll('#feedSeg button'), function (b) {
+      b.addEventListener('click', function () { setFeedMode(b.getAttribute('data-m')); });
+    });
+    if ($('#btnNewDiary')) $('#btnNewDiary').addEventListener('click', function () { openDiarySheet(null); });
+    if ($('#chatAnalyze')) $('#chatAnalyze').addEventListener('click', openTalkReport);
+    bindGame();
 
     /* 주기 */
     $('#calPrev').addEventListener('click', function () { shiftMonth(-1); });
@@ -3960,6 +3975,1106 @@
     var r = await sb.from('couple_bucket').delete().eq('id', b.id);
     if (r.error) { toast('실패: ' + r.error.message); return; }
     await reloadBucket();
+  }
+
+  /* ══════════════════════════════════════════════════════════════
+     v39 — 📖 교환일기 · ⚖️ AI 톡 분석 · 🔮 오늘의 커플 운세 · 🎮 팡!
+     ══════════════════════════════════════════════════════════════ */
+
+  function waitMs(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  /* ── 문자열 → 32bit 해시 · 시드 난수 (운세를 '오늘 하루는 늘 같은 값'으로) ── */
+  function hash32(str) {
+    var h = 2166136261, s = String(str || '');
+    for (var i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+  function seededRandom(seed) {
+    var a = seed >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      var t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function pickOne(arr, rnd) { return arr[Math.floor(rnd() * arr.length) % arr.length]; }
+  function timeMs(iso) {
+    var t = Date.parse(String(iso || ''));
+    if (!isNaN(t)) return t;
+    var m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(String(iso || ''));
+    if (!m) return NaN;
+    return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+  }
+  function fmtNum(n) { return Number(n || 0).toLocaleString('ko-KR'); }
+
+  /* ══════════════ 📖 커플 교환일기 ══════════════ */
+  var MOODS = [
+    { k: '🥰', lb: '설렘' }, { k: '😊', lb: '행복' }, { k: '😴', lb: '피곤' },
+    { k: '🥺', lb: '서운' }, { k: '🔥', lb: '열정' }
+  ];
+  var WEATHERS = ['☀️', '⛅', '🌧️', '❄️'];
+
+  function diaryDateLabel(ds) {
+    var d = parseYMD(ds || '');
+    if (!d) return String(ds || '');
+    var dow = ['일', '월', '화', '수', '목', '금', '토'][d.getDay()];
+    return (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + dow + '요일';
+  }
+  function moodIndex(k) {
+    for (var i = 0; i < MOODS.length; i++) if (MOODS[i].k === k) return i;
+    return -1;
+  }
+  function diaryHearts(d) {
+    var h = d && d.hearts ? d.hearts : {};
+    if (typeof h === 'string') { try { h = JSON.parse(h); } catch (e) { h = {}; } }
+    return (h && typeof h === 'object' && !Array.isArray(h)) ? h : {};
+  }
+  function diaryComments(d) {
+    var c = d && d.comments;
+    if (typeof c === 'string') { try { c = JSON.parse(c); } catch (e) { c = []; } }
+    return Array.isArray(c) ? c : [];
+  }
+  function heartCount(h) {
+    var n = 0;
+    Object.keys(h || {}).forEach(function (k) { if (h[k]) n++; });
+    return n;
+  }
+  /* 피드 필터 이름 — '내 사진 / 자기 사진' 은 폰마다 뒤집혀 헷갈려서
+     그 사람의 동물(이모지)로 부른다. 이모지를 바꾼 방은 그 동물 이름으로. */
+  var ANIMAL_NAME = {
+    '🐻': '흑곰', '🐰': '토끼', '🦊': '여우', '🐶': '강아지', '🐱': '고양이', '🐣': '병아리',
+    '🐨': '코알라', '🦁': '사자', '🐷': '돼지', '🐹': '햄스터', '🐯': '호랑이', '🐼': '판다'
+  };
+  function photoFilterLabel(side) {
+    var em = emojiOf(side);
+    return em + ' ' + (ANIMAL_NAME[em] || nameOf(side)) + ' 사진';
+  }
+  function updateFeedFilterLabels() {
+    var a = $('#feedTabA'), b = $('#feedTabB');
+    if (a) a.textContent = photoFilterLabel('a');
+    if (b) b.textContent = photoFilterLabel('b');
+  }
+  function setFeedMode(m) {
+    S.feedMode = (m === 'diary') ? 'diary' : 'photo';
+    var v = $('#v-feed');
+    if (v) v.setAttribute('data-m', S.feedMode);
+    Array.prototype.forEach.call(document.querySelectorAll('#feedSeg button'), function (b) {
+      b.classList.toggle('on', b.getAttribute('data-m') === S.feedMode);
+    });
+    var np = $('#btnNewPhoto'), nd = $('#btnNewDiary');
+    if (np) np.hidden = S.feedMode !== 'photo';
+    if (nd) nd.hidden = S.feedMode !== 'diary';
+    if (S.feedMode === 'diary') renderDiary(); else renderFeed();
+  }
+  function renderDiary() {
+    var list = $('#diaryList');
+    if (!list) return;
+    list.textContent = '';
+    var rows = (S.diaries || []).slice().sort(function (x, y) {
+      var a = String(x.entry_date || ''), b = String(y.entry_date || '');
+      if (a !== b) return a < b ? 1 : -1;
+      return Number(y.id) - Number(x.id);
+    });
+    if (!rows.length) {
+      var em = el('div', 'empty', '아직 교환일기가 없어요.\n오늘 하루를 한 장씩 남겨 보세요 📖');
+      em.style.whiteSpace = 'pre-wrap';
+      list.appendChild(em);
+      return;
+    }
+    rows.forEach(function (d) { list.appendChild(diaryNode(d)); });
+  }
+  function diaryNode(d) {
+    var heart = diaryHearts(d);
+    var cs = diaryComments(d);
+    var mi = moodIndex(d.mood);
+    var art = el('article', 'diary' + (mi >= 0 ? ' mood-' + mi : ''));
+
+    var top = el('div', 'd-top');
+    top.appendChild(el('span', 'd-date', diaryDateLabel(d.entry_date)));
+    var badges = String(d.mood || '') + (d.weather ? ' ' + d.weather : '');
+    if (badges.trim()) top.appendChild(el('span', 'd-badges', badges.trim()));
+    if (d.sender === S.me) {
+      var tools = el('div', 'd-tools');
+      var ed = el('button', null, '✏️');
+      ed.type = 'button';
+      ed.setAttribute('aria-label', '일기 고치기');
+      ed.addEventListener('click', function () { openDiarySheet(d); });
+      tools.appendChild(ed);
+      var rm = el('button', null, '🗑');
+      rm.type = 'button';
+      rm.setAttribute('aria-label', '일기 지우기');
+      rm.addEventListener('click', function () { deleteDiary(d); });
+      tools.appendChild(rm);
+      top.appendChild(tools);
+    }
+    art.appendChild(top);
+
+    if (d.title) art.appendChild(el('h3', 'd-title', d.title));
+    art.appendChild(el('p', 'd-body', d.body || ''));
+
+    var foot = el('div', 'd-foot');
+    var who = el('span', 'd-who');
+    var av = el('img');
+    av.alt = '';
+    av.src = avatarUrl(d.sender);
+    av.addEventListener('error', function () { if (av.parentNode) av.parentNode.removeChild(av); });
+    who.appendChild(av);
+    who.appendChild(document.createTextNode(nameOf(d.sender)));
+    foot.appendChild(who);
+    if (d.created_at) foot.appendChild(el('span', 'd-tm', timeStr(d.created_at)));
+
+    var hb = el('button', 'd-heart' + (heart[S.me] ? ' on' : ''), '❤️ ' + heartCount(heart));
+    hb.type = 'button';
+    hb.setAttribute('aria-label', '하트');
+    hb.addEventListener('click', function () { toggleDiaryHeart(d); });
+    foot.appendChild(hb);
+
+    var cb = el('button', 'd-cmt', '💬 ' + cs.length);
+    cb.type = 'button';
+    cb.addEventListener('click', function () {
+      var inp = art.querySelector('.d-cin input');
+      if (inp) inp.focus();
+    });
+    foot.appendChild(cb);
+    art.appendChild(foot);
+
+    if (cs.length) {
+      var cl = el('div', 'd-comments');
+      cs.forEach(function (c) {
+        var line = el('div', 'dc');
+        line.appendChild(el('b', null, nameOf(c.sender)));
+        line.appendChild(document.createTextNode(c.text || ''));
+        cl.appendChild(line);
+      });
+      art.appendChild(cl);
+    }
+
+    var cin = el('div', 'd-cin');
+    var inp = el('input');
+    inp.placeholder = '한 줄 답장';
+    inp.maxLength = 200;
+    inp.autocomplete = 'off';
+    var btn = el('button', null, '등록');
+    btn.type = 'button';
+    var submit = function () {
+      var v = (inp.value || '').trim();
+      if (!v) return;
+      inp.value = '';
+      addDiaryComment(d, v);
+    };
+    btn.addEventListener('click', submit);
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+    cin.appendChild(inp); cin.appendChild(btn);
+    art.appendChild(cin);
+    return art;
+  }
+  async function toggleDiaryHeart(d) {
+    var now = diaryHearts(d), next = {};
+    Object.keys(now).forEach(function (k) { if (now[k]) next[k] = true; });
+    if (next[S.me]) delete next[S.me]; else next[S.me] = true;
+    if (!next.a && !next.b) next = {};
+    d.hearts = next;
+    renderDiary();
+    var r = await sb.from('couple_diaries').update({ hearts: next, updated_at: new Date().toISOString() }).eq('id', d.id);
+    if (r.error) toast('하트 실패: ' + r.error.message);
+  }
+  async function addDiaryComment(d, text) {
+    var cs = diaryComments(d).slice();
+    cs.push({ id: Date.now(), sender: S.me, text: text, at: new Date().toISOString() });
+    var r = await sb.from('couple_diaries').update({ comments: cs, updated_at: new Date().toISOString() }).eq('id', d.id);
+    if (r.error) { toast('답장 실패: ' + r.error.message); return; }
+    d.comments = cs;
+    renderDiary();
+  }
+  async function deleteDiary(d) {
+    var ok = window.confirm('이 일기를 지울까요? 되돌릴 수 없어요');
+    if (!ok) return;
+    var r = await sb.from('couple_diaries').delete().eq('id', d.id);
+    if (r.error) { toast('삭제 실패: ' + r.error.message); return; }
+    toast('🗑 일기를 지웠어요');
+    reloadDiaries();
+  }
+  async function reloadDiaries() {
+    var r = await sb.from('couple_diaries').select('*').eq('room_code', S.code).order('id', { ascending: false }).limit(300);
+    if (!r.error) { S.diaries = r.data || []; renderDiary(); }
+  }
+
+  /* 일기 쓰기/고치기 시트 */
+  function openDiarySheet(d) {
+    var bodyNode = $('#sheetBody');
+    bodyNode.textContent = '';
+    var wrap = el('div', 'diary-sheet');
+    wrap.appendChild(el('h3', null, d ? '✏️ 교환일기 고치기' : '✍️ 오늘의 교환일기'));
+
+    var f1 = el('div', 'f');
+    f1.appendChild(el('label', null, '날짜'));
+    var inDate = document.createElement('input');
+    inDate.type = 'date';
+    inDate.value = (d && d.entry_date) || todayStr();
+    f1.appendChild(inDate);
+    wrap.appendChild(f1);
+
+    var f2 = el('div', 'f');
+    f2.appendChild(el('label', null, '오늘의 기분'));
+    var moodRow = el('div', 'mood-row');
+    var mood = (d && d.mood) || MOODS[0].k;
+    var moodBtns = [];
+    MOODS.forEach(function (m) {
+      var b = el('button', 'mood-chip' + (m.k === mood ? ' on' : ''));
+      b.type = 'button';
+      b.appendChild(el('span', 'em', m.k));
+      b.appendChild(document.createTextNode(m.lb));
+      b.addEventListener('click', function () {
+        mood = m.k;
+        moodBtns.forEach(function (x) { x.classList.remove('on'); });
+        b.classList.add('on');
+      });
+      moodBtns.push(b);
+      moodRow.appendChild(b);
+    });
+    f2.appendChild(moodRow);
+    wrap.appendChild(f2);
+
+    var f3 = el('div', 'f');
+    f3.appendChild(el('label', null, '날씨'));
+    var wRow = el('div', 'mood-row');
+    var weather = (d && d.weather) || '';
+    var wBtns = [];
+    WEATHERS.forEach(function (w) {
+      var b = el('button', 'wchip' + (w === weather ? ' on' : ''), w);
+      b.type = 'button';
+      b.setAttribute('aria-label', '날씨 ' + w);
+      b.addEventListener('click', function () {
+        weather = (weather === w) ? '' : w;
+        wBtns.forEach(function (x) { x.classList.remove('on'); });
+        if (weather === w) b.classList.add('on');
+      });
+      wBtns.push(b);
+      wRow.appendChild(b);
+    });
+    f3.appendChild(wRow);
+    wrap.appendChild(f3);
+
+    var f4 = el('div', 'f');
+    f4.appendChild(el('label', null, '제목'));
+    var inTitle = document.createElement('input');
+    inTitle.placeholder = '오늘을 한 줄로 (예: 같이 라면 끓인 날)';
+    inTitle.maxLength = 60;
+    inTitle.value = (d && d.title) || '';
+    f4.appendChild(inTitle);
+    wrap.appendChild(f4);
+
+    var f5 = el('div', 'f');
+    f5.appendChild(el('label', null, '오늘의 이야기'));
+    var inBody = document.createElement('textarea');
+    inBody.placeholder = '오늘 있었던 일, 고마웠던 순간, 서운했던 마음까지 편하게 적어 봐요';
+    inBody.style.minHeight = '120px';
+    inBody.value = (d && d.body) || '';
+    f5.appendChild(inBody);
+    wrap.appendChild(f5);
+
+    var acts = el('div', 'acts');
+    var cancel = el('button', 'no', '취소');
+    cancel.type = 'button';
+    cancel.addEventListener('click', closeSheet);
+    var save = el('button', 'ok', d ? '고치기' : '남기기');
+    save.type = 'button';
+    save.addEventListener('click', async function () {
+      var row = {
+        entry_date: inDate.value || todayStr(),
+        mood: mood,
+        weather: weather,
+        title: (inTitle.value || '').trim(),
+        body: (inBody.value || '').trim(),
+        updated_at: new Date().toISOString()
+      };
+      if (!row.title && !row.body) { toast('제목이나 이야기를 적어 주세요'); return; }
+      save.disabled = true;
+      var r;
+      if (d) r = await sb.from('couple_diaries').update(row).eq('id', d.id);
+      else {
+        row.room_code = S.code;
+        row.sender = S.me;
+        r = await sb.from('couple_diaries').insert(row);
+      }
+      save.disabled = false;
+      if (r.error) { toast('저장 실패: ' + r.error.message); return; }
+      closeSheet();
+      toast(d ? '✏️ 일기를 고쳤어요' : '📖 오늘의 일기를 남겼어요');
+      if (S.feedMode !== 'diary') setFeedMode('diary');
+      reloadDiaries();
+    });
+    acts.appendChild(cancel); acts.appendChild(save);
+    wrap.appendChild(acts);
+    wrap.appendChild(el('p', 'dg-note', '쓴 일기는 둘 다 보고, 서로 하트와 한 줄 답장을 남길 수 있어요. 같은 날짜에 두 사람이 한 장씩 쓸 수 있어요.'));
+
+    bodyNode.appendChild(wrap);
+    openSheet();
+  }
+
+  /* ══════════════ ⚖️ AI 톡 분석 리포트 (클라이언트에서 즉시 계산) ══════════════ */
+  var AFF_WORDS = [
+    { k: '사랑', re: /사랑/g },
+    { k: '보고싶', re: /보고\s?싶/g },
+    { k: '좋아', re: /좋아/g },
+    { k: '고마워', re: /고마(워|웠|움|와)|고맙/g },
+    { k: '히히', re: /히히|히힣|호호/g },
+    { k: 'ㅋㅋ', re: /ㅋ{2,}/g },
+    { k: '하트', re: /[❤♥💕💗💖💘💓💞]/g }
+  ];
+  var SORE_RE = /서운|삐[짐지첬]|섭섭|미안|화나|짜증|싫어|토라|속상/g;
+  function avgOf(arr) {
+    if (!arr || !arr.length) return null;
+    var s = 0;
+    for (var i = 0; i < arr.length; i++) s += arr[i];
+    return s / arr.length;
+  }
+  function fmtReply(m) {
+    if (m == null) return '모름';
+    if (m < 1) return '1분 안';
+    if (m < 60) return Math.round(m) + '분';
+    return (m / 60).toFixed(1) + '시간';
+  }
+  function tempMood(t) {
+    if (t >= 95) return { em: '🍯', txt: '꿀 떨어지는 중' };
+    if (t >= 88) return { em: '💞', txt: '심장이 방울방울' };
+    if (t >= 78) return { em: '🫶', txt: '포근한 온기' };
+    if (t >= 68) return { em: '🌊', txt: '잔잔한 호수' };
+    if (t >= 56) return { em: '⛅', txt: '살짝 흐림' };
+    return { em: '🌈', txt: '비 갠 뒤 무지개' };
+  }
+  function analyzeTalk() {
+    var all = (S.msgs || []).filter(function (m) { return m.kind === 'text' || m.kind === 'photo'; });
+    var list = all.slice(-200);
+    var R = {
+      n: list.length, cnt: { a: 0, b: 0 }, photo: { a: 0, b: 0 },
+      emoji: { a: 0, b: 0 }, kw: {}, sore: { a: 0, b: 0 }, reply: { a: [], b: [] }
+    };
+    AFF_WORDS.forEach(function (k) { R.kw[k.k] = { a: 0, b: 0 }; });
+    var prev = null;
+    list.forEach(function (m) {
+      var side = m.sender === 'b' ? 'b' : 'a';
+      R.cnt[side]++;
+      if (m.kind === 'photo') R.photo[side]++;
+      var text = String(m.text || '');
+      var em = text.match(/[\u{1F000}-\u{1FAFF}\u2600-\u27BF\u2B00-\u2BFF]/gu);
+      if (em) R.emoji[side] += em.length;
+      AFF_WORDS.forEach(function (k) {
+        var mm = text.match(k.re);
+        if (mm) R.kw[k.k][side] += mm.length;
+      });
+      var sm = text.match(SORE_RE);
+      if (sm) R.sore[side] += sm.length;
+      if (prev && prev.sender !== m.sender) {
+        var gap = (timeMs(m.created_at) - timeMs(prev.created_at)) / 60000;
+        if (gap >= 0 && gap <= 180) R.reply[side].push(gap);
+      }
+      prev = m;
+    });
+    R.avg = { a: avgOf(R.reply.a), b: avgOf(R.reply.b) };
+    var wt = function (side) {
+      return R.kw['사랑'][side] * 2 + R.kw['보고싶'][side] * 2 + R.kw['좋아'][side] +
+        R.kw['고마워'][side] * 1.5 + R.kw['히히'][side] + R.kw['ㅋㅋ'][side] * 0.4 + R.kw['하트'][side];
+    };
+    R.affW = { a: wt('a'), b: wt('b') };
+    R.sweet = R.affW.a === R.affW.b ? null : (R.affW.a > R.affW.b ? 'a' : 'b');
+
+    var total = Math.max(1, R.n);
+    var bal = 1 - Math.abs(R.cnt.a - R.cnt.b) / total;
+    var affDensity = Math.min(1, (R.affW.a + R.affW.b) / Math.max(8, total * 0.5));
+    var sp = [];
+    if (R.avg.a != null) sp.push(R.avg.a);
+    if (R.avg.b != null) sp.push(R.avg.b);
+    var avgAll = sp.length ? sp.reduce(function (x, y) { return x + y; }, 0) / sp.length : null;
+    var speedScore = avgAll == null ? 0.5 : Math.max(0, Math.min(1, 1 - (avgAll / 120)));
+    var sorePen = Math.min(1, (R.sore.a + R.sore.b) / Math.max(6, total * 0.2));
+    var t = 58 + bal * 14 + affDensity * 18 + speedScore * 9 - sorePen * 9;
+    R.temp = Math.round(Math.max(41, Math.min(99.9, t)) * 10) / 10;
+    R.mood = tempMood(R.temp);
+
+    /* 과실(?) — 서운하다고 말한 쪽이 아니라 '그 말을 듣게 한 쪽'의 몫으로 센다 */
+    var slow = function (m) { return m != null && m > 60 ? 1 : 0; };
+    var fa = 1 + R.sore.b * 2 + slow(R.avg.a) + (R.cnt.a < R.cnt.b * 0.5 ? 1 : 0);
+    var fb = 1 + R.sore.a * 2 + slow(R.avg.b) + (R.cnt.b < R.cnt.a * 0.5 ? 1 : 0);
+    R.fault = { a: Math.round(fa / (fa + fb) * 100), b: 0 };
+    R.fault.b = 100 - R.fault.a;
+    R.topKw = Object.keys(R.kw).map(function (k) {
+      return { k: k, a: R.kw[k].a, b: R.kw[k].b, n: R.kw[k].a + R.kw[k].b };
+    }).filter(function (x) { return x.n > 0; }).sort(function (x, y) { return y.n - x.n; });
+    return R;
+  }
+  function talkVerdictSweet(R) {
+    var nm = function (s) { return emojiOf(s) + ' ' + nameOf(s); };
+    if (!R.n) return '아직 분석할 톡이 없어요. 한 마디라도 먼저 보내 볼까요? 💌';
+    if (R.affW.a === 0 && R.affW.b === 0) {
+      return '두 사람 다 애정 표현은 아끼는 타입! 대신 ' + fmtNum(R.n) + '개의 톡으로 계속 이어가고 있어요. 오늘은 “고마워” 한 마디 어때요?';
+    }
+    if (!R.sweet) return '둘 다 다정왕 🏆 공동 수상! 표현하는 방식만 다를 뿐 온도는 똑같아요.';
+    var other = R.sweet === 'a' ? 'b' : 'a';
+    return nm(R.sweet) + '님이 오늘의 다정왕 🏆 — 애정 표현 ' + Math.round(R.affW[R.sweet]) +
+      '점 vs ' + Math.round(R.affW[other]) + '점. ' + nm(other) + '님은 내일 역전 노려볼까요? 😆';
+  }
+  function talkVerdictFault(R) {
+    var hi = R.fault.a >= R.fault.b ? 'a' : 'b';
+    var lo = hi === 'a' ? 'b' : 'a';
+    if (R.sore.a + R.sore.b === 0) {
+      return '오늘은 서운함이 한 번도 안 나왔어요. 과실 0% · 평화로운 하루 ☮️ 이대로만 가요!';
+    }
+    var line = nameOf(hi) + ' ' + R.fault[hi] + '% : ' + nameOf(lo) + ' ' + R.fault[lo] +
+      '% — ‘서운·미안’ 신호 ' + (R.sore.a + R.sore.b) + '번과 답장 텀을 참고한 재미 계산이에요. 진짜 재판이 아니니 안심! 😉';
+    return line;
+  }
+  function talkPrescription(R) {
+    var a = nameOf('a'), b = nameOf('b');
+    if (R.sore.a + R.sore.b >= 3 || R.temp < 65) {
+      return '오늘은 결론을 내기보다 “내가 그때 이래서 서운했어”까지만 말해 보세요. 잘잘못 대신 마음을 먼저 꺼내면 10분이면 풀려요.';
+    }
+    if (Math.abs(R.cnt.a - R.cnt.b) > Math.max(6, R.n * 0.35)) {
+      var quiet = R.cnt.a < R.cnt.b ? a : b;
+      return quiet + '님 톡이 오늘 유독 짧아요. “오늘 어땠어?” 한 줄만 보내면 대화 지분이 금방 반반이 돼요.';
+    }
+    if (R.avg.a != null && R.avg.b != null && Math.abs(R.avg.a - R.avg.b) > 30) {
+      return '답장 속도 차이가 조금 있어요. 서두르라는 게 아니라, 바쁠 땐 “이따 답할게 💌” 한 마디만 남겨 두면 오해가 사라져요.';
+    }
+    return '지금 리듬이 좋아요. 오늘은 고맙다고 느낀 순간 하나를 골라 그대로 말해 주세요 — 그 한 마디가 내일 온도를 또 올려요.';
+  }
+  function openTalkReport() {
+    if (!S.msgs || S.msgs.length < 3) { toast('톡이 3개는 쌓여야 분석할 수 있어요'); return; }
+    var R = analyzeTalk();
+    var bodyNode = $('#sheetBody');
+    bodyNode.textContent = '';
+    bodyNode.className = 'talk-rep';
+
+    var hero = el('div', 'tr-hero');
+    hero.appendChild(el('div', 'tr-lb', '⚖️ 오늘의 사랑 온도 · 최근 톡 ' + fmtNum(R.n) + '개'));
+    var tp = el('div', 'tr-temp');
+    tp.appendChild(el('b', null, R.temp.toFixed(1)));
+    tp.appendChild(el('span', null, '℃'));
+    hero.appendChild(tp);
+    hero.appendChild(el('div', 'tr-mood', R.mood.em + ' ' + R.mood.txt));
+    var bar = el('div', 'tr-bar');
+    var fill = el('i');
+    fill.style.width = Math.max(6, Math.min(100, R.temp)) + '%';
+    bar.appendChild(fill);
+    hero.appendChild(bar);
+    bodyNode.appendChild(hero);
+
+    /* 대화 지분율 */
+    var total = Math.max(1, R.cnt.a + R.cnt.b);
+    var pa = Math.round(R.cnt.a / total * 100), pb = 100 - pa;
+    bodyNode.appendChild(el('h4', null, '💬 대화 지분율'));
+    var shareBox = el('div', 'tr-box');
+    var sh = el('div', 'tr-share');
+    var ia = el('i', 'a'), ib = el('i', 'b');
+    ia.style.width = pa + '%'; ib.style.width = pb + '%';
+    sh.appendChild(ia); sh.appendChild(ib);
+    shareBox.appendChild(sh);
+    var lg = el('div', 'tr-legend');
+    var la = el('div');
+    la.appendChild(el('b', null, pa + '% · ' + emojiOf('a') + ' ' + nameOf('a')));
+    la.appendChild(document.createTextNode('톡 ' + fmtNum(R.cnt.a) + '개'));
+    var lb = el('div');
+    lb.style.textAlign = 'right';
+    lb.appendChild(el('b', null, pb + '% · ' + emojiOf('b') + ' ' + nameOf('b')));
+    lb.appendChild(document.createTextNode('톡 ' + fmtNum(R.cnt.b) + '개'));
+    lg.appendChild(la); lg.appendChild(lb);
+    shareBox.appendChild(lg);
+    shareBox.appendChild(el('div', 'tr-row', ''));
+    var rows = [
+      ['📷 사진', fmtNum(R.photo.a) + '장', fmtNum(R.photo.b) + '장'],
+      ['😀 이모지', fmtNum(R.emoji.a) + '개', fmtNum(R.emoji.b) + '개'],
+      ['⏱ 평균 답장', fmtReply(R.avg.a), fmtReply(R.avg.b)]
+    ];
+    rows.forEach(function (r) {
+      var line = el('div', 'tr-row');
+      line.appendChild(el('span', null, r[0]));
+      line.appendChild(el('span', null, r[1] + '  :  ' + r[2]));
+      shareBox.appendChild(line);
+    });
+    bodyNode.appendChild(shareBox);
+
+    /* 애정 표현 Top */
+    bodyNode.appendChild(el('h4', null, '💗 애정 표현 Top'));
+    if (!R.topKw.length) {
+      bodyNode.appendChild(el('p', 'tr-note', '아직 애정 단어가 안 보여요. 하트 하나만 보내도 바로 잡혀요!'));
+    } else {
+      var chips = el('div', 'tr-chips');
+      R.topKw.slice(0, 7).forEach(function (x) {
+        var c = el('span', 'tr-chip');
+        c.appendChild(document.createTextNode(x.k + ' '));
+        c.appendChild(el('b', null, '×' + x.n));
+        chips.appendChild(c);
+      });
+      bodyNode.appendChild(chips);
+    }
+
+    /* 판결 */
+    bodyNode.appendChild(el('h4', null, '🏆 오늘의 다정왕'));
+    var v1 = el('div', 'tr-verdict');
+    v1.appendChild(el('b', null, '다정왕 판정'));
+    v1.appendChild(document.createTextNode(talkVerdictSweet(R)));
+    bodyNode.appendChild(v1);
+
+    var v2 = el('div', 'tr-verdict warn');
+    v2.appendChild(el('b', null, '⚖️ 과실(?) 비율'));
+    v2.appendChild(document.createTextNode(talkVerdictFault(R)));
+    bodyNode.appendChild(v2);
+
+    var v3 = el('div', 'tr-verdict cure');
+    v3.appendChild(el('b', null, '💊 화해 처방전'));
+    v3.appendChild(document.createTextNode(talkPrescription(R)));
+    bodyNode.appendChild(v3);
+
+    var again = el('button', 'tr-again', '🔄 다시 분석하기');
+    again.type = 'button';
+    again.addEventListener('click', async function () { await refetchMsgs('poll'); openTalkReport(); });
+    bodyNode.appendChild(again);
+    bodyNode.appendChild(el('p', 'tr-note', '이 리포트는 둘만의 톡을 이 폰 안에서만 계산해요. 어디로도 보내지 않고 요금도 없어요 🔒'));
+
+    openSheet();
+  }
+
+  /* ══════════════ 🔮 오늘의 커플 운세 ══════════════ */
+  var FORTUNE_COLORS = [
+    { n: '코랄 핑크', c: '#ff7a90' }, { n: '라벤더', c: '#b39ddb' }, { n: '민트 그린', c: '#5fd3a8' },
+    { n: '버터 옐로', c: '#ffd76e' }, { n: '스카이 블루', c: '#7cc4ff' }, { n: '체리 레드', c: '#f4536d' },
+    { n: '피치', c: '#ffab76' }, { n: '샴페인', c: '#e8d6a8' }, { n: '포레스트', c: '#6fae7c' }
+  ];
+  var FORTUNE_ITEMS = [
+    '🧣 목도리', '☕ 따뜻한 라떼', '🧸 곰인형', '🍓 딸기 디저트', '🎧 좋아하는 노래',
+    '📷 필름 카메라', '🕯️ 향초', '🧦 보들보들 양말', '🍫 초콜릿 한 조각', '🎀 리본 머리핀',
+    '🌷 튤립 한 송이', '🔥 손난로'
+  ];
+  var FORTUNE_DATES = [
+    '포장마차 어묵 먹기', '한강 야경 산책', '집에서 라면 끓여 먹기', '즉석사진 부스에서 네 컷',
+    '전시회 한 곳 훑기', '편의점 디저트 투어', '노래방 30분 떼창', '주말 아침 팬케이크 만들기',
+    '버스킹 구경하다 커피 한 잔', '동네 빵집 원탑 찾기', '야구장 응원석에서 치킨', '온천 반나절'
+  ];
+  var FORTUNE_LINES = [
+    '먼저 손 내밀면 오늘은 다 내 편이 돼요',
+    '사소한 칭찬 한 마디가 하루를 바꿔요',
+    '고민은 반으로, 기쁨은 두 배로 늘어나는 날',
+    '오늘은 사과보다 애교가 잘 먹혀요',
+    '하고 싶었던 말, 오늘은 꼭 해 보세요',
+    '돈보다 시간을 같이 쓰는 게 남는 날',
+    '한 번 더 안아 주면 서운함이 녹아요',
+    '미뤄 둔 약속을 잡기 좋은 날',
+    '맛있는 걸 먹으면 운이 따라와요',
+    '작은 실수는 웃어넘기면 오히려 복이 돼요',
+    '오늘의 선택이 다음 주의 데이트를 바꿔요',
+    '기분이 가라앉으면 산책이 약이 돼요',
+    '연락 한 통이 관계의 온도를 올려요',
+    '같이 웃은 일이 오래 기억에 남아요'
+  ];
+  function dailyFortune() {
+    var day = todayStr();
+    var rnd = seededRandom(hash32(String(S.code || '') + '|' + day + '|v39'));
+    var score = 68 + Math.floor(rnd() * 31);
+    var color = pickOne(FORTUNE_COLORS, rnd);
+    var item = pickOne(FORTUNE_ITEMS, rnd);
+    var date = pickOne(FORTUNE_DATES, rnd);
+    var lineA = pickOne(FORTUNE_LINES, rnd);
+    var lineB = pickOne(FORTUNE_LINES, rnd);
+    if (lineB === lineA) lineB = FORTUNE_LINES[(FORTUNE_LINES.indexOf(lineA) + 7) % FORTUNE_LINES.length];
+    return { day: day, score: score, color: color, item: item, date: date, lineA: lineA, lineB: lineB };
+  }
+  function fortuneText(F) {
+    return '🔮 ' + (Number(F.day.slice(5, 7)) + '월 ' + Number(F.day.slice(8, 10)) + '일') + ' 우리 커플 운세\n' +
+      '오늘의 궁합 ' + F.score + '점\n' +
+      '행운 컬러 ' + F.color.n + ' · 행운 아이템 ' + F.item + '\n' +
+      '추천 데이트 ' + F.date + '\n' +
+      emojiOf('a') + ' ' + nameOf('a') + ': ' + F.lineA + '\n' +
+      emojiOf('b') + ' ' + nameOf('b') + ': ' + F.lineB;
+  }
+  function renderFortune() {
+    var host = $('#fortuneCard');
+    if (!host) return;
+    host.textContent = '';
+    var F = dailyFortune();
+    var box = el('section', 'fortune');
+    var head = el('div', 'fo-head');
+    head.appendChild(el('span', null, '🔮 오늘의 커플 운세'));
+    var d = parseYMD(F.day);
+    head.appendChild(el('span', 'fo-date', d ? (d.getMonth() + 1) + '월 ' + d.getDate() + '일' : ''));
+    box.appendChild(head);
+
+    var sc = el('div', 'fo-score');
+    sc.appendChild(el('b', null, String(F.score)));
+    sc.appendChild(el('span', null, '점'));
+    var cm = F.score >= 92 ? '오늘은 손잡고 다녀요' : F.score >= 84 ? '기분 좋은 하루' : F.score >= 76 ? '무난하고 포근한 날' : '천천히 가도 좋은 날';
+    sc.appendChild(el('em', null, cm));
+    box.appendChild(sc);
+    var bar = el('div', 'fo-bar');
+    var fill = el('i');
+    fill.style.width = F.score + '%';
+    bar.appendChild(fill);
+    box.appendChild(bar);
+
+    var rows = el('div', 'fo-rows');
+    var r1 = el('div');
+    r1.appendChild(el('span', null, '행운 컬러'));
+    var dot = el('i');
+    dot.style.background = F.color.c;
+    r1.appendChild(dot);
+    r1.appendChild(el('b', null, F.color.n));
+    rows.appendChild(r1);
+    var r2 = el('div');
+    r2.appendChild(el('span', null, '행운 아이템'));
+    r2.appendChild(el('b', null, F.item));
+    rows.appendChild(r2);
+    var r3 = el('div');
+    r3.appendChild(el('span', null, '추천 데이트'));
+    r3.appendChild(el('b', null, F.date));
+    rows.appendChild(r3);
+    box.appendChild(rows);
+
+    var lines = el('div', 'fo-lines');
+    var p1 = el('p');
+    p1.appendChild(el('b', null, emojiOf('a') + ' ' + nameOf('a')));
+    p1.appendChild(document.createTextNode(F.lineA));
+    lines.appendChild(p1);
+    var p2 = el('p');
+    p2.appendChild(el('b', null, emojiOf('b') + ' ' + nameOf('b')));
+    p2.appendChild(document.createTextNode(F.lineB));
+    lines.appendChild(p2);
+    box.appendChild(lines);
+
+    var cp = el('button', 'fo-share', '📋 오늘의 운세 복사하기');
+    cp.type = 'button';
+    cp.addEventListener('click', function () {
+      var txt = fortuneText(F);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(function () { toast('📋 복사했어요. 자기한테 붙여 보내요'); },
+          function () { toast('복사가 막혔어요. 길게 눌러 복사해 주세요'); });
+      } else {
+        toast('길게 눌러 복사해 주세요');
+      }
+    });
+    box.appendChild(cp);
+    host.appendChild(box);
+  }
+
+  /* ══════════════ 🎮 미니게임 「토끼와 흑곰 팡!」 ══════════════ */
+  var G = {
+    R: 7, C: 7, N: 49,
+    TYPES: ['🐰', '🐻', '💖', '🍓', '⭐', '🎀'],
+    grid: [], cells: [], score: 0, moves: 25, mode: 'moves', left: 60,
+    on: false, started: false, busy: false, sel: -1, combo: 0, timer: null, down: -1
+  };
+  function gIdx(r, c) { return r * G.C + c; }
+  function gRow(i) { return Math.floor(i / G.C); }
+  function gCol(i) { return i % G.C; }
+  function gAdjacent(a, b) {
+    return (Math.abs(gRow(a) - gRow(b)) + Math.abs(gCol(a) - gCol(b))) === 1;
+  }
+  function gRandType() { return Math.floor(Math.random() * G.TYPES.length); }
+  function gBuildCells() {
+    var board = $('#gameBoard');
+    if (!board) return;
+    board.textContent = '';
+    G.cells = [];
+    for (var i = 0; i < G.N; i++) {
+      var c = el('div', 'gb');
+      c.setAttribute('data-i', String(i));
+      c.appendChild(el('span', 'gb-em', ''));
+      board.appendChild(c);
+      G.cells.push(c);
+    }
+  }
+  function gPaint() {
+    for (var i = 0; i < G.N; i++) {
+      var c = G.cells[i];
+      if (!c) continue;
+      var em = c.firstChild;
+      var t = G.grid[i];
+      if (t == null) {
+        if (em) em.textContent = '';
+        c.classList.add('blank');
+        c.classList.remove('sel');
+      } else {
+        if (em) em.textContent = G.TYPES[t];
+        c.classList.remove('blank');
+      }
+    }
+  }
+  function gFormsMatchAt(i, t) {
+    var r = gRow(i), c = gCol(i);
+    if (c >= 2 && G.grid[i - 1] === t && G.grid[i - 2] === t) return true;
+    if (r >= 2 && G.grid[i - G.C] === t && G.grid[i - G.C * 2] === t) return true;
+    return false;
+  }
+  function gNewGrid() {
+    for (var attempt = 0; attempt < 80; attempt++) {
+      G.grid = new Array(G.N);
+      for (var i = 0; i < G.N; i++) {
+        var t, guard = 0;
+        do { t = gRandType(); guard++; } while (guard < 26 && gFormsMatchAt(i, t));
+        G.grid[i] = t;
+      }
+      if (!gFindMatches().length && gHasMove()) return true;
+    }
+    return false;
+  }
+  function gFindMatches() {
+    var hit = {}, r, c, run, k;
+    for (r = 0; r < G.R; r++) {
+      run = 1;
+      for (c = 1; c <= G.C; c++) {
+        var same = c < G.C && G.grid[gIdx(r, c)] != null && G.grid[gIdx(r, c)] === G.grid[gIdx(r, c - 1)];
+        if (same) run++;
+        else {
+          if (run >= 3) for (k = c - run; k < c; k++) hit[gIdx(r, k)] = true;
+          run = 1;
+        }
+      }
+    }
+    for (c = 0; c < G.C; c++) {
+      run = 1;
+      for (r = 1; r <= G.R; r++) {
+        var same2 = r < G.R && G.grid[gIdx(r, c)] != null && G.grid[gIdx(r, c)] === G.grid[gIdx(r - 1, c)];
+        if (same2) run++;
+        else {
+          if (run >= 3) for (k = r - run; k < r; k++) hit[gIdx(k, c)] = true;
+          run = 1;
+        }
+      }
+    }
+    return Object.keys(hit).map(Number);
+  }
+  function gSwapMakesMatch(a, b) {
+    var t = G.grid[a]; G.grid[a] = G.grid[b]; G.grid[b] = t;
+    var ok = gFindMatches().length > 0;
+    t = G.grid[a]; G.grid[a] = G.grid[b]; G.grid[b] = t;
+    return ok;
+  }
+  function gHasMove() {
+    for (var r = 0; r < G.R; r++) {
+      for (var c = 0; c < G.C; c++) {
+        var i = gIdx(r, c);
+        if (c + 1 < G.C && gSwapMakesMatch(i, i + 1)) return true;
+        if (r + 1 < G.R && gSwapMakesMatch(i, i + G.C)) return true;
+      }
+    }
+    return false;
+  }
+  function gCellAnim(i, cls, ms) {
+    var c = G.cells[i];
+    if (!c) return;
+    c.classList.remove(cls);
+    void c.offsetWidth;
+    c.classList.add(cls);
+    setTimeout(function () { c.classList.remove(cls); }, ms || 320);
+  }
+  function gFloat(text) {
+    var host = $('#gameFloat');
+    if (!host) return;
+    host.textContent = '';
+    var s = el('span', 'fl', text);
+    host.appendChild(s);
+    setTimeout(function () { if (host.firstChild === s) host.textContent = ''; }, 760);
+  }
+  function gHud() {
+    var sc = $('#gameScore'), mv = $('#gameMoves'), lb = $('#gameMovesLb'), cb = $('#gameCombo');
+    if (!sc) return;
+    sc.textContent = fmtNum(G.score);
+    if (G.mode === 'time') {
+      var l = Math.max(0, G.left);
+      mv.textContent = Math.floor(l / 60) + ':' + pad2(l % 60);
+      lb.textContent = '남은 시간';
+      mv.parentNode.classList.toggle('hot', l <= 10);
+    } else {
+      mv.textContent = String(Math.max(0, G.moves));
+      lb.textContent = '남은 수';
+      mv.parentNode.classList.toggle('hot', G.moves <= 5);
+    }
+    cb.textContent = 'x' + Math.max(1, G.combo);
+  }
+  function gBestLine() {
+    var a = Number((S.room && S.room.score_a) || 0), b = Number((S.room && S.room.score_b) || 0);
+    if (!a && !b) return '아직 기록이 없어요 · 첫 판의 주인공이 되어봐요!';
+    return '최고점 ' + emojiOf('a') + ' ' + nameOf('a') + ' ' + fmtNum(a) + '점 · ' +
+      emojiOf('b') + ' ' + nameOf('b') + ' ' + fmtNum(b) + '점';
+  }
+  function gBoardRows(withMe) {
+    var wrap = document.createDocumentFragment();
+    var a = Number((S.room && S.room.score_a) || 0), b = Number((S.room && S.room.score_b) || 0);
+    var win = a === b ? null : (a > b ? 'a' : 'b');
+    [['a', a], ['b', b]].forEach(function (pair) {
+      var side = pair[0], pt = pair[1];
+      var row = el('div', 'go-row' + (win === side && pt > 0 ? ' win' : '') + (withMe && side === S.me ? ' me' : ''));
+      row.appendChild(el('span', 'go-em', emojiOf(side)));
+      row.appendChild(el('span', 'go-nm', nameOf(side) + (withMe && side === S.me ? ' (나)' : '')));
+      row.appendChild(el('span', 'go-pt', fmtNum(pt) + '점' + (win === side && pt > 0 ? ' 🏆' : '')));
+      wrap.appendChild(row);
+    });
+    return wrap;
+  }
+  function renderGameCard() {
+    var host = $('#gameCard');
+    if (!host) return;
+    host.textContent = '';
+    var btn = el('button', 'mini-card game');
+    btn.type = 'button';
+    btn.addEventListener('click', openGame);
+    btn.appendChild(el('span', 'mc-em', '🎮'));
+    var tx = el('span', 'mc-tx');
+    tx.appendChild(el('b', null, '토끼와 흑곰 팡!'));
+    tx.appendChild(el('span', null, '같은 블록 3개를 맞춰 터뜨리는 3매치 퍼즐'));
+    var vs = el('span', 'mc-versus');
+    var a = Number((S.room && S.room.score_a) || 0), b = Number((S.room && S.room.score_b) || 0);
+    if (!a && !b) {
+      vs.appendChild(el('span', 'w', '🏆 첫 기록의 주인공을 노려봐요'));
+    } else {
+      var lead = a === b ? null : (a > b ? 'a' : 'b');
+      if (lead) {
+        vs.appendChild(el('span', null, '🏆 1등: '));
+        vs.appendChild(el('b', null, nameOf(lead) + ' (' + fmtNum(lead === 'a' ? a : b) + '점)'));
+        var other = lead === 'a' ? 'b' : 'a';
+        vs.appendChild(el('span', null, ' vs ' + nameOf(other) + ' (' + fmtNum(other === 'a' ? a : b) + '점)'));
+      } else {
+        vs.appendChild(el('span', 'w', '🤝 동점! ' + fmtNum(a) + '점으로 팽팽해요'));
+      }
+    }
+    tx.appendChild(vs);
+    btn.appendChild(tx);
+    btn.appendChild(el('span', 'mc-go', '놀기'));
+    host.appendChild(btn);
+  }
+  function renderAnalyzeCard() {
+    var host = $('#analyzeCard');
+    if (!host) return;
+    host.textContent = '';
+    var btn = el('button', 'mini-card talk');
+    btn.type = 'button';
+    btn.addEventListener('click', openTalkReport);
+    btn.appendChild(el('span', 'mc-em', '⚖️'));
+    var tx = el('span', 'mc-tx');
+    tx.appendChild(el('b', null, 'AI 톡 분석 · 사랑의 판결'));
+    tx.appendChild(el('span', null, '최근 톡 ' + fmtNum(Math.min(200, S.msgs.length)) + '개로 보는 오늘의 온도·다정왕'));
+    btn.appendChild(tx);
+    btn.appendChild(el('span', 'mc-go', '분석'));
+    host.appendChild(btn);
+  }
+
+  function openGame() {
+    var ov = $('#gameOv');
+    if (!ov) return;
+    if (!G.cells.length) gBuildCells();
+    G.on = true;
+    G.started = false;
+    G.busy = false;
+    G.score = 0; G.moves = 25; G.left = 60; G.combo = 0; G.sel = -1; G.down = -1;
+    if (G.timer) { clearInterval(G.timer); G.timer = null; }
+    gNewGrid();
+    gPaint();
+    $('#gameStart').hidden = false;
+    $('#gameOver').hidden = true;
+    $('#gameBest').textContent = gBestLine();
+    $('#gameScore').textContent = '0';
+    gHud();
+    ov.hidden = false;
+    ov.setAttribute('aria-hidden', 'false');
+  }
+  function closeGame() {
+    G.on = false; G.started = false; G.busy = false; G.sel = -1; G.down = -1;
+    if (G.timer) { clearInterval(G.timer); G.timer = null; }
+    var ov = $('#gameOv');
+    if (!ov) return;
+    ov.hidden = true;
+    ov.setAttribute('aria-hidden', 'true');
+    renderGameCard();
+  }
+  function gStart(mode) {
+    G.mode = mode === 'time' ? 'time' : 'moves';
+    G.score = 0; G.moves = 25; G.left = 60; G.combo = 0; G.sel = -1; G.down = -1;
+    G.busy = false; G.started = true;
+    if (G.timer) { clearInterval(G.timer); G.timer = null; }
+    gNewGrid();
+    gPaint();
+    $('#gameStart').hidden = true;
+    $('#gameOver').hidden = true;
+    gHud();
+    if (G.mode === 'time') {
+      G.timer = setInterval(function () {
+        if (!G.on || !G.started) return;
+        G.left--;
+        if (G.left <= 0) { G.left = 0; gHud(); gEnd(); return; }
+        gHud();
+      }, 1000);
+    }
+  }
+  function gSetSel(i) {
+    G.sel = i;
+    for (var k = 0; k < G.N; k++) G.cells[k] && G.cells[k].classList.toggle('sel', k === i);
+    if (i >= 0) {
+      var c = G.cells[i];
+      if (c) { c.classList.remove('swap'); void c.offsetWidth; c.classList.add('swap'); }
+    }
+  }
+  function gClearSel() {
+    G.sel = -1;
+    for (var k = 0; k < G.N; k++) G.cells[k] && G.cells[k].classList.remove('sel');
+  }
+  function gIdxFromPoint(x, y) {
+    var node = document.elementFromPoint(x, y);
+    while (node && node !== document.body) {
+      if (node.classList && node.classList.contains('gb')) return Number(node.getAttribute('data-i'));
+      node = node.parentNode;
+    }
+    return -1;
+  }
+  function gCollapse() {
+    for (var c = 0; c < G.C; c++) {
+      var write = G.R - 1;
+      for (var r = G.R - 1; r >= 0; r--) {
+        var i = gIdx(r, c);
+        if (G.grid[i] != null) {
+          if (write !== r) {
+            G.grid[gIdx(write, c)] = G.grid[i];
+            G.grid[i] = null;
+          }
+          write--;
+        }
+      }
+      for (var r2 = write; r2 >= 0; r2--) G.grid[gIdx(r2, c)] = gRandType();
+    }
+  }
+  async function gResolve() {
+    var m = gFindMatches();
+    while (m.length) {
+      if (!G.on) return;
+      G.combo++;
+      var gain = Math.round(m.length * 10 * (1 + (G.combo - 1) * 0.5));
+      G.score += gain;
+      gFloat('+' + gain + (G.combo > 1 ? '  Combo x' + G.combo + '!' : '  팡!'));
+      gHud();
+      m.forEach(function (i) { gCellAnim(i, 'pop', 300); });
+      await waitMs(215);
+      m.forEach(function (i) { G.grid[i] = null; });
+      gPaint();
+      await waitMs(50);
+      gCollapse();
+      gPaint();
+      for (var i2 = 0; i2 < G.N; i2++) if (G.grid[i2] != null) gCellAnim(i2, 'drop', 240);
+      await waitMs(180);
+      m = gFindMatches();
+    }
+    G.combo = 0;
+    gHud();
+  }
+  async function gShuffle() {
+    gFloat('🔀 막혀서 섞는 중…');
+    for (var i = 0; i < G.N; i++) gCellAnim(i, 'drop', 260);
+    await waitMs(210);
+    if (!G.on) return;
+    gNewGrid();
+    gPaint();
+    await waitMs(160);
+  }
+  async function gDoSwap(a, b) {
+    if (G.busy || !G.started || !G.on) return;
+    G.busy = true;
+    gClearSel();
+    var t = G.grid[a]; G.grid[a] = G.grid[b]; G.grid[b] = t;
+    gCellAnim(a, 'swap', 200); gCellAnim(b, 'swap', 200);
+    gPaint();
+    await waitMs(130);
+    if (!G.on) { G.busy = false; return; }
+    if (!gFindMatches().length) {
+      t = G.grid[a]; G.grid[a] = G.grid[b]; G.grid[b] = t;
+      gPaint();
+      gCellAnim(a, 'bad', 260); gCellAnim(b, 'bad', 260);
+      await waitMs(230);
+      G.busy = false;
+      return;
+    }
+    if (G.mode === 'moves') { G.moves = Math.max(0, G.moves - 1); gHud(); }
+    await gResolve();
+    if (!G.on) { G.busy = false; return; }
+    if (!gHasMove()) await gShuffle();
+    if (!G.on) { G.busy = false; return; }
+    G.busy = false;
+    if (G.mode === 'moves' && G.moves <= 0) gEnd();
+  }
+  async function gEnd() {
+    if (!G.started) return;
+    G.started = false;
+    G.busy = true;
+    if (G.timer) { clearInterval(G.timer); G.timer = null; }
+    var key = S.me === 'b' ? 'score_b' : 'score_a';
+    var before = Number((S.room && S.room[key]) || 0);
+    var isNew = G.score > before;
+    if (isNew && S.room) {
+      S.room[key] = G.score;
+      var upd = {};
+      upd[key] = G.score;
+      sb.from('couple_rooms').update(upd).eq('room_code', S.code).then(function (r) {
+        if (r && r.error) toast('최고점 저장 실패: ' + r.error.message);
+      }, function () {});
+    }
+    $('#gameOverTitle').textContent = isNew ? '🎉 신기록!' : '한 판 끝!';
+    $('#gameOverScore').textContent = fmtNum(G.score);
+    var msg;
+    var mine = Number((S.room && S.room[key]) || 0);
+    var other = Number((S.room && S.room[S.me === 'b' ? 'score_a' : 'score_b']) || 0);
+    var otherName = nameOf(partnerSide());
+    if (G.score === 0) msg = '블록을 하나도 못 터뜨렸어요 😅 다음 판엔 꼭!';
+    else if (isNew) msg = '내 최고점을 넘었어요! ' + (other > mine ? otherName + '님 기록까지 ' + fmtNum(other - mine) + '점 남았어요' : '이미 ' + otherName + '님보다 앞서요 🏆');
+    else if (other > G.score) msg = otherName + '님 최고점까지 ' + fmtNum(other - G.score) + '점! 한 판 더면 넘어요';
+    else msg = '오늘도 좋은 판이었어요. 최고점은 ' + fmtNum(before) + '점!';
+    $('#gameOverMsg').textContent = msg;
+    var board = $('#gameOverBoard');
+    board.textContent = '';
+    board.appendChild(gBoardRows(true));
+    $('#gameOver').hidden = false;
+    gHud();
+    renderGameCard();
+    G.busy = false;
+  }
+  function bindGame() {
+    var board = $('#gameBoard');
+    if (!board) return;
+    board.addEventListener('pointerdown', function (e) {
+      if (!G.on || !G.started || G.busy) return;
+      var i = gIdxFromPoint(e.clientX, e.clientY);
+      if (i < 0) return;
+      e.preventDefault();
+      G.down = i;
+      if (G.sel >= 0 && G.sel !== i && gAdjacent(G.sel, i)) {
+        var a = G.sel;
+        G.down = -1;
+        gDoSwap(a, i);
+        return;
+      }
+      if (G.sel === i) { gClearSel(); return; }
+      gSetSel(i);
+    });
+    board.addEventListener('pointerup', function (e) {
+      if (!G.on || !G.started || G.busy) return;
+      var from = G.down;
+      G.down = -1;
+      if (from < 0) return;
+      var i = gIdxFromPoint(e.clientX, e.clientY);
+      if (i >= 0 && i !== from && gAdjacent(from, i)) {
+        gClearSel();
+        gDoSwap(from, i);
+      }
+    });
+    board.addEventListener('pointercancel', function () { G.down = -1; });
+    var closeBtn = $('#gameClose');
+    if (closeBtn) closeBtn.addEventListener('click', closeGame);
+    var again = $('#gameAgain');
+    if (again) again.addEventListener('click', function () { $('#gameOver').hidden = true; $('#gameStart').hidden = false; openGame(); gStart(G.mode); });
+    var quit = $('#gameQuit');
+    if (quit) quit.addEventListener('click', closeGame);
+    Array.prototype.forEach.call(document.querySelectorAll('#gameStart .gs-btn[data-mode]'), function (b) {
+      b.addEventListener('click', function () { gStart(b.getAttribute('data-mode')); });
+    });
   }
 
   /* ══════════════ 시작 ══════════════ */

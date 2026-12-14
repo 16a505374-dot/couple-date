@@ -702,3 +702,230 @@ body[data-tab="map"] .nav button.on{color:var(--blue)}
   .icon-btn{width:32px;height:32px;font-size:16px}
   .hdr .pill{padding:5px 7px;font-size:11px}
 }
+
+/* ══════════════════════════════════════════════════════════════
+   v39 — 📖 교환일기 · ⚖️ AI 톡 분석 · 🔮 오늘의 커플 운세 · 🎮 팡!
+   ══════════════════════════════════════════════════════════════ */
+
+/* ── 피드 상단 [ 📸 사진 피드 | 📖 교환일기 ] 세그먼트 ── */
+.seg{display:flex;gap:4px;margin:8px 16px 0;padding:4px;border-radius:14px;background:#f2f4f6}
+.seg button{flex:1;padding:9px 6px;border-radius:11px;font-size:12.5px;font-weight:800;color:var(--sub);letter-spacing:-.3px}
+.seg button.on{background:#fff;color:#111;box-shadow:0 4px 12px -8px rgba(25,31,40,.6)}
+#v-feed .new-diary{
+  margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:800;color:#fff;
+  background:linear-gradient(135deg,#a78bfa,#7c3aed);padding:9px 14px;border-radius:999px;
+}
+#v-feed[data-m="diary"] .feed-tabs{display:none}
+#v-feed[data-m="diary"] .feed-list{display:none}
+#v-feed[data-m="photo"] .diary-list{display:none}
+.diary-list{display:flex;flex-direction:column;gap:14px;padding:12px 16px 24px}
+
+/* ── 교환일기 노트 카드 ── */
+.diary{
+  position:relative;border-radius:16px;padding:15px 15px 12px 18px;overflow:hidden;
+  background:
+    repeating-linear-gradient(180deg, transparent 0 27px, rgba(255,214,226,.55) 27px 28px),
+    linear-gradient(160deg,#fffdf7,#fff8f2);
+  border:1px solid #f3e4d4;box-shadow:0 10px 26px -20px rgba(120,72,40,.85);
+}
+.diary::before{content:'';position:absolute;left:9px;top:0;bottom:0;width:3px;border-radius:9px;background:#ffc2d6}
+.diary.mood-0::before{background:linear-gradient(#ff9db2,#ff5f86)}
+.diary.mood-1::before{background:linear-gradient(#ffd166,#ffb703)}
+.diary.mood-2::before{background:linear-gradient(#b8c0ff,#8e9bff)}
+.diary.mood-3::before{background:linear-gradient(#a7d8ff,#6aa9ff)}
+.diary.mood-4::before{background:linear-gradient(#ff9a76,#f4532d)}
+.diary .d-top{display:flex;align-items:center;gap:7px;margin-bottom:6px}
+.diary .d-date{font-size:12px;font-weight:900;color:#a0785c;letter-spacing:-.2px}
+.diary .d-badges{font-size:13px;letter-spacing:1px}
+.diary .d-tools{margin-left:auto;display:flex;gap:2px}
+.diary .d-tools button{font-size:12px;padding:4px 6px;border-radius:8px;color:#c7a58c}
+.diary .d-title{font-size:15.5px;font-weight:900;letter-spacing:-.4px;margin:2px 0 6px;word-break:break-word;color:#3a2b22}
+.diary .d-body{font-size:13.5px;line-height:1.85;color:#4b3a2f;white-space:pre-wrap;word-break:break-word;margin:0 0 10px}
+.diary .d-foot{display:flex;align-items:center;gap:10px;padding-top:8px;border-top:1px dashed #eed9c6}
+.diary .d-who{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:900;color:#8b5e3c}
+.diary .d-who img{width:20px;height:20px;border-radius:50%;object-fit:cover;border:1.5px solid #fff;box-shadow:0 2px 6px -4px rgba(0,0,0,.5)}
+.diary .d-tm{font-size:11px;color:#bda18c;font-weight:700}
+.diary .d-heart,.diary .d-cmt{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:800;color:#b98d9c;padding:5px 9px;border-radius:99px;background:#fff5f8}
+.diary .d-heart.on{background:#ffe3ea;color:#e0346a}
+.diary .d-heart:active,.diary .d-cmt:active{transform:scale(.95)}
+.diary .d-comments{display:flex;flex-direction:column;gap:5px;margin-top:9px}
+.diary .d-comments .dc{font-size:12.5px;line-height:1.45;color:#5b4a3f;word-break:break-word}
+.diary .d-comments .dc b{color:#8e44ad;margin-right:5px;font-size:12px}
+.diary .d-cin{display:flex;gap:7px;margin-top:9px}
+.diary .d-cin input{flex:1;min-width:0;border:1.5px solid #eedcc9;border-radius:11px;padding:8px 11px;font-size:13px;background:#fffdf9}
+.diary .d-cin button{padding:0 13px;border-radius:11px;background:#8b5e3c;color:#fff;font-weight:800;font-size:12.5px}
+.diary .d-empty-note{font-size:11.5px;color:#bda18c;margin:2px 0 0}
+
+/* 일기 쓰기 시트 */
+.sheet .mood-row{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 4px}
+.sheet .mood-chip{display:flex;align-items:center;gap:5px;padding:9px 11px;border-radius:12px;background:#f7f9fb;border:1.5px solid #e8ecf1;font-size:12.5px;font-weight:800;color:var(--sub)}
+.sheet .mood-chip .em{font-size:16px;line-height:1}
+.sheet .mood-chip.on{background:#fff0f5;border-color:#ffb3c8;color:#e0396b}
+.sheet .wchip{padding:10px 12px;font-size:17px;border-radius:12px;background:#f7f9fb;border:1.5px solid #e8ecf1;line-height:1}
+.sheet .wchip.on{background:#eef6ff;border-color:#9cc9ff;box-shadow:0 6px 14px -12px rgba(59,130,246,.9)}
+.sheet .dg-note{font-size:11.5px;color:#9aa4b1;line-height:1.5;margin:8px 2px 0}
+
+/* ── 🔮 오늘의 커플 운세 ── */
+.fortune{
+  position:relative;overflow:hidden;margin:14px 16px 0;border-radius:22px;padding:16px;
+  color:#fff;background:linear-gradient(135deg,#8b5cf6 0%,#d946a9 52%,#fb7185 100%);
+  box-shadow:0 16px 34px -22px rgba(139,92,246,.95);
+}
+.fortune::after{content:'🔮';position:absolute;right:-10px;bottom:-18px;font-size:92px;opacity:.14;line-height:1}
+.fortune .fo-head{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:900;letter-spacing:-.2px}
+.fortune .fo-date{margin-left:auto;font-size:11px;font-weight:800;opacity:.88}
+.fortune .fo-score{display:flex;align-items:baseline;gap:3px;margin:9px 0 0;position:relative;z-index:1}
+.fortune .fo-score b{font-size:44px;font-weight:900;letter-spacing:-2.5px;line-height:1}
+.fortune .fo-score span{font-size:15px;font-weight:900}
+.fortune .fo-score em{margin-left:7px;font-style:normal;font-size:11.5px;font-weight:800;opacity:.9}
+.fortune .fo-bar{height:8px;border-radius:99px;background:rgba(255,255,255,.3);overflow:hidden;margin:9px 0 0}
+.fortune .fo-bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#fff4b0,#ffffff)}
+.fortune .fo-rows{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;position:relative;z-index:1}
+.fortune .fo-rows > div{display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.19);border-radius:12px;padding:8px 10px;font-size:12px;font-weight:800;letter-spacing:-.2px}
+.fortune .fo-rows span{opacity:.82;font-weight:700;font-size:10.5px}
+.fortune .fo-rows i{width:11px;height:11px;border-radius:50%;display:inline-block;box-shadow:0 0 0 2px rgba(255,255,255,.55)}
+.fortune .fo-lines{margin-top:12px;padding-top:10px;border-top:1px dashed rgba(255,255,255,.4);display:flex;flex-direction:column;gap:7px;position:relative;z-index:1}
+.fortune .fo-lines p{margin:0;font-size:12.5px;line-height:1.5;word-break:break-word}
+.fortune .fo-lines b{display:inline-block;font-size:11.5px;font-weight:900;margin-right:6px;padding:3px 8px;border-radius:9px;background:rgba(255,255,255,.22)}
+.fortune .fo-share{position:relative;z-index:1;width:100%;margin-top:12px;padding:10px;border-radius:12px;background:rgba(255,255,255,.92);color:#a8305f;font-weight:900;font-size:12.5px}
+.fortune .fo-share:active{transform:scale(.99)}
+
+/* ── 🎮 게임 카드 / ⚖️ 분석 카드 ── */
+.mini-card{
+  margin:14px 16px 0;border-radius:22px;padding:15px 16px;background:#fff;border:1px solid var(--line);
+  box-shadow:var(--shadow);display:flex;align-items:center;gap:12px;text-align:left;width:calc(100% - 32px)
+}
+.mini-card.game{background:linear-gradient(150deg,#fff6ea 0%,#ffeef4 60%,#fff 100%);border-color:#ffdcc7}
+.mini-card.talk{background:linear-gradient(150deg,#f4f0ff 0%,#fdf0f6 60%,#fff 100%);border-color:#e3d8ff}
+.mini-card .mc-em{flex:none;width:52px;height:52px;border-radius:16px;display:grid;place-items:center;font-size:26px;background:#fff;box-shadow:0 8px 18px -14px rgba(25,31,40,.9)}
+.mini-card .mc-tx{flex:1;min-width:0}
+.mini-card .mc-tx b{display:block;font-size:14.5px;font-weight:900;letter-spacing:-.4px;color:#2b3440}
+.mini-card .mc-tx span{display:block;font-size:11.5px;font-weight:700;color:var(--sub);margin-top:3px;line-height:1.45}
+.mini-card .mc-go{flex:none;font-size:11.5px;font-weight:900;color:#fff;background:linear-gradient(135deg,#ff9d6b,#f4511e);padding:9px 12px;border-radius:99px}
+.mini-card.talk .mc-go{background:linear-gradient(135deg,#a78bfa,#7c3aed)}
+.mini-card:active{transform:scale(.99)}
+.mc-versus{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:800;color:#a86a3d;margin-top:5px;flex-wrap:wrap}
+.mc-versus b{font-size:12px;font-weight:900;color:#c2410c}
+.mc-versus .w{background:#fff3e0;padding:2px 7px;border-radius:8px}
+
+/* ── ⚖️ AI 톡 분석 리포트 (시트) ── */
+.talk-rep .tr-hero{
+  border-radius:18px;padding:16px;color:#fff;margin-bottom:14px;
+  background:linear-gradient(135deg,#8b5cf6,#ec4899 60%,#fb7185);box-shadow:0 16px 30px -22px rgba(139,92,246,.95)
+}
+.talk-rep .tr-hero .tr-lb{font-size:11.5px;font-weight:800;opacity:.9}
+.talk-rep .tr-hero .tr-temp{display:flex;align-items:baseline;gap:3px;margin:6px 0 2px}
+.talk-rep .tr-hero .tr-temp b{font-size:40px;font-weight:900;letter-spacing:-2px;line-height:1}
+.talk-rep .tr-hero .tr-temp span{font-size:15px;font-weight:900}
+.talk-rep .tr-hero .tr-mood{font-size:12.5px;font-weight:800;opacity:.95}
+.talk-rep .tr-hero .tr-bar{height:7px;border-radius:99px;background:rgba(255,255,255,.3);overflow:hidden;margin-top:10px}
+.talk-rep .tr-hero .tr-bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#fff2a8,#fff)}
+.talk-rep h4{font-size:13px;font-weight:900;color:#3b2b3f;margin:16px 0 8px;letter-spacing:-.3px}
+.talk-rep .tr-box{background:#faf8fd;border:1px solid #ece6f7;border-radius:14px;padding:12px}
+.talk-rep .tr-share{display:flex;height:14px;border-radius:99px;overflow:hidden;background:#f0eef6;margin:4px 0 8px}
+.talk-rep .tr-share i{display:block;height:100%}
+.talk-rep .tr-share i.a{background:linear-gradient(90deg,#ffb0c4,#f43f6e)}
+.talk-rep .tr-share i.b{background:linear-gradient(90deg,#9cc9ff,#3b82f6)}
+.talk-rep .tr-legend{display:flex;justify-content:space-between;font-size:11.5px;font-weight:800;color:var(--sub)}
+.talk-rep .tr-legend b{display:block;font-size:13px;color:var(--ink);letter-spacing:-.3px}
+.talk-rep .tr-row{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:#5b5766;padding:6px 0;border-top:1px dashed #e9e3f4}
+.talk-rep .tr-row:first-child{border-top:0}
+.talk-rep .tr-row span:last-child{margin-left:auto;font-weight:900;color:#3b2b3f}
+.talk-rep .tr-chips{display:flex;flex-wrap:wrap;gap:6px}
+.talk-rep .tr-chip{display:inline-flex;align-items:center;gap:5px;padding:7px 10px;border-radius:99px;background:#fff;border:1px solid #ece6f7;font-size:12px;font-weight:800;color:#6b5b74}
+.talk-rep .tr-chip b{color:#c026a3;font-size:12.5px}
+.talk-rep .tr-verdict{border-radius:14px;padding:12px 13px;margin-bottom:9px;font-size:12.5px;line-height:1.6;color:#43353f;border:1px solid #f0e6ef;background:#fffafc;word-break:break-word}
+.talk-rep .tr-verdict b{display:block;font-size:12.5px;font-weight:900;margin-bottom:5px;color:#b3246a}
+.talk-rep .tr-verdict.warn{background:#fff8ec;border-color:#ffe6c4}
+.talk-rep .tr-verdict.warn b{color:#c2740a}
+.talk-rep .tr-verdict.cure{background:#f2fbf6;border-color:#d6f0e2}
+.talk-rep .tr-verdict.cure b{color:#0a7d5a}
+.talk-rep .tr-note{font-size:11px;color:#9aa4b1;line-height:1.55;margin:12px 2px 0;text-align:center}
+.talk-rep .tr-again{width:100%;margin-top:12px;padding:12px;border-radius:12px;background:#f4f0ff;color:#6d28d9;font-weight:900;font-size:13px}
+
+/* 톡 화면 상단 분석 버튼 */
+#v-chat .chat-top{flex:none;padding:7px 12px 2px;display:flex}
+#v-chat .chat-analyze{
+  width:100%;padding:9px 12px;border-radius:12px;background:#fffdfe;border:1.5px solid #ffd0de;
+  color:#c8345f;font-size:12.5px;font-weight:900;letter-spacing:-.3px;
+  box-shadow:0 8px 18px -16px rgba(244,63,110,.95)
+}
+#v-chat .chat-analyze:active{transform:scale(.99)}
+
+/* ── 🎮 팡! 전체 화면 ── */
+.game-ov{
+  position:absolute;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(170deg,#2b1b3d 0%,#43214a 48%,#6b2447 100%);
+  padding:calc(10px + env(safe-area-inset-top)) 10px calc(10px + env(safe-area-inset-bottom));
+  overscroll-behavior:contain;
+}
+.game-ov[hidden]{display:none !important}
+.game-shell{width:100%;max-width:440px;height:100%;display:flex;flex-direction:column;gap:8px}
+.game-top{display:flex;align-items:center;padding:2px 4px 0;flex:none}
+.game-top .gt-title{font-size:15px;font-weight:900;color:#fff;letter-spacing:-.4px}
+.game-x{margin-left:auto;width:34px;height:34px;border-radius:11px;background:rgba(255,255,255,.16);color:#fff;font-size:15px;display:grid;place-items:center}
+.game-x:active{transform:scale(.94)}
+.game-hud{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;flex:none}
+.game-hud .gh{background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:8px 6px;text-align:center;color:#fff}
+.game-hud .gh b{display:block;font-size:19px;font-weight:900;letter-spacing:-.6px;line-height:1.1}
+.game-hud .gh span{font-size:10.5px;font-weight:800;opacity:.7}
+.game-hud .gh.hot b{color:#ffd76e}
+.game-stage{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+.game-board{
+  width:100%;max-width:min(100%, 420px);aspect-ratio:1/1;display:grid;
+  grid-template-columns:repeat(7,1fr);grid-template-rows:repeat(7,1fr);gap:4px;
+  padding:8px;border-radius:22px;background:rgba(255,255,255,.09);
+  border:1px solid rgba(255,255,255,.14);box-shadow:inset 0 2px 18px rgba(0,0,0,.25);
+  touch-action:none;-webkit-user-select:none;user-select:none;
+}
+.gb{
+  position:relative;display:grid;place-items:center;border-radius:12px;
+  background:rgba(255,255,255,.1);font-size:min(7.2vw,30px);line-height:1;
+  transition:transform .12s ease,background .15s ease,box-shadow .15s ease;
+  will-change:transform;
+}
+@media (min-width:430px){.gb{font-size:30px}}
+.gb .gb-em{pointer-events:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
+.gb.sel{background:rgba(255,255,255,.34);box-shadow:0 0 0 2.5px #ffd76e inset}
+.gb.bad{animation:gbBad .22s ease}
+.gb.pop{animation:gbPop .23s ease forwards}
+.gb.drop{animation:gbDrop .19s ease}
+.gb.swap{animation:gbSwap .14s ease}
+.gb.blank{background:rgba(255,255,255,.05)}
+@keyframes gbBad{0%,100%{transform:translateX(0)}30%{transform:translateX(-4px)}70%{transform:translateX(4px)}}
+@keyframes gbPop{0%{transform:scale(1)}45%{transform:scale(1.28);background:rgba(255,255,255,.55)}100%{transform:scale(.2);opacity:0}}
+@keyframes gbDrop{0%{transform:translateY(-42%) scale(.9);opacity:.4}100%{transform:translateY(0) scale(1);opacity:1}}
+@keyframes gbSwap{0%{transform:scale(1)}50%{transform:scale(.86)}100%{transform:scale(1)}}
+.game-float{
+  position:absolute;left:0;right:0;top:38%;text-align:center;pointer-events:none;
+  font-size:17px;font-weight:900;color:#fff;letter-spacing:-.4px;text-shadow:0 3px 12px rgba(0,0,0,.6)
+}
+.game-float .fl{animation:flUp .75s ease forwards;display:inline-block}
+@keyframes flUp{0%{transform:translateY(10px) scale(.85);opacity:0}25%{transform:translateY(0) scale(1.05);opacity:1}100%{transform:translateY(-30px) scale(1);opacity:0}}
+
+.game-panel{
+  position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;
+  padding:22px 18px;border-radius:22px;background:rgba(30,17,42,.9);backdrop-filter:blur(6px);
+  color:#fff;text-align:center;overflow-y:auto
+}
+.game-panel[hidden]{display:none !important}
+.game-panel .gp-em{font-size:44px;margin:0;line-height:1}
+.game-panel h3{font-size:20px;font-weight:900;letter-spacing:-.6px;margin:0}
+.game-panel .gp-sub{font-size:12px;line-height:1.6;color:rgba(255,255,255,.72);margin:0 0 4px}
+.gs-btn{width:100%;max-width:260px;padding:13px;border-radius:14px;font-size:14px;font-weight:900;color:#4a1d33;background:linear-gradient(135deg,#ffe08a,#ffb347);box-shadow:0 14px 26px -18px rgba(255,179,71,.95)}
+.gs-btn.alt{background:rgba(255,255,255,.15);color:#fff;box-shadow:none}
+.gs-btn:active{transform:scale(.98)}
+.game-panel .gp-best{font-size:11.5px;font-weight:800;color:rgba(255,255,255,.66);margin:8px 0 0;line-height:1.6}
+.game-panel .go-score{display:flex;align-items:baseline;gap:3px;margin:2px 0 0}
+.game-panel .go-score b{font-size:38px;font-weight:900;letter-spacing:-2px;line-height:1;color:#ffd76e}
+.game-panel .go-score span{font-size:14px;font-weight:900}
+.game-panel .go-msg{font-size:12.5px;line-height:1.6;color:rgba(255,255,255,.82);margin:2px 0 2px;word-break:keep-all}
+.go-board{width:100%;max-width:280px;display:flex;flex-direction:column;gap:5px;margin:6px 0 4px}
+.go-row{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:800;padding:8px 10px;border-radius:12px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.12)}
+.go-row .go-em{font-size:16px}
+.go-row .go-nm{color:#fff;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.go-row .go-pt{margin-left:auto;color:#ffd76e;font-weight:900}
+.go-row.win{background:linear-gradient(135deg,rgba(255,215,110,.28),rgba(255,179,71,.16));border-color:rgba(255,215,110,.6)}
+.go-row.me{box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.5)}
+/* 보드가 짧은 화면에서도 정사각형으로 들어오게 */
+.game-board{max-width:min(420px, calc(var(--app-h, 100dvh) - 240px))}
