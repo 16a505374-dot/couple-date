@@ -501,16 +501,40 @@
       var svg = (window.STICKER_SVG && Object.prototype.hasOwnProperty.call(window.STICKER_SVG, m.sticker_id))
         ? window.STICKER_SVG[m.sticker_id] : (window.STICKER_SVG ? window.STICKER_SVG.love : '');
       b.innerHTML = svg; /* 신뢰 상수만 */
-      if (mine) b.addEventListener('click', function () { openMsgMenu(m); });
+      if (mine) attachMsgActions(b, m);
       col.appendChild(b);
     } else {
       var tb = el('div', 'bubble', m.text || '');
-      if (mine) tb.addEventListener('click', function () { openMsgMenu(m); });
+      if (mine) attachMsgActions(tb, m);
       col.appendChild(tb);
     }
     col.appendChild(el('div', 'tm', timeStr(m.created_at)));
     wrap.appendChild(col);
     return wrap;
+  }
+  function attachMsgActions(node, m) {
+    var timer = null;
+    var fired = false;
+    node.addEventListener('touchstart', function () {
+      fired = false;
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        fired = true;
+        try { if (navigator.vibrate) navigator.vibrate(25); } catch (e) {}
+        openMsgMenu(m);
+      }, 420);
+    }, { passive: true });
+    node.addEventListener('touchmove', function () { clearTimeout(timer); }, { passive: true });
+    node.addEventListener('touchend', function () { clearTimeout(timer); });
+    node.addEventListener('touchcancel', function () { clearTimeout(timer); });
+    node.addEventListener('contextmenu', function (e) {
+      e.preventDefault();
+      openMsgMenu(m);
+    });
+    node.addEventListener('click', function () {
+      if (fired) { fired = false; return; }
+      openMsgMenu(m);
+    });
   }
   function seenKey() { return 'cd_seen_' + S.code + '_' + S.me; }
   function getSeenId() {

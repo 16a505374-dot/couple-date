@@ -194,7 +194,7 @@ body[data-tab="home"] .hdr .h-title{color:var(--rose)}
 .bubble.sticker{background:none !important;box-shadow:none;padding:0}
 .nav button{position:relative}
 .nav .badge{position:absolute;top:4px;right:calc(50% - 22px);min-width:17px;height:17px;padding:0 5px;border-radius:999px;background:#ff3b5c;color:#fff;font-size:10.5px;font-weight:900;line-height:17px;text-align:center;box-shadow:0 1px 4px rgba(255,59,92,.4)}
-.msg.me .bubble{cursor:pointer}
+.msg.me .bubble{cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .msg.me .bubble:active{opacity:.82}
 .bubble.sticker svg{width:112px;height:112px;display:block}
 .msg .tm{font-size:10px;color:#41596b;font-weight:700;margin:0 4px;opacity:.85}
