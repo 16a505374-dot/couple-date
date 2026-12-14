@@ -2852,12 +2852,35 @@
   /* ══════════════ 무료 음성통화 (WebRTC + Supabase Realtime Broadcast) ══════════════
      · 시그널링: 방별 Realtime 채널 `call:r_xxxxxxxx` 의 broadcast
        (invite / accept / decline / busy / offer / answer / ice / hangup)
-     · 음성은 브라우저끼리 P2P(WebRTC)로 오가서 서버 요금이 없다. STUN 만 쓰고 TURN 은 없다.
+     · 음성은 브라우저끼리 P2P(WebRTC)로 오가서 서버 요금이 없다.
+       v38 — P2P 가 막히는 대칭형 NAT(한국 5G/LTE·CGNAT)에서는 무료 TURN 중계로 넘어간다.
      · 상대가 앱을 닫아 두면 Realtime 을 못 받으므로 잠금화면 푸시로 알린다.
        (아이폰 홈 화면 앱은 CallKit 이 없어 벨이 울리진 않고, 알림을 보고 들어와 다시 걸어야 한다) */
   var CALL_RING_MS = 45000;
-  /* 모바일 LTE/5G·다른 공유기 너머에서도 길이 뚫리도록 STUN 을 여러 개 둔다.
-     (TURN 은 무료로 둘 곳이 없어 없다 — 아주 막힌 망에서는 연결이 안 될 수 있다) */
+
+  /* ── TURN 중계 (v38) ─────────────────────────────────────────────────────────
+     이동통신사 5G/LTE 는 대칭형 NAT(CGNAT)라 두 폰이 서로의 공인 IP 로 못 들어간다.
+     그때는 TURN(RFC 5766)이 음성 패킷을 대신 중계해야 통화가 뚫린다.
+     아래 두 곳은 2026-12-14 실제 브라우저에서 릴레이 후보 생성 + 데이터 통과까지 확인했다.
+       · QuickBlox 공개 TURN — IPv4 릴레이, TCP 3478 왕복 141ms 로 가장 빨랐다.
+       · evan-brass 공개 TURN — 443 TLS 까지 열려 있어, 3478 이 막힌 망(회사·학교 와이파이)의 마지막 길.
+     통신사가 UDP 3478 을 열어 주면 그 경로(가장 빠름)를, 막으면 TCP·TLS 로 알아서 내려간다. */
+  var TURN_FREE = {
+    qb: { username: 'quickblox', credential: 'baccb97ba2d92d71e26eb9886da5f1e0' },
+    eb: { username: 'guest', credential: 'password' }
+  };
+  /* Metered.ca 무료 플랜(월 20GB)을 쓰고 싶으면 여기에 앱 이름과 API 키만 넣으면 된다.
+     비워 두면 위 공개 TURN 만으로 동작하고, 채워 두면 통화 직전에 최신 자격증명을 받아
+     목록 맨 앞에 붙인다(자격증명이 만료되지 않게). */
+  var TURN_METERED = { app: '', key: '', at: 0, busy: false };
+  var TURN_SERVERS = [
+    { urls: 'turn:turn.quickblox.com:3478?transport=udp', username: TURN_FREE.qb.username, credential: TURN_FREE.qb.credential },
+    { urls: 'turn:turn.quickblox.com:3478?transport=tcp', username: TURN_FREE.qb.username, credential: TURN_FREE.qb.credential },
+    { urls: 'turns:turn.evan-brass.net:443?transport=tcp', username: TURN_FREE.eb.username, credential: TURN_FREE.eb.credential },
+    { urls: 'turn:turn.evan-brass.net:3478?transport=tcp', username: TURN_FREE.eb.username, credential: TURN_FREE.eb.credential },
+    { urls: 'turn:turn.evan-brass.net:3478?transport=udp', username: TURN_FREE.eb.username, credential: TURN_FREE.eb.credential }
+  ];
+  /* STUN 은 내 공인 IP·NAT 종류를 알아보는 용도(직통 경로), TURN 은 막혔을 때의 중계 경로 */
   var CALL_ICE = {
     iceServers: [
       { urls: 'stun:stun.l.google.com:19302' },
@@ -2866,7 +2889,7 @@
       { urls: 'stun:stun3.l.google.com:3478' },
       { urls: 'stun:stun.cloudflare.com:3478' },
       { urls: 'stun:global.stun.twilio.com:3478' }
-    ],
+    ].concat(TURN_SERVERS),
     iceCandidatePoolSize: 2,
     bundlePolicy: 'max-bundle'
   };
@@ -3036,8 +3059,8 @@
     if (n) n.textContent = t || '';
   }
   function netText() {
-    var c = call.cands || { host: 0, srflx: 0 };
-    return '네트워크 확인 중… (직접 ' + (c.host || 0) + ' · 공인 ' + (c.srflx || 0) + ')';
+    var c = call.cands || { host: 0, srflx: 0, relay: 0 };
+    return '네트워크 확인 중… (직접 ' + (c.host || 0) + ' · 공인 ' + (c.srflx || 0) + ' · 중계 ' + (c.relay || 0) + ')';
   }
   function setCallSoundUi() {
     var n = callEl('callSound');
@@ -3283,6 +3306,26 @@
   }
 
   /* ── WebRTC 연결 ── */
+  /* Metered.ca 무료 플랜 자격증명을 받아 온다 (TURN_METERED 를 채 뒀을 때만 동작).
+     통화 직전에 한 번만, 최대 1.2초만 기다리고 넘어간다 — 못 받아도 아래 공개 TURN 이 있다. */
+  function ensureTurnServers(timeoutMs) {
+    if (!TURN_METERED.app || !TURN_METERED.key || !window.fetch) return Promise.resolve(false);
+    if (TURN_METERED.busy) return Promise.resolve(false);
+    if (TURN_METERED.at && (Date.now() - TURN_METERED.at) < 3600 * 1000) return Promise.resolve(false);
+    TURN_METERED.busy = true;
+    var url = 'https://' + TURN_METERED.app + '.metered.live/api/v1/turn/credentials?apiKey=' + encodeURIComponent(TURN_METERED.key);
+    var got = fetch(url, { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (list) {
+      if (!Array.isArray(list) || !list.length) return false;
+      var stunOnly = CALL_ICE.iceServers.filter(function (s) { return !s.username && !s.credential; });
+      CALL_ICE.iceServers = stunOnly.concat(list);
+      TURN_METERED.at = Date.now();
+      console.log('[통화] Metered TURN 자격증명 ' + list.length + '개 받았어요');
+      return true;
+    }).catch(function () { return false; });
+    var timer = new Promise(function (res) { setTimeout(function () { res(false); }, timeoutMs || 1200); });
+    return Promise.race([got, timer]).then(function (v) { TURN_METERED.busy = false; return v; });
+  }
+
   function setupPeer() {
     if (call.pc) return call.pc;
     if (!window.RTCPeerConnection) return null;
@@ -3306,11 +3349,17 @@
     pc.addEventListener('icecandidate', function (ev) {
       if (!ev.candidate) {
         /* 후보 수집 끝 — 화면 상태를 실제로 확인된 것으로 맞춘다 */
+        if (call.cands.relay) console.log('[통화] TURN 중계(relay) 후보 ' + call.cands.relay + '개 수집 완료');
+        else console.warn('[통화] relay 후보 없음 — TURN 서버에 붙지 못했어요(P2P 직통만 시도)');
         if (call.state === 'connecting') setCallNet(netText());
         return;
       }
       var c = ev.candidate, raw = c.candidate || '';
-      if (/ typ relay/.test(raw)) call.cands.relay++;
+      if (/ typ relay/.test(raw)) {
+        call.cands.relay++;
+        console.log('[통화] relay 후보(중계): ' + (c.protocol || '') + ' ' + (c.address || '') + ':' + (c.port || '') +
+          (c.relatedAddress ? ' ← ' + c.relatedAddress : ''));
+      }
       else if (/ typ srflx/.test(raw)) call.cands.srflx++;
       else if (/ typ host/.test(raw)) call.cands.host++;
       var json = c.toJSON ? c.toJSON() : { candidate: raw, sdpMid: c.sdpMid, sdpMLineIndex: c.sdpMLineIndex };
@@ -3379,6 +3428,32 @@
     if (call.iceTimer) { clearTimeout(call.iceTimer); call.iceTimer = null; }
     playRemoteAudio(0);
     setCallSoundUi();
+    if (call.pc) logSelectedPath(call.pc);
+  }
+
+  /* 실제로 선택된 ICE 경로가 P2P 직통인지 TURN 중계인지 콘솔과 화면에 남긴다 */
+  function logSelectedPath(pc) {
+    try {
+      if (!pc.getStats) return;
+      var pr = pc.getStats(null);
+      if (!pr || !pr.then) return;
+      pr.then(function (rep) {
+        var kind = '', proto = '', addr = '';
+        try {
+          rep.forEach(function (s) {
+            if (s.type !== 'candidate-pair') return;
+            if (s.state !== 'succeeded' && !s.selected) return;
+            if (s.selected === false) return;
+            var lc = rep.get ? rep.get(s.localCandidateId) : null;
+            if (lc && lc.candidateType) { kind = lc.candidateType; proto = lc.protocol || ''; addr = lc.address || ''; }
+          });
+        } catch (e) {}
+        console.log('[통화] 연결 경로: ' + (kind || '알 수 없음') + (proto ? ' / ' + proto : '') + (addr ? ' / ' + addr : '') +
+          ' | 수집 후보 직접 ' + call.cands.host + ' · 공인 ' + call.cands.srflx + ' · 중계 ' + call.cands.relay);
+        if (kind === 'relay') setCallNet('음성 연결됨 · TURN 중계');
+        else if (kind === 'srflx' || kind === 'prflx') setCallNet('음성 연결됨 · 직접 연결');
+      }).catch(function () {});
+    } catch (e) {}
   }
 
   async function flushIce(pc) {
@@ -3413,6 +3488,7 @@
     openCallUi('outgoing');
     playChime();
     await ensureCallChan();
+    ensureTurnServers(1200);   /* Metered 를 설정해 두었을 때만 실제로 돈다 — 기다리지 않고 넘긴다 */
     var sent = sendCall('invite', {});
     sendPushToPartner('text', '📞 무료통화 요청이 왔어요! 앱을 열어 받아 주세요');
     if (!sent) toast('연결이 불안정해요 · 잠금화면 알림은 보냈어요');
@@ -3489,6 +3565,7 @@
     updateCallNote();
     startCallTimer();
     playChime();
+    await ensureTurnServers(1200);   /* 받는 쪽도 TURN 목록을 먼저 맞춰 둔다 */
     sendCall('accept', {});
     if (call.inviteTimer) clearTimeout(call.inviteTimer);
     call.inviteTimer = setTimeout(function () {
@@ -3609,6 +3686,36 @@
     setCallSoundUi();
     closeCallUi();
   }
+
+  /* 콘솔 진단 — 통화를 걸지 않고 ICE 후보만 모아 본다.
+     Safari 콘솔에서 `cdIceTest()` 를 치면 relay(중계)·srflx(공인)·host 후보가 찍히고,
+     window.__iceLast 에 마지막 결과가 남는다. relay 가 0개면 TURN 이 막힌 것. */
+  window.cdIceTest = function () {
+    var out = { host: [], srflx: [], relay: [], startedAt: Date.now() };
+    if (!window.RTCPeerConnection) { console.warn('[통화진단] WebRTC 없음'); return out; }
+    var pc;
+    try { pc = new RTCPeerConnection(CALL_ICE); } catch (e) { console.warn('[통화진단] 생성 실패', e); return out; }
+    try { pc.createDataChannel('diag'); } catch (e) {}
+    window.__iceLast = out;
+    pc.onicecandidate = function (ev) {
+      if (!ev.candidate) {
+        out.doneMs = Date.now() - out.startedAt;
+        console.log('[통화진단] 끝 — 직접 ' + out.host.length + ' · 공인 ' + out.srflx.length + ' · 중계 ' + out.relay.length +
+          ' (' + out.doneMs + 'ms)');
+        if (!out.relay.length) console.warn('[통화진단] relay 후보가 없어요 — TURN 서버에 붙지 못했습니다');
+        try { pc.close(); } catch (e) {}
+        return;
+      }
+      var raw = ev.candidate.candidate || '';
+      var t = / typ relay/.test(raw) ? 'relay' : / typ srflx/.test(raw) ? 'srflx' : 'host';
+      out[t].push(raw);
+      if (t === 'relay') console.log('[통화진단] relay: ' + raw);
+    };
+    pc.createOffer({ offerToReceiveAudio: true }).then(function (o) { return pc.setLocalDescription(o); })
+      .catch(function (e) { console.warn('[통화진단] offer 실패', e); });
+    setTimeout(function () { try { pc.close(); } catch (e) {} }, 12000);
+    return out;
+  };
 
   function hangUp() {
     if (call.state === 'incoming') {
