@@ -1018,8 +1018,11 @@
     }
 
     var foot = el('div', 'wx-foot');
-    var line = WX.err ? ('⚠️ ' + WX.err + ' · 잠시 뒤 🔄 로 다시 시도해 줘')
-      : (WX.at ? ('기준 ' + wxStamp(WX.at) + ' · 15분마다 자동 최신화') : '실시간 날씨를 준비하고 있어요');
+    var line;
+    if (WX.err) line = '⚠️ ' + WX.err + ' · 잠시 뒤 🔄 로 다시 시도해 줘';
+    else if (!cityA && !cityB) line = '동네를 고르면 바로 떠요 · 설정 ⚙️ 에서 바꿀 수 있어요';
+    else if (WX.at) line = '기준 ' + wxStamp(WX.at) + ' · 15분마다 자동 최신화';
+    else line = '실시간 날씨를 준비하고 있어요';
     foot.appendChild(el('span', null, line));
     box.appendChild(foot);
     host.appendChild(box);
@@ -6031,6 +6034,8 @@
     var n = Math.max(1, lv || G.lv || 1);
     return n <= G_LV_MULT.length ? G_LV_MULT[n - 1] : G_LV_MULT[G_LV_MULT.length - 1] + (n - G_LV_MULT.length) * 0.3;
   }
+  /* 점검용 상태 노출 — 앱 동작에는 관여하지 않는다 (소리·보드 상태를 밖에서 확인할 때만) */
+  if (typeof window !== 'undefined') window.__CD = { snd: SND, G: G };
   /* 손가락으로 밀면(Swipe) 그 방향 옆 블록과 바로 자리를 바꾸는 거리 (px) */
   var G_SWIPE = 24;
   function gIdx(r, c) { return r * G.C + c; }
