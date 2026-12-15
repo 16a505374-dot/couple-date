@@ -1566,3 +1566,70 @@ body.kb-open .reply-bar{padding-bottom:6px}
   .sg-k{width:78px;font-size:10px}
   .sg-v{font-size:11px}
 }
+
+/* ══════════════════════════════════════════════════
+   v56 — ✨ 톡 맞춤법 교정 (입력창 안 버튼 + 미리보기 바)
+   ══════════════════════════════════════════════════ */
+/* 입력창 안 오른쪽에 작은 ✨ — 입력칸 폭을 하나도 잡아먹지 않는다 */
+.chat-input .ci-wrap{flex:1;min-width:0;position:relative;display:flex;align-items:center}
+.chat-input .ci-wrap input{flex:1;width:100%;padding-right:46px}
+.chat-input .spell-btn{
+  position:absolute;right:5px;top:50%;transform:translateY(-50%);
+  width:30px;height:30px;border-radius:50%;display:grid;place-items:center;
+  font-size:14px;line-height:1;color:#b3164f;
+  background:linear-gradient(135deg,#ffe9f2,#ffcfe0);border:1px solid #ffbcd2;
+  box-shadow:0 0 0 2px #fff, 0 4px 10px -8px rgba(163,72,96,.95);
+}
+.chat-input .spell-btn:active{transform:translateY(-50%) scale(.9);background:#ffd8e6}
+.chat-input .spell-btn.on{background:linear-gradient(135deg,#ffd8e6,#ffb6cf);border-color:#ff9dbb}
+.chat-input .spell-btn[hidden]{display:none !important}
+
+/* 원래 문장 → 교정 문장 + [적용] (적용을 눌러야 입력창이 바뀐다) */
+.spell-bar{
+  flex:none;display:flex;align-items:center;gap:8px;padding:7px 10px;
+  background:linear-gradient(180deg,#fff9fb,#fff);
+  border-top:1px solid rgba(247,200,213,.55);
+}
+.spell-bar[hidden]{display:none !important}
+.spell-bar .sb-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.spell-bar .sb-top{display:flex;align-items:center;gap:6px;min-width:0}
+.spell-bar .sb-badge{
+  flex:none;font-size:9.5px;font-weight:900;letter-spacing:-.2px;color:#c2185b;
+  background:#ffeef4;border:1px solid #ffd6e2;border-radius:999px;padding:2px 7px;white-space:nowrap;
+}
+.spell-bar .sb-badge b{font-weight:900}
+.spell-bar .sb-old{
+  font-size:11px;font-weight:600;color:#a8989f;min-width:0;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.spell-bar .sb-new{
+  font-size:12.5px;font-weight:700;color:#3d2b31;line-height:1.35;word-break:break-word;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
+.spell-bar .sb-new mark{background:#fff0c4;color:#8a5b00;border-radius:4px;padding:0 1px}
+.spell-bar .sb-apply{
+  flex:none;font-size:12px;font-weight:900;color:#fff;padding:8px 13px;border-radius:999px;
+  background:linear-gradient(135deg,#ff9db2,#ef4b78);
+  box-shadow:0 7px 15px -10px rgba(239,75,120,.95);
+}
+.spell-bar .sb-apply:active{transform:scale(.95)}
+.spell-bar .sb-x{
+  width:26px;height:26px;border-radius:50%;background:#f2f4f6;color:#6b7684;
+  font-size:12px;flex:none;display:grid;place-items:center;
+}
+.spell-bar .sb-x:active{transform:scale(.94)}
+body.kb-open .spell-bar{padding-bottom:6px}
+
+/* 수정 시트 안의 ✨ 맞춤법 교정 + 되돌리기 */
+.sp-edit-btn{margin-top:8px;background:#fff2f7;color:#c2185b}
+.sp-note{
+  display:flex;align-items:center;gap:8px;margin-top:8px;padding:8px 11px;border-radius:11px;
+  background:#fff8ec;border:1px solid #ffe6bd;font-size:12px;font-weight:800;color:#8a5b00;
+}
+.sp-note[hidden]{display:none !important}
+.sp-note span{flex:1;min-width:0}
+.sp-note .sp-undo{
+  flex:none;font-size:11.5px;font-weight:900;color:#8a5b00;background:#fff;border:1px solid #ffdfae;
+  border-radius:999px;padding:5px 10px;
+}
+.sp-note .sp-undo:active{transform:scale(.95)}

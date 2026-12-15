@@ -37,7 +37,7 @@
     room: null, code: '', pin: '', me: 'a', tab: 'home',
     msgs: [], feed: [], comments: [], bucket: [], mapRows: [], diaries: [], plans: [],
     feedFilter: 'all', feedMode: 'photo', calY: 0, calM: 0, chan: null, booted: false, stickerOpen: false,
-    dyY: 0, dyM: -1, dyDate: '', replyTo: null
+    dyY: 0, dyM: -1, dyDate: '', replyTo: null, spell: null
   };
 
   /* ── 작은 도우미 ── */
@@ -2090,6 +2090,39 @@
       inp.value = m.text || '';
       inp.placeholder = '수정할 내용을 입력하세요';
       fd.appendChild(inp);
+      /* ✨ 맞춤법 교정 (v56) — 보낸 톡을 고칠 때도 바로 다듬는다.
+         누르면 입력칸이 교정문으로 바뀌고, [되돌리기] 로 원래 문장을 살릴 수 있다. */
+      var spBtn = el('button', 'btn-ghost sp-edit-btn', '✨ 맞춤법 교정');
+      spBtn.type = 'button';
+      var spNote = el('div', 'sp-note');
+      spNote.hidden = true;
+      var spTxt = el('span');
+      var spUndo = el('button', 'sp-undo', '되돌리기');
+      spUndo.type = 'button';
+      spNote.appendChild(spTxt);
+      spNote.appendChild(spUndo);
+      var spBefore = null;
+      spBtn.addEventListener('click', function () {
+        var v = inp.value || '';
+        if (!v.trim()) { toast('수정할 내용을 입력해 주세요'); return; }
+        if (!window.Spell) { toast('맞춤법 엔진을 불러오지 못했어요'); return; }
+        var r = window.Spell.check(v);
+        if (!r.changed) { toast('✨ 맞춤법이 맞아요'); return; }
+        if (spBefore === null) spBefore = v;
+        inp.value = r.out;
+        spTxt.textContent = '✨ ' + r.count + '곳을 다듬었어요';
+        spNote.hidden = false;
+        try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) {}
+        sheetScrollToFieldSoon();
+      });
+      spUndo.addEventListener('click', function () {
+        if (spBefore === null) return;
+        inp.value = spBefore;
+        spBefore = null;
+        spNote.hidden = true;
+      });
+      fd.appendChild(spBtn);
+      fd.appendChild(spNote);
       body.appendChild(fd);
     }
     /* ↩️ 답장 — 시트 메뉴에서도 바로 고를 수 있게 (v40) */
@@ -3947,7 +3980,7 @@
     body.textContent = '';
     body.appendChild(el('h3', null, '💡 사용법'));
     var items = [
-      ['💬 톡', '카톡처럼 바로 대화하고, 😊 버튼으로 12종 이모티콘을 보낼 수 있어요. 말풍선을 톡 치면 ❤️·🥰·👍 같은 공감을 남길 수 있고, 같은 걸 한 번 더 누르면 취소돼요. 내 톡은 ⋯ 로 수정·삭제해요.'],
+      ['💬 톡', '카톡처럼 바로 대화하고, 😊 버튼으로 12종 이모티콘을 보낼 수 있어요. 입력창 안 ✨ 를 누르면 보내기 전에 맞춤법·띄어쓰기를 다듬어 주고(원래 문장 → 교정 문장, [적용] 을 눌러야 바뀌어요), 보낸 톡도 ⋯ 로 수정할 때 ✨ 맞춤법 교정을 쓸 수 있어요. 말풍선을 톡 치면 ❤️·🥰·👍 같은 공감을 남길 수 있고, 같은 걸 한 번 더 누르면 취소돼요.'],
       ['📸 피드', '사진과 한 줄 코멘트를 올리고 좋아요·댓글로 반응해요.'],
       ['🌸 주기', '마지막 생리 시작일과 주기를 넣으면 생리·가임기·배란일·안전한 날이 달력에 색으로 나와요.'],
       ['🗺️ 지도', '도시를 콕 찍으면 자석이 꽂히고 권역이 색칠돼요. 다시 찍으면 메모와 다녀온 날을 남길 수 있어요.'],
@@ -4957,11 +4990,68 @@
       b.addEventListener('click', function () { setTab(b.getAttribute('data-jump')); });
     });
 
+    /* ✨ 맞춤법 (v56) — 보내기 전에 입력창을 다듬는다.
+       입력창은 [적용]을 눌렀을 때만 바꾸고, 그 전까지는 위 바에 원래 → 교정만 보여 준다. */
+    function spellHide() {
+      S.spell = null;
+      var bar = $('#spellBar');
+      if (bar) bar.hidden = true;
+      var b = $('#spellBtn');
+      if (b) b.classList.remove('on');
+    }
+    function spellShow(r) {
+      S.spell = { orig: r.orig, out: r.out, count: r.count, spans: r.spans };
+      var old = $('#spellOld'), nw = $('#spellNew'), cnt = $('#spellCount');
+      if (old) old.textContent = r.orig;
+      if (nw) nw.innerHTML = window.Spell.highlight(r.orig, r.out, r.spans);
+      if (cnt) cnt.textContent = String(r.count);
+      var bar = $('#spellBar');
+      if (bar) bar.hidden = false;
+      var b = $('#spellBtn');
+      if (b) b.classList.add('on');
+      /* 바가 한 줄 늘었으니 키보드·스크롤을 다시 맞춘다 */
+      applyKeyboardLayout();
+      if (S.tab === 'chat') scrollChatBottom();
+    }
+    function spellRun() {
+      var inp = $('#chatInput');
+      if (!inp) return;
+      if (!window.Spell) { toast('맞춤법 엔진을 불러오지 못했어요'); return; }
+      var v = inp.value || '';
+      if (!v.trim()) { toast('✏️ 먼저 메시지를 입력해 주세요'); return; }
+      var r = window.Spell.check(v);
+      if (!r.changed) { spellHide(); toast('✨ 맞춤법이 맞아요'); return; }
+      spellShow(r);
+    }
+    if ($('#spellBtn')) {
+      /* 입력창 안의 버튼이라, 누를 때 포커스가 빠져 키보드가 내려가는 걸 막는다 */
+      $('#spellBtn').addEventListener('pointerdown', function (e) { e.preventDefault(); });
+      $('#spellBtn').addEventListener('mousedown', function (e) { e.preventDefault(); });
+      $('#spellBtn').addEventListener('click', function (e) { e.preventDefault(); spellRun(); });
+    }
+    if ($('#spellApply')) $('#spellApply').addEventListener('click', function () {
+      var s = S.spell, inp = $('#chatInput');
+      if (!s || !inp) return;
+      inp.value = s.out;
+      spellHide();
+      inp.focus();
+      try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) {}
+      toast('✨ 맞춤법을 다듬었어요');
+    });
+    if ($('#spellCancel')) $('#spellCancel').addEventListener('click', function () {
+      var inp = $('#chatInput');
+      spellHide();
+      if (inp) { inp.focus(); try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) {} }
+    });
+    /* 교정 미리보기를 띄운 뒤에 직접 고치면 미리보기는 따라가지 않는다 — 바로 감춘다 */
+    $('#chatInput').addEventListener('input', function () { if (S.spell) spellHide(); });
+
     /* 톡 */
     var send = function () {
       var inp = $('#chatInput');
       var v = (inp.value || '').trim();
       if (!v) return;
+      spellHide();
       inp.value = '';
       sendMessage('text', v, null);
     };
@@ -8963,6 +9053,19 @@
       b.addEventListener('click', function () { gStart(b.getAttribute('data-mode')); });
     });
   }
+
+  /* 점검용 상태 노출 — 앱 동작에는 관여하지 않는다 (v56: ✨ 맞춤법 바 상태) */
+  if (typeof window !== 'undefined') window.__spellState = function () {
+    var bar = document.getElementById('spellBar');
+    var inp = document.getElementById('chatInput');
+    return {
+      bar: !!(bar && !bar.hidden),
+      out: S.spell ? S.spell.out : null,
+      count: S.spell ? S.spell.count : 0,
+      input: inp ? inp.value : '',
+      rules: (window.Spell && window.Spell.rules) ? window.Spell.rules.length : 0
+    };
+  };
 
   /* 점검용 상태 노출 — 앱 동작에는 관여하지 않는다 (보드·폭탄·복권 상태를 밖에서 확인할 때만) */
   if (typeof window !== 'undefined') window.__CD = Object.assign(window.__CD || {}, {
