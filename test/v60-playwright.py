@@ -246,6 +246,15 @@ with sync_playwright() as p:
     ok(ns == 0, '다시 열어도 알림 0건', ns)
     ok(st['wm'] >= old_max, '워터마크가 기기에 남아 있다 (%s)' % st['wm'], st['wm'])
 
+    # 재연결(online)·페이지 복귀(pageshow) 때도 예전 톡이 되살아나지 않는가
+    pg.evaluate('() => window.__setHidden(true)')
+    pg.evaluate("""() => { window.dispatchEvent(new Event('online'));
+                            window.dispatchEvent(new Event('pageshow')); }""")
+    pg.wait_for_timeout(1500)
+    pg.evaluate('() => window.__CD.nf.poll()')
+    pg.wait_for_timeout(1200)
+    ok(pg.evaluate('() => window.__notifs.length') == 0, '네트워크 재연결·복귀에도 알림 0건')
+
     # ── 7. 앱을 보고 있으면 잠금화면 알림 없음 ──────────────────
     print('\n[7] 앱을 보고 있을 때 (visible)')
     pg.evaluate('() => window.__setHidden(false)')
