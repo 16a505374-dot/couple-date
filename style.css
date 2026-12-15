@@ -178,7 +178,7 @@ body[data-tab="home"] .hdr .h-title{color:var(--rose)}
 
 .card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:14px;box-shadow:var(--shadow)}
 .bucket-add{display:flex;gap:8px;margin-bottom:10px}
-.bucket-add input{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:11px 12px;font-size:14px;background:#fbfcfd}
+.bucket-add input{flex:1;min-width:0;border:1.5px solid var(--line);border-radius:12px;padding:11px 12px;font-size:14px;background:#fbfcfd}
 .bucket-add input:focus{outline:none;border-color:var(--coral);background:#fff}
 .bucket-add button{border-radius:12px;padding:0 16px;background:var(--rose);color:#fff;font-weight:800;font-size:14px}
 .bucket-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
@@ -371,7 +371,7 @@ body[data-tab="home"] .hdr .h-title{color:var(--rose)}
   margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:800;color:#fff;
   background:linear-gradient(135deg,#ff8a65,#f4511e);padding:9px 14px;border-radius:999px;
 }
-.feed-tabs{display:flex;gap:6px;padding:10px 16px 8px;overflow-x:auto}
+.feed-tabs{display:flex;flex:none;gap:6px;padding:10px 16px 8px;overflow-x:auto}
 .feed-tabs span{font-size:12px;font-weight:800;color:var(--sub);background:#f4f6f8;padding:7px 12px;border-radius:999px;white-space:nowrap}
 .feed-tabs span.on{background:#111;color:#fff}
 .feed-list{display:flex;flex-direction:column;gap:14px;padding:6px 16px 20px}

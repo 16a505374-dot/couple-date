@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>토끼와 흑곰 개인정보처리방침</title>
+<meta name="description" content="토끼와 흑곰(둘만 쓰는 커플 앱)의 개인정보처리방침. 방 코드로 둘만 쓰는 앱이며, 대화·사진·주기 기록이 Supabase에 저장되는 범위와 삭제 방법을 설명합니다.">
+<meta name="robots" content="index,follow">
+<style>
+  :root{
+    --ink:#3f2a33;
+    --muted:#7a6672;
+    --line:#f2dde4;
+    --paper:#fffafc;
+    --rose:#e0396b;
+    --rose-soft:#ffe1e8;
+    --mint:#12876f;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:var(--paper); color:var(--ink);
+    font-family:'Pretendard','Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',-apple-system,BlinkMacSystemFont,system-ui,sans-serif;
+    font-size:16px; line-height:1.75; word-break:keep-all;
+  }
+  header{background:linear-gradient(160deg,#ffe1e8 0%,#fff3e9 100%); color:#4a2d37; padding:34px 20px 30px}
+  .wrap{max-width:780px; margin:0 auto; padding:0 20px}
+  header .wrap{padding:0 20px}
+  header .kicker{font-size:12px; letter-spacing:.14em; color:#c53a63; text-transform:uppercase; margin:0 0 8px}
+  header h1{font-size:25px; line-height:1.3; margin:0 0 8px; font-weight:800; letter-spacing:-.01em}
+  header p{margin:0; color:#7b5a66; font-size:13.5px}
+  main{padding:26px 0 10px}
+  .summary{background:#fff; border:1px solid var(--line); border-left:6px solid var(--rose); border-radius:14px; padding:16px 18px; margin:0 0 26px; box-shadow:0 10px 24px -22px #a2425e}
+  .summary ul{margin:0; padding-left:1.1em}
+  .summary li{margin:3px 0; font-size:14.5px}
+  h2{font-size:18.5px; margin:34px 0 10px; padding-bottom:8px; border-bottom:1px solid var(--line); letter-spacing:-.01em}
+  h2 .num{color:var(--rose); font-weight:800; margin-right:6px}
+  h3{font-size:15.5px; margin:18px 0 6px}
+  p{margin:9px 0}
+  ul,ol{margin:8px 0; padding-left:1.3em}
+  li{margin:4px 0}
+  .tablewrap{overflow-x:auto; margin:12px 0; border:1px solid var(--line); border-radius:12px; background:#fff}
+  table{border-collapse:collapse; width:100%; min-width:560px; font-size:14px}
+  th,td{border-bottom:1px solid var(--line); padding:10px 12px; text-align:left; vertical-align:top}
+  th{background:#fff1f5; font-weight:700; white-space:nowrap}
+  tr:last-child td{border-bottom:0}
+  .muted{color:var(--muted); font-size:13.5px}
+  .box{background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin:14px 0}
+  .box.warn{border-left:5px solid #e8a33d; background:#fffaf0}
+  a{color:#b02a53; text-underline-offset:2px}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:13px; background:#fdeef3; padding:1px 5px; border-radius:5px}
+  footer{margin-top:40px; padding:22px 0 40px; border-top:1px solid var(--line); color:var(--muted); font-size:13px}
+  .pill{display:inline-block; font-size:11.5px; font-weight:700; color:#a52a50; background:rgba(224,57,107,.10); padding:2px 9px; border-radius:999px; margin-bottom:6px}
+  @media print{
+    header{background:#fff; color:#000; padding:0 0 12px; border-bottom:2px solid #000}
+    header p{color:#333}
+    body{font-size:11.5pt; background:#fff}
+    .summary,.box{box-shadow:none}
+    a{color:#000; text-decoration:underline}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <p class="kicker">Privacy Policy</p>
+    <h1>토끼와 흑곰 개인정보처리방침</h1>
+    <p>시행일 2026년 12월 15일 · 운영자 김유진(개인 개발자) · 문의 <a href="mailto:kyj4733@naver.com">kyj4733@naver.com</a></p>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="summary">
+    <span class="pill">한눈에 보기</span>
+    <ul>
+      <li>회원가입도 로그인도 없습니다. 이름·전화번호·주소를 묻지 않습니다.</li>
+      <li>앱은 <strong>둘만 쓰는 앱</strong>입니다. 방 코드와 PIN을 아는 두 사람만 그 방을 씁니다.</li>
+      <li>톡·사진·교환일기·약속·주기 기록은 <strong>두 사람이 함께 보려고</strong> 클라우드 데이터베이스(Supabase)에 저장됩니다.</li>
+      <li>광고 SDK·분석 SDK·추적 SDK를 넣지 않았고, <strong>광고도 인앱결제도 없습니다.</strong> 앱은 무료입니다.</li>
+      <li>연락처·위치·통화기록·문자·설치 앱 목록은 읽지 않습니다. 사진은 이용자가 고른 사진만, 마이크는 무료통화를 걸 때만 씁니다.</li>
+      <li>앱을 지우거나 앱 안에서 나가면 기기에 저장된 값이 지워지고, 서버의 기록은 문의처로 요청하면 지워 드립니다.</li>
+    </ul>
+  </section>
+
+  <p>「토끼와 흑곰」(이하 "앱")은 커플이 둘만 쓰는 앱입니다. 이 방침은 앱이 어떤 정보를 다루고, 어디에 저장하며, 이용자가 그것을 어떻게 지울 수 있는지 설명합니다. 「개인정보 보호법」 등 관련 법령을 지킵니다.</p>
+
+  <h2><span class="num">1.</span>앱이 하는 일과 저장 위치</h2>
+  <ol>
+    <li>앱은 <strong>회원가입·로그인을 받지 않습니다.</strong> 대신 두 사람이 정한 <strong>방 코드</strong>와 <strong>PIN</strong>으로 같은 방을 엽니다.</li>
+    <li>방 코드·PIN·이름·화면 설정은 <strong>기기 저장소</strong>에 남고, 둘이 함께 보는 내용(톡·사진·일기·약속·지도·주기 설정)은 <strong>클라우드 데이터베이스</strong>에 저장됩니다.</li>
+    <li>클라우드 저장소는 <strong>Supabase Inc.</strong>의 관리형 서비스(Supabase Database · Storage · Realtime · Edge Functions)를 씁니다.</li>
+    <li>앱은 자체 서버를 운영하지 않으며, 광고·분석·추적을 위한 제3자 제공을 하지 않습니다.</li>
+  </ol>
+
+  <h2><span class="num">2.</span>다루는 정보</h2>
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>항목</th><th>내용</th><th>저장 위치</th><th>쓰이는 곳</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>방 코드 · PIN</td><td>두 사람이 정한 방 코드와 숫자 PIN</td><td>기기 저장소 · 방 정보의 일부는 클라우드</td><td>같은 방을 여는 데 사용</td></tr>
+        <tr><td>표시 이름</td><td>방을 만들 때 정한 두 사람의 이름(각 12자 이내)</td><td>클라우드(방 정보)</td><td>톡·일기·지도에 누가 썼는지 표시</td></tr>
+        <tr><td>기념일 · 생일 · 동네</td><td>처음 만난 날, 두 사람의 생일(선택), 날씨를 보여 줄 시·군(선택)</td><td>클라우드(방 정보)</td><td>함께한 날·기념일·날씨 표시</td></tr>
+        <tr><td>톡</td><td>보낸 사람, 글, 이모티콘 종류, 답장 대상, 공감, 보낸 시각, (보낸 경우) 사진</td><td><strong>클라우드</strong></td><td>둘만의 대화</td></tr>
+        <tr><td>사진 · 피드</td><td>이용자가 고른 사진, 한 줄 글, 좋아요, 댓글</td><td><strong>클라우드 Storage</strong>(사진) · 데이터베이스(글)</td><td>사진 피드</td></tr>
+        <tr><td>교환일기</td><td>날짜, 쓴 사람, 기분·날씨, 제목·본문, 하트, 댓글</td><td><strong>클라우드</strong></td><td>둘의 일기장</td></tr>
+        <tr><td>약속 · 버킷리스트</td><td>약속 날짜·시간·제목·장소·메모, 버킷리스트 항목과 완료 여부</td><td><strong>클라우드</strong></td><td>다이어리 탭</td></tr>
+        <tr><td>지도 기록</td><td>다녀온 시·군 이름, 메모, 다녀온 날</td><td><strong>클라우드</strong></td><td>자석 지도</td></tr>
+        <tr><td>생리 주기</td><td>마지막 생리 시작일, 주기·생리 기간, 달력에 남긴 생리한 날, 사랑한 날 표시</td><td><strong>클라우드</strong>(둘만 보는 방)</td><td>생리·가임기·배란일·안전한 날 계산</td></tr>
+        <tr><td>게임 기록</td><td>팡! 최고 점수·레벨, 하트 코인, 복권 기록</td><td>클라우드(방 정보) · 기기</td><td>둘의 점수 비교와 상점</td></tr>
+        <tr><td>알림 구독 값</td><td>브라우저 푸시 구독 주소·키(웹 버전에서 알림을 켠 경우)</td><td><strong>클라우드</strong></td><td>잠금화면 알림 보내기</td></tr>
+        <tr><td>통화</td><td>통화 요청·수락 신호, 음성</td><td>신호는 클라우드, <strong>음성은 기기끼리 직접(P2P)</strong> 또는 중계 서버</td><td>무료 음성통화</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <ul>
+    <li><strong>생리 주기 기록은 민감할 수 있는 정보</strong>입니다. 이 앱에서 그 기록은 같은 방의 두 사람만 보는 것을 전제로 저장되며, 광고·분석에 쓰이지 않습니다.</li>
+    <li>PIN은 앱 안에서 방을 구분하는 값으로 쓰이며, 비밀번호처럼 암호화해 보관하지는 않습니다. 다른 사람이 추측하기 어려운 값을 쓰시길 권합니다.</li>
+    <li>앱이 기기에서 읽는 것: 이용자가 고른 사진(사진 피드·톡 사진), 무료통화를 걸 때의 마이크. 그 밖의 사진·연락처·위치·통화기록·문자·설치 앱 목록은 읽지 않습니다.</li>
+  </ul>
+
+  <h2><span class="num">3.</span>제3자 서비스 (처리 위탁)</h2>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>서비스</th><th>맡는 일</th><th>넘어가는 정보</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Supabase Inc.</strong></td><td>데이터베이스 · 사진 저장소 · 실시간 동기화 · 알림 발송 함수</td><td>위 2항의 내용. 서버가 국외에 있을 수 있습니다.</td></tr>
+        <tr><td><strong>Open-Meteo</strong> (open-meteo.com)</td><td>두 사람 동네의 오늘 날씨</td><td>동네의 위도·경도(시·군 단위). 이름·기기 정보는 보내지 않습니다.</td></tr>
+        <tr><td><strong>Metered</strong> (metered.live)</td><td>기기끼리 직접 연결이 안 될 때 음성통화를 중계</td><td>중계가 필요한 경우에만 통화 음성(암호화된 통신)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>앱은 이들을 제외하고 이용자의 정보를 판매·대여·교환하지 않습니다. 광고 사업자에게 어떤 정보도 넘기지 않습니다.</p>
+
+  <h2><span class="num">4.</span>보관 기간과 삭제</h2>
+  <ul>
+    <li>기기에 저장된 값(방 코드·PIN·설정·게임 기록)은 <strong>앱을 지우면 함께 지워집니다.</strong>
+      <ul>
+        <li>Android: 설정 → 앱 → 토끼와 흑곰 → 저장공간 → 데이터 삭제</li>
+        <li>아이폰: 홈 화면에서 앱 삭제</li>
+      </ul>
+    </li>
+    <li>클라우드에 저장된 톡·사진·일기·약속·지도·주기 설정은 앱 안에서 하나씩 지울 수 있고, <strong>방을 나가면</strong> 그 기기에서는 더 이상 보이지 않습니다.</li>
+    <li>방 자체와 그 안의 기록을 모두 지우려면 <a href="mailto:kyj4733@naver.com">kyj4733@naver.com</a> 으로 방 코드와 함께 요청해 주세요. 확인 후 <strong>지체 없이(늦어도 10일 이내)</strong> 삭제합니다.</li>
+    <li>법령에서 보관을 요구하는 정보는 없습니다.</li>
+  </ul>
+
+  <h2><span class="num">5.</span>이용자의 권리</h2>
+  <ol>
+    <li>이용자는 언제든지 앱 안에서 자신이 입력한 내용을 보고 고치고 지울 수 있습니다.</li>
+    <li>클라우드에 저장된 내용의 열람·정정·삭제를 문의처로 요청할 수 있고, 운영자는 본인 확인에 필요한 최소한의 정보(방 코드 등)만으로 처리합니다.</li>
+    <li>문의는 영업일 기준 3일 이내에 답변하는 것을 목표로 하며, 개인정보 관련 요청은 10일 이내에 처리합니다.</li>
+    <li>앱은 개인정보로 자동화된 결정(프로파일링)을 하지 않습니다.</li>
+  </ol>
+
+  <h2><span class="num">6.</span>안전성 확보 조치</h2>
+  <ul>
+    <li>앱과 서버 사이의 통신은 모두 <strong>HTTPS</strong>로 암호화됩니다.</li>
+    <li>앱은 다른 앱의 저장 공간에 접근하지 않으며, 운영체제의 앱 격리와 기기 잠금(암호·생체 인증)으로 보호됩니다.</li>
+    <li>클라우드 저장소는 서비스 사업자(Supabase)의 접근 통제와 암호화를 따릅니다.</li>
+    <li>방 코드와 PIN은 앱 안에서 방을 구분하는 값입니다. 기기를 잃어버리거나 다른 사람과 함께 쓰는 기기라면 앱 데이터를 지우고 PIN을 바꿔 주세요.</li>
+  </ul>
+
+  <h2><span class="num">7.</span>아동의 개인정보</h2>
+  <ul>
+    <li>앱은 만 14세 미만 아동을 주 대상으로 하지 않습니다.</li>
+    <li>이름·나이·연락처 같은 개인 식별 정보를 요구하지 않고, 광고도 표시하지 않습니다.</li>
+    <li>보호자가 아동이 입력한 내용의 삭제를 원하면 4항의 방법으로 직접 지우거나 문의처로 알려 주세요.</li>
+  </ul>
+
+  <h2><span class="num">8.</span>방침의 변경</h2>
+  <ul>
+    <li>방침을 바꿀 때에는 시행일 <strong>7일 전</strong>부터 이 페이지에 공지합니다. 이용자에게 불리한 중요한 변경은 <strong>30일 전</strong>에 알립니다.</li>
+    <li>이전 방침은 요청이 있으면 제공합니다.</li>
+  </ul>
+
+  <h2><span class="num">9.</span>문의처</h2>
+  <div class="box">
+    <p><strong>운영자(개인정보 보호책임자):</strong> 김유진 (개인 개발자)<br>
+    <strong>이메일:</strong> <a href="mailto:kyj4733@naver.com">kyj4733@naver.com</a></p>
+    <p class="muted">영업일 기준 3일 이내 회신을 목표로 하며, 개인정보 관련 요청은 10일 이내에 처리합니다.</p>
+  </div>
+
+  <h2><span class="num">10.</span>시행일</h2>
+  <p>이 방침은 <strong>2026년 12월 15일</strong>부터 시행합니다.</p>
+
+  <footer>
+    <p>토끼와 흑곰 · 개인정보처리방침 · 시행일 2026-12-15</p>
+    <p class="muted">이 페이지는 Google Play 스토어의 개인정보처리방침 URL로 사용할 수 있습니다.</p>
+  </footer>
+</main>
+</body>
+</html>

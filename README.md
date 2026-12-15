@@ -60,6 +60,24 @@ manifest.json   PWA 매니페스트, sw.js 서비스워커(오프라인 캐시 +
 
 **아이폰에서 실제로 받으려면**: iOS 16.4 이상 + 사파리에서 **홈 화면에 추가한 앱**으로 열기 + 헤더 `🔔` 눌러 알림 허용(둘 다 각자 폰에서).
 
+## 🩹 v59 — 좁은 화면 레이아웃 수정 · 스토어(안드로이드) 배포 준비
+
+유진님이 안드로이드 스토어 출시 패키지를 만들면서, 390·320px 실브라우저 점검에서 드러난 레이아웃 문제 두 곳을 고쳤습니다. 화면 구성은 v58 그대로입니다.
+
+### 1. 📸 피드 탭 줄이 눌리던 문제
+- `.feed-tabs` 가 flex 컨테이너 안에서 `flex:none` 이 없어, 피드 목록이 길면 탭 줄 높이가 **18px 로 줄어들고 칩이 첫 사진 카드 위로 삐져나왔습니다**(390px 실측).
+- `.feed-tabs{… flex:none …}` 한 줄 추가 → 높이 **48px**, 탭 줄과 첫 카드 사이 겹침 **0px**.
+
+### 2. 📝 버킷리스트 입력칸이 줄지 않던 문제
+- `.bucket-add input` 이 `flex:1` 인데도 input 의 고유 폭(287px)을 유지해, 360px 이하에서 **`추가` 버튼이 화면 밖으로 잘렸습니다**.
+- `.bucket-add input{… min-width:0 …}` 한 줄 추가 → 320·360·390px 모두 버튼이 화면 안에 들어옵니다.
+
+### 3. 스토어 배포
+- Google Play용 안드로이드 패키지: `store-release/couple-date/` (Capacitor 9, 패키지 ID `com.yujin.coupledate`, 무료·광고 없음).
+- 개인정보처리방침·고객지원 페이지를 저장소 최상위에 두었습니다 — `privacy-policy.html`, `support.html`
+  (Play 제출 URL: <https://16a505374-dot.github.io/couple-date/privacy-policy.html>).
+- `index.html` 자산 `?v=59`, `sw.js` `CACHE = 'couple-date-v59'`.
+
 ## ❄️ 겨울 눈 내리기 · 🎄 시즌·기념일 D-day (v58)
 
 연말·겨울 감성을 가볍게 얹었습니다. 새로 늘어난 코드는 app.js 한 모듈과 style.css 한 블록뿐이고, 기존 화면 배치는 그대로입니다.
