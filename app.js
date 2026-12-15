@@ -4203,13 +4203,15 @@
     f1.appendChild(start);
     var quick = el('div');
     quick.style.cssText = 'display:flex;gap:6px;margin-top:6px';
+    /* v61 — .btn-ghost 가 width:100% 라 flex:0 0 auto 로 두면 두 버튼이 각각 100% 폭을
+       차지해 시트가 오른쪽으로 삐져나갔다(설정 시트 가로 722px). 같은 줄에서 반씩 나눈다. */
     var qToday = el('button', 'btn-ghost', '오늘로');
     qToday.type = 'button';
-    qToday.style.cssText = 'padding:8px;font-size:12.5px;flex:0 0 auto';
+    qToday.style.cssText = 'padding:8px;font-size:12.5px;flex:1 1 0;width:auto;min-width:0';
     qToday.addEventListener('click', function () { start.value = todayStr(); });
     var qClear = el('button', 'btn-ghost', '비우기');
     qClear.type = 'button';
-    qClear.style.cssText = 'padding:8px;font-size:12.5px;flex:0 0 auto';
+    qClear.style.cssText = 'padding:8px;font-size:12.5px;flex:1 1 0;width:auto;min-width:0';
     qClear.addEventListener('click', function () { start.value = ''; });
     quick.appendChild(qToday); quick.appendChild(qClear);
     f1.appendChild(quick);

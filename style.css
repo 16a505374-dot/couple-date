@@ -360,8 +360,8 @@ body[data-tab="home"] .hdr .h-title{color:var(--rose)}
   flex:none;background:#fffcfe;border-top:1px solid rgba(247,200,213,.55);padding:10px;
   display:grid;grid-template-columns:repeat(4,1fr);gap:6px;max-height:38vh;overflow-y:auto;
 }
-.tray button{padding:4px;border-radius:14px;background:#fdf5f8;display:grid;place-items:center}
-.tray button svg{width:64px;height:64px}
+.tray button{padding:4px;border-radius:14px;background:#fdf5f8;display:grid;place-items:center;min-width:0}
+.tray button svg{width:64px;max-width:100%;height:auto;aspect-ratio:1}
 
 /* ───────────────── 피드 ───────────────── */
 #v-feed{background:#fff}
