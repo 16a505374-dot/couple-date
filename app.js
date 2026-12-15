@@ -439,12 +439,18 @@
        앱 전체가 멈추지 않게 그 두 오류만 넘긴다 */
     var errs = q.filter(function (r, i) { return r.error && i !== 5 && i !== 6; });
     if (errs.length) { throw new Error(errs[0].error.message || 'fetch failed'); }
+    initFeedSeen();   /* v54 — 첫 실행에서 지난 사진이 배지로 뜨지 않게 */
     renderAll();
   }
 
   async function reloadFeed() {
     var r = await sb.from('couple_feed').select('*').eq('room_code', S.code).order('id', { ascending: false }).limit(120);
-    if (!r.error) { S.feed = r.data || []; renderFeed(); renderHome(); }
+    if (!r.error) {
+      S.feed = r.data || [];
+      initFeedSeen();
+      renderFeed(); renderHome();
+      if (S.tab === 'feed' && !document.hidden) markFeedSeen(); else syncAppBadge();
+    }
   }
   async function reloadComments() {
     var r = await sb.from('couple_comments').select('*').eq('room_code', S.code).order('id', { ascending: true }).limit(2000);
@@ -641,13 +647,18 @@
       subscribeCall();
       if (call.state === 'active' || call.state === 'connecting') playRemoteAudio(0);
       if (S.tab === 'home') wxSync(false);   /* 돌아왔을 때 15분이 지났으면 날씨도 새로 */
+      /* v54 — 홈 화면 아이콘 숫자를 실제 안 읽은 개수로 다시 맞춘다 */
+      if (S.tab === 'feed') markFeedSeen(); else syncAppBadge(true);
     }
   });
   window.addEventListener('pageshow', function () {
-    if (S.code) { pollNewMsgs(); subscribe(); subscribeCall(); }
+    if (S.code) { pollNewMsgs(); subscribe(); subscribeCall(); syncAppBadge(true); }
   });
   window.addEventListener('online', function () {
-    if (S.code) { pollNewMsgs(); subscribe(); subscribeCall(); }
+    if (S.code) { pollNewMsgs(); subscribe(); subscribeCall(); syncAppBadge(true); }
+  });
+  window.addEventListener('focus', function () {
+    if (S.code && !document.hidden) syncAppBadge(true);
   });
 
   /* ══════════════ 실시간 ══════════════ */
@@ -780,7 +791,7 @@
     $('#hEmoji').textContent = tab === 'home' ? (emojiOf('a') + emojiOf('b')) : m.em;
     $('#hTitle').textContent = tab === 'chat' ? (nameOf(partnerSide()) + '와의 톡') : m.title;
     if (tab === 'chat') { renderChat(true); markChatSeen(); showReactHint(); }
-    if (tab === 'feed') { renderFeed(); }
+    if (tab === 'feed') { renderFeed(); markFeedSeen(); }
     if (tab === 'diary') { renderDiaryTab(); }
     if (tab === 'cycle') { renderCycle(); }
     if (tab === 'map') { renderMap(); }
@@ -1898,6 +1909,80 @@
     pushReadReceipt();
   }
 
+  /* ══════════════ 🏠 홈 화면 아이콘 숫자 배지 (v54) ══════════════
+     iOS 16.4+ 홈 화면 웹앱(PWA)은 navigator.setAppBadge(n) 로 아이콘에
+     빨간 숫자를 띄우고 clearAppBadge() 로 지운다. 숫자는 '내가 아직 안 본
+     상대의 톡 + 피드 새 글' 이다. 앱을 꺼 두어도 sw.js 가 push 마다 카운터를
+     +1 해서 같은 캐시(couple-badge-v1)에 적어 두므로 숫자가 이어지고,
+     앱이 열리면 여기서 실제 개수로 다시 맞춘다.
+     ⚠ 홈 화면에 추가한 웹앱에서만 아이콘 숫자가 보인다(사파리 탭은 안 보임). */
+  var BADGE_CACHE = 'couple-badge-v1';
+  var BADGE_KEY = './__badge';
+  var BADGE_MAX = 99;
+  var lastBadgeApplied = -1;
+
+  function appBadgeSupported() {
+    return typeof navigator !== 'undefined' &&
+      (typeof navigator.setAppBadge === 'function' || typeof navigator.clearAppBadge === 'function');
+  }
+  /* sw.js 와 같은 캐시에 카운터를 적어 둔다 — 다음 push 가 이 숫자에 +1 */
+  function badgeCacheWrite(n) {
+    if (typeof caches === 'undefined' || !caches.open) return;
+    caches.open(BADGE_CACHE).then(function (c) {
+      return c.put(BADGE_KEY, new Response(String(n), { headers: { 'Content-Type': 'text/plain' } }));
+    }).catch(function () {});
+  }
+  function feedSeenKey() { return 'cd_feed_seen_' + S.code + '_' + S.me; }
+  function getFeedSeenId() {
+    try { return Number(localStorage.getItem(feedSeenKey()) || 0); } catch (e) { return 0; }
+  }
+  /* v54 이전에는 피드를 읽었는지 기록하지 않았다 — 처음 한 번은 지금 피드를
+     '이미 본 것'으로 두어, 업데이트하자마자 지난 사진 수십 장이 배지로 뜨지 않게 한다 */
+  function initFeedSeen() {
+    try { if (localStorage.getItem(feedSeenKey()) != null) return; } catch (e) { return; }
+    var maxId = 0;
+    S.feed.forEach(function (p) { if (p.sender !== S.me && Number(p.id) > maxId) maxId = Number(p.id); });
+    try { localStorage.setItem(feedSeenKey(), String(maxId)); } catch (e) {}
+  }
+  function markFeedSeen() {
+    var maxId = getFeedSeenId();
+    S.feed.forEach(function (p) { if (p.sender !== S.me && Number(p.id) > maxId) maxId = Number(p.id); });
+    if (maxId > 0) { try { localStorage.setItem(feedSeenKey(), String(maxId)); } catch (e) {} }
+    syncAppBadge(true);
+  }
+  function chatUnreadCount() {
+    var seen = getSeenId();
+    return S.msgs.filter(function (m) { return m.sender !== S.me && Number(m.id) > seen; }).length;
+  }
+  function feedUnreadCount() {
+    var seen = getFeedSeenId();
+    return S.feed.filter(function (p) { return p.sender !== S.me && Number(p.id) > seen; }).length;
+  }
+  function appBadgeCount() {
+    if (!S.code) return 0;
+    return Math.min(BADGE_MAX, chatUnreadCount() + feedUnreadCount());
+  }
+  /* 홈 화면 아이콘 숫자를 실제 안 읽은 개수로 맞춘다. force 면 같은 숫자라도 다시 적용
+     (iOS 는 앱을 여는 순간 배지를 지우는 경우가 있어, 돌아올 때마다 다시 적는다) */
+  function syncAppBadge(force) {
+    if (!S.code) return;
+    var n = appBadgeCount();
+    if (!force && n === lastBadgeApplied) return;
+    lastBadgeApplied = n;
+    badgeCacheWrite(n);
+    if (!appBadgeSupported()) return;
+    try {
+      if (n > 0) {
+        if (typeof navigator.setAppBadge !== 'function') return;
+        var p = navigator.setAppBadge(n);
+        if (p && p.catch) p.catch(function () {});
+      } else if (typeof navigator.clearAppBadge === 'function') {
+        var p2 = navigator.clearAppBadge();
+        if (p2 && p2.catch) p2.catch(function () {});
+      }
+    } catch (e) {}
+  }
+
   /* ── 읽음 표시 (카톡식 '1') ──
      내가 톡 탭을 보고 있는 동안 couple_rooms.last_read_<나> 에
      화면에 있는 가장 최근 톡의 created_at 을 적는다.
@@ -1961,6 +2046,7 @@
       b.textContent = unread > 99 ? '99+' : String(unread);
       b.hidden = unread <= 0 || S.tab === 'chat';
     }
+    syncAppBadge();   /* 홈 화면 아이콘 숫자도 같이 맞춘다 (v54) */
   }
   function openMsgMenu(m) {
     var body = $('#sheetBody');
@@ -2809,9 +2895,9 @@
     });
 
     var cities = KOREA_MAP.cities.filter(function (c) { return visitedIds[c.id]; });
-    $('#mapCities').textContent = String(cities.length);
-    $('#mapProvs').textContent = String(Object.keys(provCount).length);
-    $('#mapMemos').textContent = String(S.mapRows.filter(function (r) { return r.visited && r.memo; }).length);
+    /* v54 — 큰 통계 카드 대신 뽑기 바 옆 '다녀온 도시 N/90' 배지 하나만 */
+    var pv = $('#mapVisited');
+    if (pv) pv.textContent = cities.length + '/' + KOREA_MAP.cities.length + ' 도시';
 
     var chips = $('#visitChips');
     chips.textContent = '';
@@ -2952,7 +3038,7 @@
       card.classList.add('done');
       var win = $('#slotWindow');
       if (win) win.classList.remove('idle', 'spin', 'hit');
-      if (city) city.textContent = '🎉 90곳 모두 다녀왔어요';
+      if (city) city.textContent = '🎉 다 가봤어요';
       slotPaintProv(null);
       slotPaintGuide(null);
       if (btn) btn.disabled = true;
@@ -4627,6 +4713,7 @@
         playChime();
         subscribePush().then(function (ok) {
           updateAlertBtn();
+          syncAppBadge(true);   /* v54 — 알림을 허용해야 iOS 가 아이콘 숫자를 보여 준다 */
           if (ok) toast('🔔 잠금화면 알림까지 켰어요');
           else {
             var ios = isIOSLike();
@@ -8728,6 +8815,11 @@
     var refreshing = false;
     navigator.serviceWorker.addEventListener('controllerchange', function () {
       if (!refreshing) { refreshing = true; location.reload(); }
+    });
+    /* v54 — 알림을 눌러 앱이 열리면 서비스워커가 보내는 배지 재계산 요청 */
+    navigator.serviceWorker.addEventListener('message', function (e) {
+      var d = (e && e.data) || {};
+      if (d.type === 'badge-sync') syncAppBadge(true);
     });
     window.addEventListener('load', function () {
       navigator.serviceWorker.register('sw.js').then(function (reg) {
