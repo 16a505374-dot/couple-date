@@ -35,6 +35,7 @@ style.css       디자인 (파스텔 톡 + 인스타 화이트 피드 + 비트�
 app.js          상태·Supabase 연동·실시간 구독·렌더링·웹 푸시 구독
 stickers.js     12종 SVG 이모티콘 (미니앱 「우리 둘이 데이트」에서 그대로)
 korea-map.js    시·도 경계 SVG 경로 + 도시 좌표 (오프라인 생성)
+city-guides.js  90개 시·군의 명소·지역 음식·축제 (랜덤 뽑기·도시 상세에 표시)
 manifest.json   PWA 매니페스트, sw.js 서비스워커(오프라인 캐시 + 잠금화면 푸시)
 ```
 

@@ -2844,6 +2844,44 @@
     var s = provShortOf(c.prov);
     return (s && s !== c.name) ? s + ' ' + c.name : c.name;
   }
+  /* ══════════ v53 · 🏞️🍽️🎉 도시 여행 가이드 ══════════
+     90개 시·군의 명소·지역 음식·축제를 city-guides.js 의 CITY_GUIDES 에서 읽어
+     뽑기 결과 카드와 도시 상세 시트에 같은 3줄로 그린다. */
+  function cityGuideOf(c) {
+    if (!c) return null;
+    var g = (window.CITY_GUIDES || {})[c.id];
+    if (!g) return null;
+    var hasSpot = !!(g.spots && g.spots.length);
+    var hasFood = !!(g.foods && g.foods.length);
+    if (!hasSpot && !hasFood && !g.fest) return null;
+    return g;
+  }
+  function guideRow(kind, label, text) {
+    var row = el('div', 'sg-row');
+    row.setAttribute('data-kind', kind);
+    row.appendChild(el('span', 'sg-k', label));
+    row.appendChild(el('span', 'sg-v', text));
+    return row;
+  }
+  function buildGuide(c, cls) {
+    var g = cityGuideOf(c);
+    if (!g) return null;
+    var box = el('div', cls || 'slot-guide');
+    if (g.spots && g.spots.length) box.appendChild(guideRow('spots', '🏞️ 가볼 만한 곳', g.spots.join(' · ')));
+    if (g.foods && g.foods.length) box.appendChild(guideRow('foods', '🍽️ 꼭 먹을 음식', g.foods.join(' · ')));
+    if (g.fest) box.appendChild(guideRow('fest', '🎉 대표 축제', g.fest));
+    return box;
+  }
+  /* 뽑기 카드 안의 가이드 자리(#slotGuide)를 비우거나 채운다 */
+  function slotPaintGuide(c) {
+    var box = $('#slotGuide');
+    if (!box) return;
+    box.textContent = '';
+    var fresh = buildGuide(c);
+    if (!fresh) { box.hidden = true; return; }
+    while (fresh.firstChild) box.appendChild(fresh.firstChild);
+    box.hidden = false;
+  }
   function slotVisitedMap() {
     var on = {};
     (S.mapRows || []).forEach(function (r) { if (r.visited) on[r.city_id] = true; });
@@ -2916,6 +2954,7 @@
       if (win) win.classList.remove('idle', 'spin', 'hit');
       if (city) city.textContent = '🎉 90곳 모두 다녀왔어요';
       slotPaintProv(null);
+      slotPaintGuide(null);
       if (btn) btn.disabled = true;
       if (acts) acts.hidden = true;
       if (hint) {
@@ -2926,17 +2965,19 @@
     }
     card.classList.remove('done');
     if (btn) btn.disabled = false;
-    if (SLOT.pick) { slotPaintPick(SLOT.pick); return; }
+    if (SLOT.pick) { slotPaintPick(SLOT.pick); slotPaintGuide(SLOT.pick); return; }
     var w2 = $('#slotWindow');
     if (w2) w2.classList.add('idle');
     if (city) city.textContent = '다음 여행지는?';
     slotPaintProv(null);
+    slotPaintGuide(null);
     if (acts) acts.hidden = true;
     if (hint) hint.hidden = true;
   }
   function slotShowResult(c) {
     SLOT.pick = c;
     slotPaintPick(c);
+    slotPaintGuide(c);
     var win = $('#slotWindow');
     if (win) win.classList.add('hit');
     var hint = $('#slotHint');
@@ -2972,6 +3013,7 @@
     if (acts) acts.hidden = true;
     var hint = $('#slotHint');
     if (hint) hint.hidden = true;
+    slotPaintGuide(null);
     city.textContent = '';
     slotPaintProv(null);
     /* 같은 도시가 연달아 나오지 않게 방금 뽑은 곳은 후보에서 잠시 뺀다 */
@@ -3040,6 +3082,10 @@
     hb.appendChild(el('span', null, ' · ' + (seen ? '다녀온 도시' : '아직 안 가본 도시')));
     head.appendChild(hb);
     body.appendChild(head);
+
+    /* 🏞️🍽️🎉 이 도시에서 뭘 보고 뭘 먹고 언제 가면 좋은지 (v53) */
+    var guide = buildGuide(c, 'city-guide');
+    if (guide) body.appendChild(guide);
 
     if (!seen) {
       var nn = el('p', 'dg-note', '🎲 랜덤 뽑기로 만난 도시예요. 다녀온 뒤에 여기에 날짜와 추억을 남기면 지도에 자석이 꽂혀요.');

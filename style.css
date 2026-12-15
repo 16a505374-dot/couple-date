@@ -1524,3 +1524,28 @@ body.kb-open .reply-bar{padding-bottom:6px}
 .lot-cell img{border-radius:13px}
 .lot-card.empty{aspect-ratio:auto;min-height:164px}
 .lot-card.empty .lot-empty{position:static;padding:30px 20px}
+
+/* ══════════════ v53 · 🏞️🍽️🎉 도시 여행 가이드 ══════════════ */
+/* 지도 탭 🎲 뽑기 결과 카드와 도시 상세 시트에 같은 3줄 카드를 쓴다.
+   390px 폰에서 라벨은 한 줄로 고정(flex:none), 값만 줄바꿈되게 해서
+   긴 이름('경복궁·북촌한옥마을')이 넘치지 않게 한다. */
+.slot-guide{margin-top:9px;padding:8px 9px;border-radius:12px;background:#fbfdff;
+  border:1px solid #e3eefa;display:flex;flex-direction:column;gap:5px}
+.slot-guide[hidden]{display:none !important}
+.sg-row{display:flex;align-items:flex-start;gap:6px;min-width:0}
+.sg-k{flex:none;width:84px;font-size:10.5px;font-weight:900;letter-spacing:-.4px;
+  color:#5b7fa3;line-height:1.5;white-space:nowrap}
+.sg-v{flex:1;min-width:0;font-size:11.5px;font-weight:800;letter-spacing:-.35px;
+  color:#254a6d;line-height:1.5;word-break:keep-all;overflow-wrap:anywhere}
+.slot-guide .sg-row[data-kind="fest"] .sg-v{color:#8a5a12}
+
+/* 도시 상세 시트 — 같은 3줄을 조금 큰 글씨로 */
+.city-guide{margin:0 0 14px;padding:11px 12px;border-radius:14px;background:#fbfdff;
+  border:1px solid #e3eefa;display:flex;flex-direction:column;gap:7px}
+.city-guide .sg-row{align-items:flex-start;gap:8px}
+.city-guide .sg-k{width:auto;flex:none;font-size:11.5px;color:#5b7fa3}
+.city-guide .sg-v{font-size:12.5px;line-height:1.5}
+@media (max-width:360px){
+  .sg-k{width:78px;font-size:10px}
+  .sg-v{font-size:11px}
+}
