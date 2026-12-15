@@ -27,7 +27,8 @@ os.environ['LD_LIBRARY_PATH'] = ('/workspace/.local/chromelibs-root/usr/lib/x86_
                                  '/workspace/.local/chromelibs-root/lib/x86_64-linux-gnu')
 from playwright.sync_api import sync_playwright
 
-BASE = 'http://localhost:8927/index.html'
+# 기본은 로컬, `CD_BASE=https://16a505374-dot.github.io/couple-date/index.html` 로 배포본도 같은 점검
+BASE = os.environ.get('CD_BASE', 'http://localhost:8927/index.html')
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOTS = '/workspace/tmp/v57shots'
 os.makedirs(SHOTS, exist_ok=True)
