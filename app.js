@@ -3588,6 +3588,376 @@
     renderHome();
   }
 
+  /* ══════════════ 📸 여행 지도 공유 카드 (v62) ══════════════
+     지금 지도(다녀온 권역 색 + 자석 핀)를 1080×1440 PNG 한 장으로 그려
+     미리보기 모달에서 외부 공유·저장하거나, 은지와 쓰는 톡으로 바로 보낸다.
+     · 지도는 화면의 SVG 를 그림으로 굽지 않고 KOREA_MAP 좌표로 캔버스에 직접 그린다
+       (SVG 를 data URL 로 굽는 방식은 아이폰 사파리에서 빈 칸이 되는 일이 있다)
+     · 카드 폭 1080 은 폰에서 약 39% 크기로 보이므로 글씨를 크게 잡는다 */
+  var SHARE_W = 1080, SHARE_H = 1440;
+  var SHARE_VB = [98, 0, 432, 820];          /* 카드에 담는 지도 범위 (원본 viewBox 560×830 안) */
+  var SHARE_FONT = '"Noto Sans CJK KR","Pretendard","Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",system-ui,sans-serif';
+  var SHARE_FILL = { 0: '#eef3f8', 1: '#cfe6ff', 2: '#a8d2fb', 3: '#7fbcf7' };
+  var SHARE_LINE = { 0: '#dfe5ec', 1: '#a9cdf4', 2: '#7fb8ef', 3: '#5aa5e8' };
+  var SHARE = { cv: null, url: '', name: '', busy: false };
+
+  function shFont(g, px, weight) { g.font = (weight || 800) + ' ' + px + 'px ' + SHARE_FONT; }
+  function shRoundPath(g, x, y, w, h, r) {
+    var rr = Math.min(r, w / 2, h / 2);
+    g.beginPath();
+    g.moveTo(x + rr, y);
+    g.arcTo(x + w, y, x + w, y + h, rr);
+    g.arcTo(x + w, y + h, x, y + h, rr);
+    g.arcTo(x, y + h, x, y, rr);
+    g.arcTo(x, y, x + w, y, rr);
+    g.closePath();
+  }
+  function shCard(g, x, y, w, h, r, fill, line, lw) {
+    shRoundPath(g, x, y, w, h, r);
+    if (fill) { g.fillStyle = fill; g.fill(); }
+    if (line) { g.strokeStyle = line; g.lineWidth = lw || 2; g.stroke(); }
+  }
+  function shTxt(g, s, x, y, px, weight, color, align) {
+    shFont(g, px, weight);
+    g.fillStyle = color;
+    g.textAlign = align || 'left';
+    g.fillText(s, x, y);
+    g.textAlign = 'left';
+  }
+
+  /* 반도 — 시·도는 다녀온 도시 수에 따라 3단계로 진하게, 다녀온 도시는 자석 핀으로 */
+  function shDrawKorea(g, box, visited) {
+    var M = window.KOREA_MAP;
+    if (!M) return;
+    var VB = SHARE_VB;
+    var s = Math.min(box.w / VB[2], box.h / VB[3]);
+    var ox = box.x + (box.w - VB[2] * s) / 2;
+    var oy = box.y + (box.h - VB[3] * s) / 2;
+    g.save();
+    g.translate(ox - VB[0] * s, oy - VB[1] * s);
+    g.scale(s, s);
+
+    var cnt = {};
+    M.cities.forEach(function (c) { if (visited[c.id]) cnt[c.prov] = (cnt[c.prov] || 0) + 1; });
+
+    /* 1) 땅 — 시·도 경계 그대로 */
+    M.provinces.forEach(function (p) {
+      var n = Math.min(3, cnt[p.code] || 0);
+      var path = new Path2D(p.d);
+      g.fillStyle = SHARE_FILL[n];
+      g.fill(path);
+      g.strokeStyle = SHARE_LINE[n];
+      g.lineWidth = 2.2 / s;
+      g.lineJoin = 'round';
+      g.stroke(path);
+    });
+
+    /* 2) 아직 안 가본 도시 — 작은 흰 점 (멀리서 보면 옅은 결) */
+    M.cities.forEach(function (c) {
+      if (visited[c.id]) return;
+      g.beginPath();
+      g.arc(c.x, c.y, 3.2, 0, 6.2832);
+      g.fillStyle = '#ffffff';
+      g.fill();
+      g.strokeStyle = '#c9d3de';
+      g.lineWidth = 1.3 / s;
+      g.stroke();
+    });
+
+    /* 3) 다녀온 도시 — 자석 핀 */
+    M.cities.forEach(function (c) {
+      if (!visited[c.id]) return;
+      var r = 9.6;
+      g.beginPath();
+      g.arc(c.x, c.y + 1.4, r + 1.6, 0, 6.2832);
+      g.fillStyle = 'rgba(31,111,214,.18)';
+      g.fill();
+      g.beginPath();
+      g.arc(c.x, c.y, r, 0, 6.2832);
+      g.fillStyle = '#ffffff';
+      g.fill();
+      g.strokeStyle = '#2f8ef0';
+      g.lineWidth = 2.4 / s;
+      g.stroke();
+      /* 자석 모양 — 이모지 대신 직접 그려 어느 기기에서나 같게 보이게 */
+      g.save();
+      g.translate(c.x, c.y + 0.4);
+      g.strokeStyle = '#f2434f';
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      g.lineWidth = 3.6;
+      g.beginPath();
+      g.arc(0, 0.1, 4.0, Math.PI, 0);
+      g.stroke();
+      g.beginPath();
+      g.moveTo(-4.0, 0.1); g.lineTo(-4.0, 3.1);
+      g.moveTo(4.0, 0.1); g.lineTo(4.0, 3.1);
+      g.stroke();
+      g.restore();
+    });
+    g.restore();
+  }
+
+  /* 카드 한 장 그리기 — 1080×1440 */
+  function drawMapShareCard() {
+    var M = window.KOREA_MAP;
+    var cv = document.createElement('canvas');
+    cv.width = SHARE_W; cv.height = SHARE_H;
+    var g = cv.getContext('2d');
+    g.textBaseline = 'middle';
+
+    var visited = {};
+    (S.mapRows || []).forEach(function (r) { if (r.visited) visited[r.city_id] = r; });
+    var cities = M ? M.cities.filter(function (c) { return visited[c.id]; }) : [];
+    var total = M ? M.cities.length : 90;
+    var dday = 0;
+    if (S.room && S.room.start_date) {
+      var dd = dayDiff(S.room.start_date, todayStr());
+      if (dd != null) dday = dd + 1;
+    }
+    var nmA = nameOf('a'), nmB = nameOf('b');
+    var pct = total ? Math.round(cities.length / total * 100) : 0;
+
+    /* ── 바탕 ── */
+    var bg = g.createLinearGradient(0, 0, 260, SHARE_H);
+    bg.addColorStop(0, '#f7fbff');
+    bg.addColorStop(0.52, '#eaf3ff');
+    bg.addColorStop(1, '#dcebfd');
+    g.fillStyle = bg;
+    g.fillRect(0, 0, SHARE_W, SHARE_H);
+    var glow = g.createRadialGradient(1010, 30, 10, 1010, 30, 620);
+    glow.addColorStop(0, 'rgba(255,122,154,.30)');
+    glow.addColorStop(1, 'rgba(255,122,154,0)');
+    g.fillStyle = glow;
+    g.fillRect(0, 0, SHARE_W, 780);
+    var glow2 = g.createRadialGradient(110, 1390, 10, 110, 1390, 560);
+    glow2.addColorStop(0, 'rgba(47,142,240,.18)');
+    glow2.addColorStop(1, 'rgba(47,142,240,0)');
+    g.fillStyle = glow2;
+    g.fillRect(0, 820, SHARE_W, 620);
+
+    /* ── 머리 ── */
+    shFont(g, 30, 800);
+    var chipW = g.measureText('🐰 토끼와 흑곰').width + 56;
+    g.save();
+    g.shadowColor = 'rgba(40,90,150,.10)';
+    g.shadowBlur = 16;
+    g.shadowOffsetY = 4;
+    shCard(g, 60, 56, chipW, 62, 31, '#ffffff', '#e6effb', 2);
+    g.restore();
+    shTxt(g, '🐰 토끼와 흑곰', 88, 88, 30, 800, '#ff5a7a');
+    shTxt(g, todayStr().replace(/-/g, '.'), 1020, 88, 26, 700, '#9aacbf', 'right');
+    shTxt(g, '우리 여행 지도', 60, 178, 34, 800, '#3b82f6');
+    shTxt(g, nmA + ' ♥ ' + nmB, 60, 252, 74, 900, '#191f28');
+
+    /* ── 지도 판 ── */
+    g.save();
+    g.shadowColor = 'rgba(40,90,150,.14)';
+    g.shadowBlur = 34;
+    g.shadowOffsetY = 10;
+    shCard(g, 48, 306, 566, 1050, 46, '#ffffff', null, 0);
+    g.restore();
+    shRoundPath(g, 48, 306, 566, 1050, 46);
+    g.strokeStyle = '#dceaf9';
+    g.lineWidth = 2;
+    g.stroke();
+    /* 지도 칸 안쪽 — 아주 옅은 바다색 */
+    g.save();
+    shRoundPath(g, 72, 330, 518, 1002, 34);
+    g.clip();
+    var sea = g.createLinearGradient(0, 330, 0, 1332);
+    sea.addColorStop(0, '#f2f9ff');
+    sea.addColorStop(1, '#e7f3ff');
+    g.fillStyle = sea;
+    g.fillRect(72, 330, 518, 1002);
+    shDrawKorea(g, { x: 72, y: 330, w: 518, h: 1002 }, visited);
+    g.restore();
+    /* 지도 아래 한 줄 — 자석 개수·권역 색 안내 */
+    shTxt(g, '🧲 자석 ' + cities.length + '개 · 다녀온 권역은 진하게', 331, 1310, 21, 700, '#9db4c9', 'center');
+
+    /* ── 숫자 세 줄 ── */
+    shCard(g, 646, 306, 376, 410, 40, '#ffffff', '#dceaf9', 2);
+    var statRows = [
+      [dday ? 'D+' + dday : 'D-day', '함께한 날'],
+      [cities.length + '/' + total, '다녀온 도시'],
+      [pct + '%', '지도 달성률']
+    ];
+    statRows.forEach(function (row, i) {
+      var cy = 306 + 68 + i * 137;
+      shTxt(g, row[0], 678, cy, 50, 900, '#1d4f80');
+      shTxt(g, row[1], 990, cy + 2, 25, 800, '#8fa3b8', 'right');
+      if (i < 2) {
+        g.beginPath();
+        g.moveTo(678, cy + 68);
+        g.lineTo(990, cy + 68);
+        g.strokeStyle = '#edf3fa';
+        g.lineWidth = 2;
+        g.stroke();
+      }
+    });
+
+    /* ── 다녀온 도시 목록 ── */
+    shTxt(g, '📍 다녀온 도시', 646, 782, 30, 800, '#e0526f');
+    if (cities.length) {
+      var MAXC = 14;
+      var list = cities.map(function (c) { return c.name; });
+      var extra = 0;
+      if (list.length > MAXC) { extra = list.length - MAXC; list = list.slice(0, MAXC); }
+      if (extra) list.push('외 ' + extra + '곳');
+      var cx = 646, cy2 = 826, rowH = 62, gapX = 12, gapY = 12, padX = 24, maxX = 1022;
+      shFont(g, 27, 800);
+      list.forEach(function (txt) {
+        var w = Math.min(376, g.measureText(txt).width + padX * 2);
+        if (cx + w > maxX) { cx = 646; cy2 += rowH + gapY; }
+        shCard(g, cx, cy2, w, rowH, rowH / 2, '#ffffff', '#d8e8fb', 2);
+        shTxt(g, txt, cx + padX, cy2 + rowH / 2 + 1, 27, 800, '#2f6fb8');
+        cx += w + gapX;
+      });
+    } else {
+      shTxt(g, '아직 0곳이에요', 646, 840, 27, 800, '#8fa3b8');
+      shTxt(g, '지도에서 도시를 콕 찍어', 646, 884, 24, 700, '#a8b6c6');
+      shTxt(g, '자석을 붙여 보세요', 646, 922, 24, 700, '#a8b6c6');
+    }
+
+    /* ── 발치 ── */
+    shTxt(g, '🐰 토끼와 흑곰 · 둘만 쓰는 커플 지도', 60, 1404, 22, 700, '#9aacbf');
+    shTxt(g, '16a505374-dot.github.io/couple-date', 1020, 1404, 22, 700, '#9aacbf', 'right');
+    return cv;
+  }
+
+  /* 미리보기 모달 */
+  function openMapShare() {
+    var cv;
+    try { cv = drawMapShareCard(); } catch (e) { toast('지도 카드를 만들지 못했어요'); return; }
+    SHARE.cv = cv;
+    SHARE.name = '토끼와흑곰_여행지도_' + todayStr().replace(/-/g, '') + '.png';
+    try { SHARE.url = cv.toDataURL('image/png'); } catch (e) { toast('지도 카드를 만들지 못했어요'); return; }
+    var img = $('#shareImg');
+    if (img) img.src = SHARE.url;
+    var ov = $('#shareOv');
+    if (ov) { ov.hidden = false; ov.setAttribute('aria-hidden', 'false'); }
+    document.body.classList.add('share-open');
+  }
+  function closeMapShare() {
+    var ov = $('#shareOv');
+    if (ov) { ov.hidden = true; ov.setAttribute('aria-hidden', 'true'); }
+    document.body.classList.remove('share-open');
+    var img = $('#shareImg');
+    if (img) img.removeAttribute('src');
+  }
+  function shareCardBlob() {
+    return new Promise(function (res) {
+      if (!SHARE.cv) return res(null);
+      if (SHARE.cv.toBlob) SHARE.cv.toBlob(function (b) { res(b); }, 'image/png');
+      else res(null);
+    });
+  }
+  function shareCardDownload(blob) {
+    try {
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = SHARE.name || '토끼와흑곰_여행지도.png';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () {
+        try { URL.revokeObjectURL(url); } catch (e) {}
+        if (a.parentNode) a.parentNode.removeChild(a);
+      }, 4000);
+      toast('📥 이미지를 저장했어요 (사진 앱 · 다운로드 폴더)');
+    } catch (e) {
+      toast('저장이 막혔어요 — 미리보기 이미지를 길게 눌러 저장해 주세요');
+    }
+  }
+  /* 📤 외부 공유 — 아이폰·안드로이드는 공유 시트, 안 되면 파일 저장 */
+  async function shareCardOut() {
+    var blob = await shareCardBlob();
+    if (!blob) { toast('지도 카드를 만들지 못했어요'); return; }
+    var file = null;
+    try { file = new File([blob], SHARE.name || 'map.png', { type: 'image/png' }); } catch (e) { file = null; }
+    if (file && navigator.share && navigator.canShare) {
+      var can = false;
+      try { can = navigator.canShare({ files: [file] }); } catch (e) { can = false; }
+      if (can) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: '우리 여행 지도',
+            text: nameOf('a') + ' ♥ ' + nameOf('b') + ' 여행 지도'
+          });
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;   /* 사용자가 공유를 그만둠 */
+        }
+      }
+    }
+    shareCardDownload(blob);
+  }
+  /* PNG → JPEG (톡 사진과 같은 형식·크기로 올린다) */
+  function cardJpegBlob(png) {
+    return new Promise(function (res) {
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var c2 = document.createElement('canvas');
+          c2.width = img.width; c2.height = img.height;
+          var g2 = c2.getContext('2d');
+          g2.fillStyle = '#ffffff';
+          g2.fillRect(0, 0, c2.width, c2.height);
+          g2.drawImage(img, 0, 0);
+          if (c2.toBlob) c2.toBlob(function (b) { res(b); }, 'image/jpeg', 0.92);
+          else res(png);
+        } catch (e) { res(png); }
+      };
+      img.onerror = function () { res(png); };
+      img.src = URL.createObjectURL(png);
+    });
+  }
+  /* 💬 우리 톡에 보내기 — 톡 사진과 같은 버킷·같은 메시지 형식으로 올린다 */
+  async function sendCardToChat() {
+    if (SHARE.busy) return;
+    if (!sb || !S.code) { toast('톡을 아직 못 열었어요. 잠시 뒤 다시 해 주세요'); return; }
+    SHARE.busy = true;
+    var btn = $('#shareChat');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ 보내는 중…'; }
+    try {
+      var png = await shareCardBlob();
+      if (!png) throw new Error('지도 카드를 만들지 못했어요');
+      var jpg = await cardJpegBlob(png);
+      var path = safeRoomKey(S.code) + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.jpg';
+      var up = await sb.storage.from(BUCKET).upload(path, jpg, { contentType: 'image/jpeg', upsert: false });
+      if (up.error) throw new Error('사진 업로드 실패: ' + up.error.message);
+      var pub = sb.storage.from(BUCKET).getPublicUrl(path);
+      await sendMessage('photo', pub.data.publicUrl, null);
+      closeMapShare();
+      setTab('chat');
+      /* 톡을 처음 열면 0.9초 뒤 공감 안내 토스트가 뜨므로, 그 뒤에 확인 문구를 띄운다 */
+      setTimeout(function () { toast('💬 우리 톡에 여행 지도를 보냈어요'); }, 1100);
+    } catch (e) {
+      toast(String((e && e.message) || e));
+    } finally {
+      SHARE.busy = false;
+      if (btn) { btn.disabled = false; btn.textContent = '💬 우리 톡에 보내기'; }
+    }
+  }
+  function initMapShare() {
+    var open = $('#mapShareBtn');
+    if (open) open.addEventListener('click', function () { openMapShare(); });
+    var x = $('#shareX');
+    if (x) x.addEventListener('click', closeMapShare);
+    var ov = $('#shareOv');
+    if (ov) {
+      ov.addEventListener('click', function (e) { if (e.target === ov) closeMapShare(); });
+    }
+    var go = $('#shareGo');
+    if (go) go.addEventListener('click', function () { shareCardOut(); });
+    var chat = $('#shareChat');
+    if (chat) chat.addEventListener('click', function () { sendCardToChat(); });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && $('#shareOv') && !$('#shareOv').hidden) closeMapShare();
+    });
+  }
+
   /* ══════════════ 🎲 안 가본 도시 랜덤 여행지 룰렛 (v48) ══════════════ */
   /* 90개 도시 중 아직 자석 핀이 안 꽂힌 곳들만 후보로 뽑는다.
      룰렛이 1.35초 돌다 멈추면 당첨 도시 카드 + 지도 핀 반짝 → 약속/재뽑기/상세 한 번에. */
@@ -9665,6 +10035,7 @@
   async function init() {
     buildStickerTray();
     initMapZoom();
+    initMapShare();     /* 📸 지도 공유 카드 (v62) */
     bind();
     setupViewportFit();
     snowInit();          /* ❄️ 겨울 눈 — 저장한 선택(없으면 12·1·2월이면 켜짐) */
