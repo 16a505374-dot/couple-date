@@ -1249,6 +1249,10 @@
   function kbFixInput() {
     var bar = $('.chat-input');
     if (!bar) return;
+    /* ✨ v57 — 맞춤법 칩이 입력줄 아래에 떠 있으면 칩의 아랫끝이 키보드에 닿아야 한다.
+       입력창을 기준으로 잡으면 칩 높이만큼 앱이 길어져 칩이 키보드 밑으로 사라진다. */
+    var chip = $('#spellChip');
+    if (chip && !chip.hidden && chip.getBoundingClientRect().height) bar = chip;
     /* 톡 화면이 화면에 떠 있을 때만 의미가 있다 — 다른 탭에서는 톡 입력창이 숨겨져
        getBoundingClientRect 가 0 이라 이 보정이 앱 높이를 망가뜨렸다 (v40 iOS 시트 버그). */
     var chatView = $('#v-chat');
@@ -4990,61 +4994,81 @@
       b.addEventListener('click', function () { setTab(b.getAttribute('data-jump')); });
     });
 
-    /* ✨ 맞춤법 (v56) — 보내기 전에 입력창을 다듬는다.
-       입력창은 [적용]을 눌렀을 때만 바꾸고, 그 전까지는 위 바에 원래 → 교정만 보여 준다. */
+    /* ✨ 맞춤법 자동 미리보기 (v57) — 유진님 요청:
+       "메세지 입력하세요 아래 작게 있어주면 안 되나, 걸리적거리지 않고 클릭 안 해도 되게"
+       · 입력창 안의 ✨ 버튼은 없앴다 (입력칸은 원래 폭 그대로).
+       · 타이핑하는 동안(140ms 디바운스) 조용히 교정문을 준비해 두고,
+         교정할 게 있으면 입력줄 바로 아래에 아주 작은 한 줄 칩으로만 띄운다.
+       · 교정할 게 없거나 입력창이 비면 완전히 숨겨서 자리도 차지하지 않는다.
+       · 칩을 톡 치면 입력창이 교정문으로 바뀌고 칩은 닫힌다. */
+    var spellTimer = null, spellDone = null;   /* spellDone: 방금 적용한 결과 — 같은 문장을 다시 띄우지 않는다 */
+
     function spellHide() {
       S.spell = null;
-      var bar = $('#spellBar');
-      if (bar) bar.hidden = true;
-      var b = $('#spellBtn');
-      if (b) b.classList.remove('on');
+      var c = $('#spellChip');
+      var was = !!(c && !c.hidden);
+      if (c) { c.hidden = true; c.removeAttribute('data-count'); }
+      document.body.classList.remove('spell-on');
+      if (was) applyKeyboardLayout();      /* 한 줄 빠진 만큼 앱 판 높이를 다시 맞춘다 */
     }
     function spellShow(r) {
+      var c = $('#spellChip'), tx = $('#spellChipTx');
+      if (!c || !tx) return;
       S.spell = { orig: r.orig, out: r.out, count: r.count, spans: r.spans };
-      var old = $('#spellOld'), nw = $('#spellNew'), cnt = $('#spellCount');
-      if (old) old.textContent = r.orig;
-      if (nw) nw.innerHTML = window.Spell.highlight(r.orig, r.out, r.spans);
-      if (cnt) cnt.textContent = String(r.count);
-      var bar = $('#spellBar');
-      if (bar) bar.hidden = false;
-      var b = $('#spellBtn');
-      if (b) b.classList.add('on');
-      /* 바가 한 줄 늘었으니 키보드·스크롤을 다시 맞춘다 */
-      applyKeyboardLayout();
-      if (S.tab === 'chat') scrollChatBottom();
+      tx.innerHTML = window.Spell.highlight(r.orig, r.out, r.spans);
+      c.setAttribute('data-count', String(r.count));
+      c.setAttribute('aria-label', '맞춤법 ' + r.count + '곳 교정: ' + r.out + ' — 톡 치면 바로 적용해요');
+      var was = !c.hidden;
+      c.hidden = false;
+      document.body.classList.add('spell-on');
+      if (!was) {
+        applyKeyboardLayout();
+        if (S.tab === 'chat') scrollChatBottom();   /* 칩이 한 줄 차지한 만큼 대화를 아래로 */
+      }
     }
+    /* 입력창 글자로 교정문을 다시 계산한다. 바뀔 곳이 없으면 칩을 내린다. */
     function spellRun() {
       var inp = $('#chatInput');
-      if (!inp) return;
-      if (!window.Spell) { toast('맞춤법 엔진을 불러오지 못했어요'); return; }
+      if (!inp || !window.Spell) return;
       var v = inp.value || '';
-      if (!v.trim()) { toast('✏️ 먼저 메시지를 입력해 주세요'); return; }
+      if (!v.trim()) { spellHide(); return; }
+      if (spellDone !== null && v === spellDone) { spellHide(); return; }
       var r = window.Spell.check(v);
-      if (!r.changed) { spellHide(); toast('✨ 맞춤법이 맞아요'); return; }
+      if (!r.changed) { spellHide(); return; }
       spellShow(r);
     }
-    if ($('#spellBtn')) {
-      /* 입력창 안의 버튼이라, 누를 때 포커스가 빠져 키보드가 내려가는 걸 막는다 */
-      $('#spellBtn').addEventListener('pointerdown', function (e) { e.preventDefault(); });
-      $('#spellBtn').addEventListener('mousedown', function (e) { e.preventDefault(); });
-      $('#spellBtn').addEventListener('click', function (e) { e.preventDefault(); spellRun(); });
+    function spellLater(ms) {
+      clearTimeout(spellTimer);
+      spellTimer = setTimeout(spellRun, ms == null ? 140 : ms);
     }
-    if ($('#spellApply')) $('#spellApply').addEventListener('click', function () {
-      var s = S.spell, inp = $('#chatInput');
-      if (!s || !inp) return;
-      inp.value = s.out;
-      spellHide();
-      inp.focus();
-      try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) {}
-      toast('✨ 맞춤법을 다듬었어요');
+    /* 한글은 조합 중(composition)에 input 이 여러 번 온다 — 그때는 건드리지 않고,
+       글자가 확정된 뒤에 한 번만 본다 (조합 중에 값을 바꾸면 커서가 튄다). */
+    $('#chatInput').addEventListener('compositionstart', function () { clearTimeout(spellTimer); });
+    $('#chatInput').addEventListener('compositionend', function () { spellLater(60); });
+    $('#chatInput').addEventListener('input', function (e) {
+      if (e && (e.isComposing || e.inputType === 'insertCompositionText')) return;
+      if (spellDone !== null && $('#chatInput').value !== spellDone) spellDone = null;
+      spellLater();
     });
-    if ($('#spellCancel')) $('#spellCancel').addEventListener('click', function () {
-      var inp = $('#chatInput');
-      spellHide();
-      if (inp) { inp.focus(); try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) {} }
-    });
-    /* 교정 미리보기를 띄운 뒤에 직접 고치면 미리보기는 따라가지 않는다 — 바로 감춘다 */
-    $('#chatInput').addEventListener('input', function () { if (S.spell) spellHide(); });
+    /* 칩을 톡 치면 바로 적용 — 입력창은 계속 포커스를 잡고 있어 키보드가 내려가지 않는다 */
+    if ($('#spellChip')) {
+      var chipApply = function (e) {
+        if (e) { e.preventDefault(); e.stopPropagation(); }
+        var s = S.spell, inp = $('#chatInput');
+        if (!s || !inp) return;
+        inp.value = s.out;
+        spellDone = s.out;
+        spellHide();
+        try { inp.focus({ preventScroll: true }); } catch (err) { try { inp.focus(); } catch (e2) {} }
+        try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (err2) {}
+        toast('✨ 맞춤법을 다듬었어요');
+      };
+      $('#spellChip').addEventListener('pointerdown', function (e) { e.preventDefault(); });
+      $('#spellChip').addEventListener('mousedown', function (e) { e.preventDefault(); });
+      $('#spellChip').addEventListener('click', chipApply);
+    }
+    /* 입력창을 떠나면 대기 중이던 계산은 버린다 */
+    $('#chatInput').addEventListener('blur', function () { clearTimeout(spellTimer); });
 
     /* 톡 */
     var send = function () {
@@ -6279,6 +6303,38 @@
     }
     return '지금 리듬이 좋아요. 오늘은 고맙다고 느낀 순간 하나를 골라 그대로 말해 주세요 — 그 한 마디가 내일 온도를 또 올려요.';
   }
+  /* ⚖️ 판결을 톡방에 한 통의 톡으로 — 유진님 요청 (#14070):
+     "사랑의 판결하고 톡방에 정리해서 공유가 가능하게 해줘"
+     리포트 카드의 판결(온도·다정왕·과실·지분·처방)을 여섯 줄로 줄여
+     지금 우리 톡방에 새 톡으로 올린다. 계산은 폰 안에서 끝나고,
+     [공유]를 눌렀을 때만 이 글 한 통이 둘의 톡방으로 간다. */
+  function talkShareText(R) {
+    var nm = function (s) { return emojiOf(s) + ' ' + nameOf(s); };
+    var L = [];
+    L.push('⚖️ 사랑의 판결 · 최근 톡 ' + fmtNum(R.n) + '개');
+    L.push('🌡️ 사랑 온도 ' + R.temp.toFixed(1) + '℃ ' + R.mood.em + ' ' + R.mood.txt);
+    if (R.sweet) {
+      var other = R.sweet === 'a' ? 'b' : 'a';
+      L.push('🏆 다정왕: ' + nm(R.sweet) + ' — 애정 ' + Math.round(R.affW[R.sweet]) + '점 vs ' +
+        Math.round(R.affW[other]) + '점');
+    } else if (R.affW.a > 0) {
+      L.push('🏆 다정왕: 공동 수상! 애정 ' + Math.round(R.affW.a) + '점 vs ' + Math.round(R.affW.b) + '점');
+    } else {
+      L.push('🏆 다정왕: 아직 0점 vs 0점 — 오늘은 표현이 없었어요 😅');
+    }
+    if (R.sore.a + R.sore.b > 0) {
+      L.push('⚖️ 과실(?): ' + nameOf('a') + ' ' + R.fault.a + '% : ' + nameOf('b') + ' ' + R.fault.b +
+        '% (재미로 보는 계산이에요 😉)');
+    } else {
+      L.push('⚖️ 과실(?): 0% : 0% — 오늘은 평화 ☮️');
+    }
+    var total = Math.max(1, R.cnt.a + R.cnt.b);
+    var pa = Math.round(R.cnt.a / total * 100);
+    L.push('📊 대화 지분: ' + nameOf('a') + ' ' + pa + '% : ' + nameOf('b') + ' ' + (100 - pa) + '%');
+    L.push('💊 처방전: ' + talkPrescription(R));
+    return L.join('\n');
+  }
+
   function openTalkReport() {
     if (!S.msgs || S.msgs.length < 3) { toast('톡이 3개는 쌓여야 분석할 수 있어요'); return; }
     var R = analyzeTalk();
@@ -6366,11 +6422,36 @@
     v3.appendChild(document.createTextNode(talkPrescription(R)));
     bodyNode.appendChild(v3);
 
+    /* 💬 판결을 톡방에 올리기 (v57) — 누르면 여섯 줄 요약이 새 톡으로 올라가고 리포트가 닫힌다 */
+    var shareBtn = el('button', 'tr-share-btn', '💬 톡방에 판결 결과 공유하기');
+    shareBtn.type = 'button';
+    shareBtn.addEventListener('click', async function () {
+      if (shareBtn.disabled) return;
+      if (!S.code || !sb) { toast('톡방에 연결하고 나서 공유할 수 있어요'); return; }
+      shareBtn.disabled = true;
+      shareBtn.textContent = '톡방에 올리는 중…';
+      var keepReply = S.replyTo;
+      S.replyTo = null;                       /* 판결문은 어떤 톡도 인용하지 않고 보낸다 */
+      var before = (S.msgs || []).length;
+      try { await sendMessage('text', talkShareText(R), null); } catch (e) { /* 실패는 아래에서 갈린다 */ }
+      S.replyTo = keepReply;
+      if ((S.msgs || []).length <= before) {  /* 전송 실패 — 버튼을 되돌려 다시 시도할 수 있게 */
+        shareBtn.disabled = false;
+        shareBtn.textContent = '💬 톡방에 판결 결과 공유하기';
+        return;
+      }
+      closeSheet();
+      setTab('chat');
+      scrollChatBottom();
+      toast('⚖️ 판결을 톡방에 올렸어요 — 같이 보세요');
+    });
+    bodyNode.appendChild(shareBtn);
+
     var again = el('button', 'tr-again', '🔄 다시 분석하기');
     again.type = 'button';
     again.addEventListener('click', async function () { await refetchMsgs('poll'); openTalkReport(); });
     bodyNode.appendChild(again);
-    bodyNode.appendChild(el('p', 'tr-note', '이 리포트는 둘만의 톡을 이 폰 안에서만 계산해요. 어디로도 보내지 않고 요금도 없어요 🔒'));
+    bodyNode.appendChild(el('p', 'tr-note', '이 리포트는 둘만의 톡을 이 폰 안에서만 계산해요. 공유 버튼을 눌렀을 때만 이 요약 한 통이 우리 톡방에 올라가요 🔒'));
 
     openSheet();
   }
@@ -9054,12 +9135,17 @@
     });
   }
 
-  /* 점검용 상태 노출 — 앱 동작에는 관여하지 않는다 (v56: ✨ 맞춤법 바 상태) */
+  /* 점검용 상태 노출 — 앱 동작에는 관여하지 않는다 (v57: ✨ 입력창 아래 자동 교정 칩 상태) */
   if (typeof window !== 'undefined') window.__spellState = function () {
-    var bar = document.getElementById('spellBar');
+    var chip = document.getElementById('spellChip');
     var inp = document.getElementById('chatInput');
     return {
-      bar: !!(bar && !bar.hidden),
+      bar: !!(chip && !chip.hidden),          /* v56 이름 그대로 — 이제 칩이 떠 있는지 */
+      chip: !!(chip && !chip.hidden),
+      chipText: chip ? String(chip.innerText || '').replace(/\s+/g, ' ').trim() : '',
+      chipTop: chip ? Math.round(chip.getBoundingClientRect().top) : null,
+      inputTop: inp ? Math.round(inp.getBoundingClientRect().top) : null,
+      inputBottom: inp ? Math.round(inp.getBoundingClientRect().bottom) : null,
       out: S.spell ? S.spell.out : null,
       count: S.spell ? S.spell.count : 0,
       input: inp ? inp.value : '',

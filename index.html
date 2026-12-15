@@ -8,13 +8,13 @@
 <title>토끼와 흑곰</title>
 <meta name="description" content="둘만 쓰는 커플 데이트 앱 — 톡, 사진 피드, 생리 주기 캘린더, 여행 자석 지도">
 <link rel="manifest" href="manifest.json">
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=56">
-<link rel="icon" href="favicon-32.png?v=56" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=57">
+<link rel="icon" href="favicon-32.png?v=57" sizes="32x32">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="토끼와 흑곰">
-<link rel="stylesheet" href="style.css?v=56">
+<link rel="stylesheet" href="style.css?v=57">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 </head>
 <body data-tab="home">
@@ -25,7 +25,7 @@
   <!-- ══════════ 입장 게이트 ══════════ -->
   <section id="gate" hidden>
     <div class="g-logo">
-      <img src="icon-192.png?v=56" alt="">
+      <img src="icon-192.png?v=57" alt="">
       <h1>토끼와 흑곰</h1>
       <p class="g-sub">우리 방 코드와 PIN만 알면<br>둘만의 공간이 열려요</p>
     </div>
@@ -123,30 +123,22 @@
         </div>
         <button type="button" class="rb-x" id="replyCancel" aria-label="답장 취소">✕</button>
       </div>
-      <!-- ✨ 맞춤법 교정 미리보기 (v56) — 원래 문장 → 교정 문장, [적용] 을 눌러야 입력창이 바뀐다 -->
-      <div class="spell-bar" id="spellBar" hidden>
-        <div class="sb-tx">
-          <div class="sb-top">
-            <span class="sb-badge">✨ 맞춤법 <b id="spellCount">0</b>곳</span>
-            <s class="sb-old" id="spellOld"></s>
-          </div>
-          <div class="sb-new" id="spellNew"></div>
-        </div>
-        <button type="button" class="sb-apply" id="spellApply">적용</button>
-        <button type="button" class="sb-x" id="spellCancel" aria-label="교정 취소">✕</button>
-      </div>
+      <!-- ✨ 맞춤법 자동 미리보기 (v57) — 입력창 아래 작은 한 줄, 톡 치면 바로 적용된다 -->
       <div class="chat-input">
         <button class="sticker-btn" id="stickerBtn" aria-label="이모티콘">😊</button>
         <button class="sticker-btn" id="chatPhotoBtn" aria-label="사진 보내기">📷</button>
-        <div class="ci-wrap">
-          <input id="chatInput" name="chat_message" type="text" placeholder="메시지를 입력하세요"
-                 autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="true"
-                 enterkeyhint="send" aria-autocomplete="none">
-          <!-- ✨ 보내기 전에 맞춤법·띄어쓰기를 다듬는다 (입력창 안 오른쪽) -->
-          <button type="button" class="spell-btn" id="spellBtn" aria-label="맞춤법 교정" title="맞춤법 교정">✨</button>
-        </div>
+        <input id="chatInput" name="chat_message" type="text" placeholder="메시지를 입력하세요"
+               autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="true"
+               enterkeyhint="send" aria-autocomplete="none">
         <button class="send" id="chatSend" aria-label="전송">↑</button>
       </div>
+      <!-- ✨ 맞춤법 자동 미리보기 (v57)
+           타이핑하는 동안 입력창 아래에만 한 줄로 조용히 떠 있고, 교정할 게 없으면 완전히 숨는다. -->
+      <button type="button" class="spell-chip" id="spellChip" hidden>
+        <span class="sc-ic" aria-hidden="true">✨</span>
+        <span class="sc-tx" id="spellChipTx"></span>
+        <span class="sc-go">적용</span>
+      </button>
       <input type="file" id="chatPhotoFile" accept="image/*" hidden>
     </section>
 
@@ -317,7 +309,7 @@
   <div class="game-ov" id="gameOv" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-label="토끼와 흑곰 팡">
     <div class="game-shell">
       <div class="game-top">
-        <span class="gt-title"><img class="gt-art" src="assets/pang-icon.png?v=56" alt="" aria-hidden="true" draggable="false">토끼와 흑곰 팡!</span>
+        <span class="gt-title"><img class="gt-art" src="assets/pang-icon.png?v=57" alt="" aria-hidden="true" draggable="false">토끼와 흑곰 팡!</span>
         <div class="gt-snd">
           <button type="button" class="snd-btn" id="sndBgm" aria-pressed="true" aria-label="배경음 켜기/끄기">🎵 BGM</button>
           <button type="button" class="snd-btn" id="sndSfx" aria-pressed="true" aria-label="효과음 켜기/끄기">🔊 효과음</button>
@@ -348,17 +340,17 @@
         <div class="game-fx" id="gameFx" aria-hidden="true"></div>
         <div class="game-float" id="gameFloat" aria-live="polite"></div>
         <div class="game-panel" id="gameStart">
-          <img class="gp-hero" src="assets/pang-icon.png?v=56" alt="토끼와 흑곰 팡 게임 아이콘" draggable="false">
+          <img class="gp-hero" src="assets/pang-icon.png?v=57" alt="토끼와 흑곰 팡 게임 아이콘" draggable="false">
           <h3>토끼와 흑곰 팡!</h3>
           <p class="gp-sub">같은 블록 3개를 밀어서 터뜨려요! (연쇄 콤보 시 점수 UP)</p>
           <div style="width:100%;background:rgba(255,255,255,0.85);border:1px solid rgba(236,72,153,0.22);border-radius:14px;padding:10px 12px;margin:4px 0 10px;text-align:left;font-size:12px;line-height:1.5;color:#2b2228;">
             <div style="font-weight:800;color:#be185d;margin-bottom:6px;font-size:12.5px;">📢 게임 공지 · 특수 폭탄 조합표</div>
             <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
-              <img src="assets/bomb-bear.png?v=56" alt="흑곰 폭탄" style="width:34px;height:34px;border-radius:8px;object-fit:cover;flex-shrink:0;border:1px solid rgba(0,0,0,0.1);">
+              <img src="assets/bomb-bear.png?v=57" alt="흑곰 폭탄" style="width:34px;height:34px;border-radius:8px;object-fit:cover;flex-shrink:0;border:1px solid rgba(0,0,0,0.1);">
               <div><b>4개 일렬 매치 → 흑곰 폭탄</b><br><span style="color:#6b5c66;">가로 또는 세로 한 줄을 통째로 쾅!</span></div>
             </div>
             <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
-              <img src="assets/bomb-witch.png?v=56" alt="토끼마녀 폭탄" style="width:34px;height:34px;border-radius:8px;object-fit:cover;flex-shrink:0;border:1px solid rgba(168,85,247,0.3);">
+              <img src="assets/bomb-witch.png?v=57" alt="토끼마녀 폭탄" style="width:34px;height:34px;border-radius:8px;object-fit:cover;flex-shrink:0;border:1px solid rgba(168,85,247,0.3);">
               <div><b>5개 · ㄱ/ㄴ자 → 토끼마녀 폭탄</b><br><span style="color:#6b5c66;">주변 3×3 + 같은 블록 전부 마법 대폭발!</span></div>
             </div>
             <div style="font-size:11.5px;color:#7a6873;border-top:1px dashed rgba(0,0,0,0.1);padding-top:5px;">
@@ -388,7 +380,7 @@
   <div class="game-ov lot-ov" id="lotOv" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-label="커플 복권과 하트 코인 상점">
     <div class="game-shell lot-shell">
       <div class="game-top">
-        <span class="gt-title"><img class="gt-art" src="assets/pang-icon.png?v=56" alt="" aria-hidden="true" draggable="false">커플 복권 · 하트 상점</span>
+        <span class="gt-title"><img class="gt-art" src="assets/pang-icon.png?v=57" alt="" aria-hidden="true" draggable="false">커플 복권 · 하트 상점</span>
         <div class="gt-snd">
           <button type="button" class="snd-btn" id="lotSndSfx" aria-pressed="true" aria-label="효과음 켜기/끄기">🔊 효과음</button>
         </div>
@@ -425,10 +417,10 @@
   </div>
 </div>
 
-<script src="stickers.js?v=56"></script>
-<script src="korea-map.js?v=56"></script>
-<script src="city-guides.js?v=56"></script>
-<script src="spell.js?v=56"></script>
-<script src="app.js?v=56"></script>
+<script src="stickers.js?v=57"></script>
+<script src="korea-map.js?v=57"></script>
+<script src="city-guides.js?v=57"></script>
+<script src="spell.js?v=57"></script>
+<script src="app.js?v=57"></script>
 </body>
 </html>

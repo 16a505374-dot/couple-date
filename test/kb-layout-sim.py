@@ -41,6 +41,7 @@ var sheet = { classList: { contains: function () { return false; } }, contains: 
 function $(sel) {
   if (sel === '.chat-input') return bar;
   if (sel === '#hdr') return hdr;
+  if (sel === '#spellChip') return chip.hidden ? null : chip;
   if (sel === '#sheet') return sheet;
   if (sel === '#chatInput') return chatInput;
   return null;
@@ -66,6 +67,13 @@ var visualViewport = {
 };
 function setVv(h, top) { visualViewport.height = h; visualViewport.offsetTop = top; window.visualViewport = visualViewport; }
 var S = { tab: 'chat' };
+function sheetOpenNow() { return false; }
+/* v57 — ✨ 맞춤법 칩: 앱 판의 맨 아래(=키보드 위)에 붙는 한 줄.
+   칩이 떠 있으면 보정 기준은 입력줄이 아니라 칩의 아랫끝이다. */
+var chip = {
+  hidden: true,
+  getBoundingClientRect: function () { return { top: barBottom() - 30, height: 30, bottom: barBottom() }; }
+};
 var scrollCount = 0;
 function fitAppHeight() { rootStyle.removeProperty('--app-h'); rootStyle.removeProperty('--app-top'); LOG.push('fitAppHeight'); }
 function scrollChatBottom() { scrollCount++; }
@@ -90,6 +98,7 @@ function state() {
     appTop: Math.round(appTop()), appH: Math.round(appH()),
     barBottom: Math.round(barBottom()),
     hdrTop: Math.round(hdr.getBoundingClientRect().top),
+    chipBottom: chip.hidden ? null : Math.round(chip.getBoundingClientRect().bottom),
     kbOpen: kbOpen, bodyClass: !!bodyClasses['kb-open'],
     hasAppH: !!(rootStyle.props['--app-h']),
     hasAppTop: !!(rootStyle.props['--app-top'])
@@ -140,6 +149,12 @@ reset(); setVv(456, 0); GEO.brokenContent = 419; document.activeElement = chatIn
 for (var i = 0; i < 5; i++) applyKeyboardLayout();
 OUT.push(['7 고장 모델(내용고정)', state()]);
 
+// 8 v57 ✨ 칩이 떠 있을 때 — 칩 아랫끝이 키보드 위에 닿고 앱이 칩 높이만큼 길어지지 않는가
+reset(); setVv(456, 0); chip.hidden = false; document.activeElement = chatInput;
+for (var i = 0; i < 5; i++) applyKeyboardLayout();
+OUT.push(['8 ✨ 칩이 떠 있을 때', state()]);
+chip.hidden = true;
+
 JSON.stringify(OUT);
 """
 
@@ -155,5 +170,9 @@ for name, st in rows:
     if name.startswith(('1', '2', '3', '4', '5')):
         want_top = 54 if name.startswith('3') else 0
         if not st.get('flush', True) or not st.get('hdrOk', True) or st['appTop'] != want_top or not st['kbOpen']:
+            ok = False
+    if name.startswith('8'):
+        # 칩이 앱 맨 아래에 붙고(=456), 앱이 칩 높이만큼 길어지지 않아야 한다
+        if st.get('chipBottom') != 456 or st['appH'] != 456:
             ok = False
 print('RESULT:', 'PASS' if ok else 'FAIL')
