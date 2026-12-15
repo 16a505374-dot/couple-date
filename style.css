@@ -1618,3 +1618,55 @@ body.kb-open .spell-chip{margin-bottom:5px}
   border-radius:999px;padding:5px 10px;
 }
 .sp-note .sp-undo:active{transform:scale(.95)}
+
+/* ══════════════════════════════════════════════
+   ❄️ 겨울 눈 내림 · 🎄 시즌 D-day 칩 (v58)
+   ══════════════════════════════════════════════ */
+/* 눈 캔버스 — 앱 판(#app) 안, 내용 위·시트(64) 아래. 터치는 절대 가로채지 않는다. */
+#snow{
+  position:absolute;left:0;top:0;width:100%;height:100%;
+  pointer-events:none;user-select:none;-webkit-user-select:none;
+  z-index:63;
+}
+/* 「우리」 카드 안 칩 줄 — 시즌 · 생일 · ❄️ 토글 */
+.bday-chip.season-chip{
+  background:rgba(255,255,255,.30);border-color:rgba(255,255,255,.62);
+  box-shadow:0 8px 18px -16px rgba(110,20,50,.95);
+}
+.bday-chip.season-chip:active{transform:scale(.97)}
+.bday-chip.season-chip.today{background:#ffe08a;border-color:#ffd06b;color:#7a3d00}
+.bday-chip.snow-chip{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.34)}
+.bday-chip.snow-chip.on{background:rgba(255,255,255,.34);border-color:rgba(255,255,255,.78)}
+.bday-chip.snow-chip .sn-em{font-size:12px;line-height:1}
+.bday-chip.snow-chip.on .sn-em{filter:drop-shadow(0 0 3px rgba(255,255,255,.95))}
+.bday-chip.snow-chip:active{transform:scale(.97)}
+/* 다이어리 상단 시즌 칩 — 크림 배경이라 연한 로즈 */
+.dy-season{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.dy-season:empty{display:none}
+.dy-season-chip{
+  display:inline-flex;align-items:center;gap:5px;padding:6px 11px;border-radius:999px;
+  background:#fff3f6;border:1px solid #ffd9e4;color:#c02a55;font-size:11.5px;font-weight:900;
+}
+.dy-season-chip:active{background:#ffe7ee}
+.dy-season-chip.today{background:#ffe08a;border-color:#f4c96a;color:#7a3d00}
+/* 설정 시트의 ❄️ 스위치 */
+.snow-set .snow-row{display:flex;align-items:center;gap:10px}
+.snow-set .snow-lb{flex:1;min-width:0;font-size:13.5px;font-weight:800;color:#3f4a56}
+.snow-set .snow-state{flex:none;font-size:11.5px;font-weight:900;color:#9aa4af;min-width:24px;text-align:right}
+.snow-set .snow-state.on{color:#5f93d8}
+.snow-sw{
+  position:relative;flex:none;width:48px;height:28px;border-radius:999px;background:#e3e9f0;
+  transition:background .18s;
+}
+.snow-sw::after{
+  content:'';position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;
+  box-shadow:0 2px 6px -1px rgba(15,23,32,.35);transition:transform .18s;
+}
+.snow-sw.on{background:linear-gradient(135deg,#8fc0ec,#5f93d8)}
+.snow-sw.on::after{transform:translateX(20px)}
+/* 시즌 시트 목록 — 이모지는 상자 없이, 남은 날은 또렷하게 */
+.season-list .bucket-item{padding:11px 4px}
+.season-list .sd-em{width:24px;flex:none;font-size:17px;line-height:1;text-align:center}
+.season-list .t{font-weight:700;color:#2b2228}
+.season-list .sd-d{flex:none;font-size:12px;font-weight:900;color:#c02a55;letter-spacing:-.2px}
+.season-list .sd-d.soon{color:#e0396b}

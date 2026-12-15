@@ -808,6 +808,299 @@
     pill.textContent = 'D+' + n;
   }
 
+  /* ══════════════ ❄️ 겨울 눈 내림 (v58) ══════════════ */
+  /* 「우리」 탭 카드의 ❄️ 눈 칩이나 설정의 스위치로 켜고 끈다.
+     · 캔버스 한 장을 #app 안에 깔고 작은 눈송이 30~40개만 천천히 흘린다 (은은하게)
+     · pointer-events:none 이라 어떤 터치도 가로채지 않는다 (톡·지도·게임 다 그대로)
+     · 켜고 끈 선택은 기기에 남기고, 처음 한 번은 겨울(12·1·2월)에만 조용히 켜 둔다
+     · 앱이 뒤로 가면 멈추고 돌아오면 다시 흐른다 (배터리·발열) */
+  var SNOW_KEY = 'cd_snow_v58';
+  var SNOW = {
+    on: false, cv: null, ctx: null, raf: 0, last: 0,
+    w: 0, h: 0, dpr: 1, flakes: [], dots: null, flk: null, built: false
+  };
+  function snowPref() {
+    try {
+      var v = localStorage.getItem(SNOW_KEY);
+      if (v === '1') return true;
+      if (v === '0') return false;
+    } catch (e) {}
+    /* 움직임을 줄여 달라는 설정이면 켜지 않는다 */
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+    var m = new Date().getMonth() + 1;
+    return m === 12 || m <= 2;
+  }
+  function snowSave(on) { try { localStorage.setItem(SNOW_KEY, on ? '1' : '0'); } catch (e) {} }
+  /* 눈송이 그림은 64px 스프라이트로 한 번만 그려 두고 크기만 바꿔 찍는다 (매 프레임 그라데이션 금지) */
+  function snowSprite(kind) {
+    var sp = document.createElement('canvas');
+    sp.width = sp.height = 64;
+    var c = sp.getContext('2d');
+    if (!c) return sp;
+    if (kind === 0) {
+      var g = c.createRadialGradient(32, 32, 0, 32, 32, 31);
+      g.addColorStop(0, 'rgba(255,255,255,0.95)');
+      g.addColorStop(0.36, 'rgba(232,242,255,0.72)');
+      g.addColorStop(0.62, 'rgba(176,204,238,0.42)');
+      g.addColorStop(1, 'rgba(176,204,238,0)');
+      c.fillStyle = g;
+      c.beginPath(); c.arc(32, 32, 31, 0, 6.2832); c.fill();
+    } else {
+      /* 흰 살 + 옅은 파란 테두리 — 흰 배경에서도 핑크 카드 위에서도 보인다 */
+      var i, a;
+      c.lineCap = 'round';
+      for (var pass = 0; pass < 2; pass++) {
+        c.strokeStyle = pass ? 'rgba(255,255,255,0.95)' : 'rgba(150,186,230,0.5)';
+        c.lineWidth = pass ? 2.6 : 5.4;
+        for (i = 0; i < 3; i++) {
+          a = Math.PI * i / 3;
+          c.beginPath();
+          c.moveTo(32 - Math.cos(a) * 26, 32 - Math.sin(a) * 26);
+          c.lineTo(32 + Math.cos(a) * 26, 32 + Math.sin(a) * 26);
+          c.stroke();
+        }
+      }
+      c.fillStyle = 'rgba(255,255,255,0.98)';
+      c.beginPath(); c.arc(32, 32, 5.5, 0, 6.2832); c.fill();
+    }
+    return sp;
+  }
+  function snowFlake(w, h, scatter) {
+    var kind = Math.random() < 0.2 ? 1 : 0;
+    return {
+      kind: kind,
+      x: Math.random() * w,
+      y: scatter ? Math.random() * h : -14 - Math.random() * 70,
+      r: kind ? 2.1 + Math.random() * 1.5 : 1.0 + Math.random() * 1.6,
+      vy: 9 + Math.random() * 14,                 /* 아주 천천히 */
+      vx: -5 + Math.random() * 10,
+      sway: 3 + Math.random() * 7,
+      ph: Math.random() * 6.2832,
+      sw: 0.5 + Math.random() * 0.9,
+      a: 0.26 + Math.random() * 0.38,
+      rot: Math.random() * 6.2832,
+      spin: (Math.random() < 0.5 ? -1 : 1) * (0.25 + Math.random() * 0.6)
+    };
+  }
+  function snowBuild() {
+    var n = Math.max(16, Math.min(44, Math.round(SNOW.w * SNOW.h / 9000)));
+    var arr = [];
+    for (var i = 0; i < n; i++) arr.push(snowFlake(SNOW.w, SNOW.h, true));
+    SNOW.flakes = arr;
+  }
+  function snowResize() {
+    var cv = SNOW.cv;
+    if (!cv) return;
+    var r = cv.getBoundingClientRect();
+    var w = Math.round(r.width || window.innerWidth || 390);
+    var h = Math.round(r.height || window.innerHeight || 844);
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (w === SNOW.w && h === SNOW.h && dpr === SNOW.dpr && SNOW.ctx) return;
+    cv.width = Math.round(w * dpr);
+    cv.height = Math.round(h * dpr);
+    var ctx = cv.getContext('2d');
+    if (!ctx) return;
+    if (ctx.setTransform) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    SNOW.ctx = ctx; SNOW.w = w; SNOW.h = h; SNOW.dpr = dpr;
+    if (!SNOW.built) { snowBuild(); SNOW.built = true; }
+  }
+  function snowFrame(now) {
+    SNOW.raf = 0;
+    if (!SNOW.on || !SNOW.ctx) return;
+    var ctx = SNOW.ctx, w = SNOW.w, h = SNOW.h;
+    var dt = SNOW.last ? Math.min(0.05, (now - SNOW.last) / 1000) : 0;
+    SNOW.last = now;
+    ctx.clearRect(0, 0, w, h);
+    for (var i = 0; i < SNOW.flakes.length; i++) {
+      var f = SNOW.flakes[i];
+      f.ph += f.sw * dt;
+      f.y += f.vy * dt;
+      f.x += (f.vx + Math.sin(f.ph) * f.sway) * dt;
+      f.rot += f.spin * dt;
+      if (f.y - 18 > h) {
+        var nf = snowFlake(w, h, false);
+        nf.x = Math.random() * w;
+        SNOW.flakes[i] = nf;
+        continue;
+      }
+      if (f.x < -26) f.x = w + 20; else if (f.x > w + 26) f.x = -20;
+      var s = f.r * 6;
+      ctx.globalAlpha = f.a;
+      if (f.kind) {
+        if (ctx.save) {
+          ctx.save();
+          ctx.translate(f.x, f.y);
+          ctx.rotate(f.rot);
+          ctx.drawImage(SNOW.flk, -s / 2, -s / 2, s, s);
+          ctx.restore();
+        } else {
+          ctx.drawImage(SNOW.flk, f.x - s / 2, f.y - s / 2, s, s);
+        }
+      } else {
+        ctx.drawImage(SNOW.dots, f.x - s / 2, f.y - s / 2, s, s);
+      }
+    }
+    ctx.globalAlpha = 1;
+    if (SNOW.on) SNOW.raf = requestAnimationFrame(snowFrame);
+  }
+  function snowRun() {
+    if (!SNOW.on || SNOW.raf) return;
+    SNOW.last = 0;
+    SNOW.raf = requestAnimationFrame(snowFrame);
+  }
+  function snowPause() {
+    if (SNOW.raf) { cancelAnimationFrame(SNOW.raf); SNOW.raf = 0; }
+    SNOW.last = 0;
+    if (SNOW.ctx) SNOW.ctx.clearRect(0, 0, SNOW.w, SNOW.h);
+  }
+  function snowStart() {
+    SNOW.on = true;
+    if (!SNOW.cv) {
+      var cv = document.createElement('canvas');
+      cv.id = 'snow';
+      cv.setAttribute('aria-hidden', 'true');
+      (document.getElementById('app') || document.body).appendChild(cv);
+      SNOW.cv = cv;
+    }
+    SNOW.cv.hidden = false;
+    if (!SNOW.dots) { SNOW.dots = snowSprite(0); SNOW.flk = snowSprite(1); }
+    snowResize();
+    if (!SNOW.built) { snowBuild(); SNOW.built = true; }
+    snowRun();
+  }
+  function snowStop() {
+    SNOW.on = false;
+    snowPause();
+    if (SNOW.cv) SNOW.cv.hidden = true;
+  }
+  function snowApply(on) {
+    if (on) snowStart(); else snowStop();
+    syncSnowUi();
+  }
+  function snowToggle() {
+    var on = !SNOW.on;
+    snowSave(on);
+    snowApply(on);
+    toast(on ? '❄️ 눈이 내려요 — 다시 누르면 그쳐요' : '❄️ 눈을 그쳤어요');
+  }
+  function syncSnowUi() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-snow]'), function (b) {
+      b.classList.toggle('on', SNOW.on);
+      b.setAttribute('aria-pressed', SNOW.on ? 'true' : 'false');
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.snow-state'), function (l) {
+      l.textContent = SNOW.on ? '켜짐' : '꺼짐';
+      l.classList.toggle('on', SNOW.on);
+    });
+  }
+  function snowInit() {
+    window.addEventListener('resize', function () { if (SNOW.on) snowResize(); }, { passive: true });
+    window.addEventListener('orientationchange', function () { if (SNOW.on) setTimeout(snowResize, 300); }, { passive: true });
+    document.addEventListener('visibilitychange', function () {
+      if (!SNOW.on) return;
+      if (document.hidden) snowPause(); else snowRun();
+    });
+    window.addEventListener('pagehide', function () { if (SNOW.on) snowPause(); });
+    window.addEventListener('pageshow', function () { if (SNOW.on) snowRun(); });
+    snowApply(snowPref());       /* 저장해 둔 선택(없으면 겨울이면 켜짐) */
+  }
+
+  /* ══════════════ 🎄 시즌·기념일 카운트다운 (v58) ══════════════ */
+  /* 처음 만난 날의 100·200·300일 같은 기념일, 해마다 돌아오는 시즌(크리스마스·새해…),
+     서로의 생일을 한 줄기로 모아 「가장 가까운 하나」를 작은 칩으로 보여 준다. */
+  var SEASON_EVENTS = [
+    { md: '01-01', em: '🎆', label: '새해 첫날' },
+    { md: '02-14', em: '💝', label: '밸런타인데이' },
+    { md: '03-14', em: '🍬', label: '화이트데이' },
+    { md: '05-05', em: '🎈', label: '어린이날' },
+    { md: '11-11', em: '🍫', label: '빼빼로데이' },
+    { md: '12-25', em: '🎄', label: '크리스마스' }
+  ];
+  var DOW_KR = ['일', '월', '화', '수', '목', '금', '토'];
+  function seasonLabel(em, label, days) {
+    if (days === 0) return em + ' ' + label + ' 오늘!';
+    if (days === 1) return em + ' ' + label + ' 내일!';
+    return em + ' ' + label + ' D-' + days;
+  }
+  function upcomingEvents() {
+    var t = todayStr(), y = Number(t.slice(0, 4)), out = [];
+    SEASON_EVENTS.forEach(function (e) {
+      var date = y + '-' + e.md;
+      if (date < t) date = (y + 1) + '-' + e.md;
+      var d = dayDiff(t, date);
+      if (d == null) return;
+      out.push({ em: e.em, label: e.label, date: date, days: d, kind: 'season' });
+    });
+    if (S.room && S.room.start_date) {
+      var n = (dayDiff(S.room.start_date, t) || 0) + 1;
+      MILESTONES.forEach(function (m) {
+        if (m.n < n) return;
+        out.push({ em: '🎉', label: m.label, date: addDays(S.room.start_date, m.n - 1), days: m.n - n, kind: 'milestone' });
+      });
+    }
+    ['a', 'b'].forEach(function (side) {
+      var b = birthOf(side);
+      if (!b) return;
+      var nb = nextBirthday(b);
+      if (!nb) return;
+      out.push({ em: '🎂', label: nameOf(side) + ' 생일', date: nb.date, days: nb.days, kind: 'bday' });
+    });
+    out.sort(function (p, q) {
+      if (p.days !== q.days) return p.days - q.days;
+      if (p.kind !== q.kind) return p.kind === 'season' ? -1 : 1;
+      return 0;
+    });
+    return out;
+  }
+  function seasonBadge() {
+    var ev = upcomingEvents()[0];
+    if (!ev) return null;
+    var b = el('button', 'bday-chip season-chip' + (ev.days === 0 ? ' today' : ''));
+    b.type = 'button';
+    b.id = 'seasonChip';
+    b.setAttribute('aria-label', '다가오는 시즌·기념일 보기');
+    b.appendChild(el('b', null, seasonLabel(ev.em, ev.label, ev.days)));
+    b.addEventListener('click', openSeasonSheet);
+    return b;
+  }
+  function snowChip() {
+    var b = el('button', 'bday-chip snow-chip' + (SNOW.on ? ' on' : ''));
+    b.type = 'button';
+    b.id = 'snowChip';
+    b.setAttribute('data-snow', '1');
+    b.setAttribute('aria-pressed', SNOW.on ? 'true' : 'false');
+    b.setAttribute('aria-label', '겨울 눈 내리기');
+    b.appendChild(el('span', 'sn-em', '❄️'));
+    b.appendChild(el('span', 'sn-lb', '눈'));
+    b.addEventListener('click', snowToggle);
+    return b;
+  }
+  function seasonDateText(date) {
+    var d = parseYMD(date);
+    if (!d) return date || '';
+    return (d.getMonth() + 1) + '.' + pad2(d.getDate()) + ' (' + DOW_KR[d.getDay()] + ')';
+  }
+  function openSeasonSheet() {
+    var body = $('#sheetBody');
+    body.textContent = '';
+    body.appendChild(el('h3', null, '🎄 다가오는 시즌 · 기념일'));
+    var list = el('ul', 'bucket-list season-list');
+    upcomingEvents().slice(0, 6).forEach(function (ev) {
+      var li = el('li', 'bucket-item');
+      li.appendChild(el('span', 'sd-em', ev.em));
+      li.appendChild(el('span', 't', ev.label + ' · ' + seasonDateText(ev.date)));
+      var right = el('span', 'sd-d' + (ev.days <= 1 ? ' soon' : ''),
+        ev.days === 0 ? '오늘!' : (ev.days === 1 ? '내일' : 'D-' + ev.days));
+      li.appendChild(right);
+      list.appendChild(li);
+    });
+    body.appendChild(list);
+    var note = el('p', null, '처음 만난 날 기준 기념일과, 해마다 돌아오는 시즌·생일을 가까운 순서로 모았어요.');
+    note.style.cssText = 'font-size:11.5px;color:#8d97a3;line-height:1.45;margin:10px 2px 4px';
+    body.appendChild(note);
+    openSheet();
+  }
+
   /* ══════════════ 렌더: 전체 ══════════════ */
   function renderAll() {
     updateFeedFilterLabels();
@@ -1051,6 +1344,13 @@
     names.appendChild(el('span', null, nickLine('b')));
     box.appendChild(names);
 
+    /* 🎄 가장 가까운 시즌·기념일 D-day + 🎂 생일 + ❄️ 눈 토글 (v58) — 카드 안 작은 칩 한 줄 */
+    var chips = el('div', 'bdays');
+    var sb = seasonBadge();
+    if (sb) chips.appendChild(sb);
+    birthdayChipEls().forEach(function (c) { chips.appendChild(c); });
+    chips.appendChild(snowChip());
+
     if (S.room && S.room.start_date) {
       var d = dayDiff(S.room.start_date, todayStr());
       var n = (d == null ? 0 : d + 1);
@@ -1059,6 +1359,7 @@
       big.appendChild(el('span', null, '째 함께하는 중'));
       box.appendChild(big);
       box.appendChild(el('div', 'cap', '처음 만난 날 ' + S.room.start_date.replace(/-/g, '.') + ' · D+' + n));
+      box.appendChild(chips);
       var eb = el('button', 'edit', '✏️ 처음 만난 날 바꾸기');
       eb.type = 'button';
       eb.addEventListener('click', openSettings);
@@ -1069,14 +1370,12 @@
       big2.appendChild(el('span', null, '를 채워볼까요?'));
       box.appendChild(big2);
       box.appendChild(el('div', 'cap', '우리가 처음 만난 날을 알려주면 함께한 날을 세어줄게요'));
+      box.appendChild(chips);
       var eb2 = el('button', 'edit', '📅 처음 만난 날 정하기');
       eb2.type = 'button';
       eb2.addEventListener('click', openSettings);
       box.appendChild(eb2);
     }
-    /* 🎂 서로의 다음 생일 D-day (v40) — 생년월일을 넣어 두면 늘 보인다 */
-    var bd = birthdayChips();
-    if (bd) box.appendChild(bd);
     card.appendChild(box);
 
     $('#stMsgs').textContent = String(S.msgs.length);
@@ -3840,6 +4139,24 @@
     rNote.style.cssText = 'font-size:11.5px;color:#8d97a3;line-height:1.45;margin:-6px 2px 12px';
     body.appendChild(rNote);
 
+    /* ❄️ 겨울 눈 내림 — 화면 위로 작은 눈송이 (v58) */
+    var fSnow = el('div', 'f snow-set');
+    var snowRow = el('div', 'snow-row');
+    snowRow.appendChild(el('span', 'snow-lb', '❄️ 겨울 눈 내리기'));
+    snowRow.appendChild(el('span', 'snow-state', SNOW.on ? '켜짐' : '꺼짐'));
+    var snowSw = el('button', 'snow-sw' + (SNOW.on ? ' on' : ''));
+    snowSw.type = 'button';
+    snowSw.setAttribute('data-snow', '1');
+    snowSw.setAttribute('aria-pressed', SNOW.on ? 'true' : 'false');
+    snowSw.setAttribute('aria-label', '겨울 눈 내리기');
+    snowSw.addEventListener('click', snowToggle);
+    snowRow.appendChild(snowSw);
+    fSnow.appendChild(snowRow);
+    var sNote = el('p', null, '켜 두면 화면 위로 작은 눈송이가 천천히 내려요(터치는 그대로). 12·1·2월에는 처음부터 조용히 내립니다.');
+    sNote.style.cssText = 'font-size:11.5px;color:#8d97a3;line-height:1.45;margin:7px 2px 0';
+    fSnow.appendChild(sNote);
+    body.appendChild(fSnow);
+
     var f2 = el('div', 'f');
     f2.appendChild(el('label', null, 'PIN (둘만 아는 4자리)'));
     var pin = el('input');
@@ -5653,6 +5970,21 @@
     renderPlanCalendar();
     renderPlanList();
     renderDiary();
+    renderDiarySeason();
+  }
+  /* 🎄 다이어리 상단 — 가장 가까운 시즌·기념일 칩 (v58) */
+  function renderDiarySeason() {
+    var box = $('#dySeason');
+    if (!box) return;
+    box.textContent = '';
+    var ev = upcomingEvents()[0];
+    if (!ev) return;
+    var chip = el('button', 'dy-season-chip' + (ev.days === 0 ? ' today' : ''),
+      seasonLabel(ev.em, ev.label, ev.days) + ' · ' + seasonDateText(ev.date));
+    chip.type = 'button';
+    chip.setAttribute('aria-label', '다가오는 시즌·기념일 보기');
+    chip.addEventListener('click', openSeasonSheet);
+    box.appendChild(chip);
   }
   function renderPlanCalendar() {
     var grid = $('#dyCalGrid');
@@ -6569,7 +6901,7 @@
     if (nb.days === 1) return '생일 내일!';
     return '생일 D-' + nb.days;
   }
-  function birthdayChips() {
+  function birthdayChipEls() {
     var rows = [];
     ['a', 'b'].forEach(function (side) {
       var b = birthOf(side);
@@ -6581,6 +6913,10 @@
       chip.title = nameOf(side) + ' 생일 ' + b.slice(5).replace('-', '.') + (nb ? ' · ' + nb.date.replace(/-/g, '.') : '');
       rows.push(chip);
     });
+    return rows;
+  }
+  function birthdayChips() {
+    var rows = birthdayChipEls();
     if (!rows.length) return null;
     var wrap = el('div', 'bdays');
     rows.forEach(function (r) { wrap.appendChild(r); });
@@ -9135,6 +9471,38 @@
     });
   }
 
+  /* 점검용 상태 노출 — 앱 동작에는 관여하지 않는다 (v58: ❄️ 눈·시즌 D-day) */
+  if (typeof window !== 'undefined') window.__snowState = function () {
+    var cv = document.getElementById('snow');
+    var cs = cv ? getComputedStyle(cv) : null;
+    return {
+      on: !!SNOW.on,
+      canvas: !!cv,
+      hidden: cv ? !!cv.hidden : true,
+      count: SNOW.flakes.length,
+      pointerEvents: cs ? cs.pointerEvents : null,
+      zIndex: cs ? cs.zIndex : null,
+      w: cv ? Math.round(cv.getBoundingClientRect().width) : 0,
+      h: cv ? Math.round(cv.getBoundingClientRect().height) : 0,
+      raf: SNOW.raf,
+      y0: SNOW.flakes[0] ? Math.round(SNOW.flakes[0].y * 10) / 10 : null,
+      pref: (function () { try { return localStorage.getItem(SNOW_KEY); } catch (e) { return null; } }()),
+      chip: !!document.getElementById('snowChip'),
+      chipOn: (function () { var c = document.getElementById('snowChip'); return !!(c && c.classList.contains('on')); })()
+    };
+  };
+  if (typeof window !== 'undefined') window.__seasonState = function () {
+    var chip = document.getElementById('seasonChip');
+    return {
+      text: chip ? String(chip.textContent || '').trim() : '',
+      badge: !!chip,
+      diary: (function () { var d = document.querySelector('#dySeason .dy-season-chip'); return d ? String(d.textContent || '').trim() : ''; })(),
+      events: upcomingEvents().slice(0, 6).map(function (e) {
+        return { label: e.label, date: e.date, days: e.days, kind: e.kind };
+      })
+    };
+  };
+
   /* 점검용 상태 노출 — 앱 동작에는 관여하지 않는다 (v57: ✨ 입력창 아래 자동 교정 칩 상태) */
   if (typeof window !== 'undefined') window.__spellState = function () {
     var chip = document.getElementById('spellChip');
@@ -9169,6 +9537,7 @@
     initMapZoom();
     bind();
     setupViewportFit();
+    snowInit();          /* ❄️ 겨울 눈 — 저장한 선택(없으면 12·1·2월이면 켜짐) */
     /* CDN이 조금 늦게 도착하는 경우 잠깐 기다린다 */
     for (var w = 0; w < 25 && !sb; w++) {
       await new Promise(function (r) { setTimeout(r, 200); });
