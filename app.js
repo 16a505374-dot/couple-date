@@ -1922,8 +1922,29 @@
   var lastBadgeApplied = -1;
 
   function appBadgeSupported() {
-    return typeof navigator !== 'undefined' &&
-      (typeof navigator.setAppBadge === 'function' || typeof navigator.clearAppBadge === 'function');
+    return (typeof navigator !== 'undefined' &&
+      (typeof navigator.setAppBadge === 'function' || typeof navigator.clearAppBadge === 'function')) ||
+      (typeof navigator !== 'undefined' && !!navigator.serviceWorker);
+  }
+  /* v55 — 창에서 navigator.setAppBadge 를 못 쓰거나 거절당하는 환경(일부 iOS)은
+     서비스워커에게 숫자를 맡긴다. sw.js 가 badge-set 을 받아 같은 카운터를 맞춘다. */
+  function postBadgeToSW(n) {
+    try {
+      if (typeof navigator === 'undefined' || !navigator.serviceWorker) return false;
+      var send = function (reg) {
+        var t = navigator.serviceWorker.controller || (reg && reg.active);
+        if (!t || !t.postMessage) return false;
+        t.postMessage({ type: 'badge-set', count: n });
+        return true;
+      };
+      if (send(navigator.serviceWorker)) return true;
+      var ready = navigator.serviceWorker.ready;
+      if (ready && ready.then) {
+        ready.then(function (reg) { send(reg); }).catch(function () {});
+        return true;
+      }
+    } catch (e) {}
+    return false;
   }
   /* sw.js 와 같은 캐시에 카운터를 적어 둔다 — 다음 push 가 이 숫자에 +1 */
   function badgeCacheWrite(n) {
@@ -1973,14 +1994,15 @@
     if (!appBadgeSupported()) return;
     try {
       if (n > 0) {
-        if (typeof navigator.setAppBadge !== 'function') return;
-        var p = navigator.setAppBadge(n);
-        if (p && p.catch) p.catch(function () {});
+        if (typeof navigator.setAppBadge === 'function') {
+          var p = navigator.setAppBadge(n);
+          if (p && p.catch) p.catch(function () { postBadgeToSW(n); });
+        } else postBadgeToSW(n);
       } else if (typeof navigator.clearAppBadge === 'function') {
         var p2 = navigator.clearAppBadge();
-        if (p2 && p2.catch) p2.catch(function () {});
-      }
-    } catch (e) {}
+        if (p2 && p2.catch) p2.catch(function () { postBadgeToSW(0); });
+      } else postBadgeToSW(0);
+    } catch (e) { postBadgeToSW(n); }
   }
 
   /* ── 읽음 표시 (카톡식 '1') ──
@@ -2174,6 +2196,9 @@
   function buildStickerTray() {
     var tray = $('#stickerTray');
     tray.textContent = '';
+    /* v55 — 맨 앞에 놓인 「토끼 & 흑곰」 스티커 팩 이름표 */
+    var pack = window.STICKER_PACK;
+    if (pack && pack.title) tray.appendChild(el('div', 'tray-sep', pack.title));
     (window.STICKER_LIST || []).forEach(function (pair) {
       var b = el('button');
       b.type = 'button';
@@ -2859,6 +2884,199 @@
     mapBuilt = true;
   }
 
+  /* ══════════ 🔍 지도 확대·이동 (v55) ══════════
+     지도 글씨가 작다 → 두 손가락 핀치, 확대 상태에서 한 손가락 드래그,
+     우측 상단 + / − / 1x 버튼으로 svg 를 CSS transform 으로 키우고 옮긴다.
+     1x 에서는 v54 처럼 제주 서귀포까지 한 화면에 다 들어온다. */
+  var MAP_Z_MIN = 1, MAP_Z_MAX = 3.2, MAP_Z_STEP = 1.35, MAP_DRAG_GO = 8;
+  var mapV = { z: 1, x: 0, y: 0, w: 0, h: 0, ox: 0, oy: 0, s: 1, suppressUntil: 0 };
+  var mapPtrs = {}, mapPinch = null, mapPan = null, mapWired = false;
+
+  function mapWrap() { return document.querySelector('.map-stage .map-wrap'); }
+
+  /* 지도 칸 실제 크기와, viewBox(560×830)가 들어앉은 자리(ox·oy·s)를 잰다.
+     지도 탭이 아직 화면에 없으면 크기가 0 이라 false 를 돌려주고 나중에 다시 잰다. */
+  function mapMeasure() {
+    var wrap = mapWrap();
+    if (!wrap || !window.KOREA_MAP) return false;
+    var w = wrap.clientWidth, h = wrap.clientHeight;
+    if (w < 40 || h < 40) return false;
+    var vw = KOREA_MAP.width, vh = KOREA_MAP.height;
+    var s = Math.min(w / vw, h / vh);
+    mapV.w = w; mapV.h = h; mapV.s = s;
+    mapV.ox = (w - vw * s) / 2;
+    mapV.oy = (h - vh * s) / 2;
+    return true;
+  }
+
+  /* 확대한 지도가 빈 화면으로 흘러가지 않게 이동 범위를 잡는다 —
+     지도가 화면보다 크면 끝을 붙이고, 작으면 가운데에 둔다 */
+  function mapClamp(z, x, y) {
+    var cw = KOREA_MAP.width * mapV.s * z, ch = KOREA_MAP.height * mapV.s * z;
+    var lx = x + z * mapV.ox, ly = y + z * mapV.oy;
+    if (cw >= mapV.w) lx = Math.min(0, Math.max(mapV.w - cw, lx));
+    else lx = (mapV.w - cw) / 2;
+    if (ch >= mapV.h) ly = Math.min(0, Math.max(mapV.h - ch, ly));
+    else ly = (mapV.h - ch) / 2;
+    return { x: lx - z * mapV.ox, y: ly - z * mapV.oy };
+  }
+
+  function mapButtons() {
+    var zin = $('#mapZoomIn'), zout = $('#mapZoomOut'), zr = $('#mapZoomReset');
+    var at1 = mapV.z <= MAP_Z_MIN + 0.001;
+    if (zr) zr.hidden = at1;
+    if (zout) zout.disabled = at1;
+    if (zin) zin.disabled = mapV.z >= MAP_Z_MAX - 0.001;
+    var stage = document.querySelector('.map-stage');
+    if (stage) stage.setAttribute('data-zoom', mapV.z.toFixed(2));
+  }
+
+  function mapApply() {
+    var svg = $('#koreaSvg');
+    if (!svg) return;
+    if (!mapV.w || !mapV.h) mapMeasure();
+    if (!mapV.w) return;
+    var c = mapClamp(mapV.z, mapV.x, mapV.y);
+    mapV.x = c.x; mapV.y = c.y;
+    svg.style.transform = 'translate(' + mapV.x.toFixed(2) + 'px,' + mapV.y.toFixed(2) + 'px) scale(' + mapV.z.toFixed(4) + ')';
+    mapButtons();
+  }
+
+  /* (cx, cy) 지도 칸 좌표에 있던 곳이 그 자리에 그대로 있도록 확대·축소한다 */
+  function mapZoomTo(z2, cx, cy) {
+    if (!mapV.w && !mapMeasure()) return;
+    z2 = Math.max(MAP_Z_MIN, Math.min(MAP_Z_MAX, z2));
+    if (typeof cx !== 'number' || typeof cy !== 'number') { cx = mapV.w / 2; cy = mapV.h / 2; }
+    var kx = (cx - mapV.x) / mapV.z, ky = (cy - mapV.y) / mapV.z;
+    mapV.z = z2;
+    mapV.x = cx - z2 * kx;
+    mapV.y = cy - z2 * ky;
+    mapApply();
+  }
+  function mapZoomBy(f) { mapZoomTo(mapV.z * f); }
+  function mapZoomReset() {
+    mapV.z = 1; mapV.x = 0; mapV.y = 0;
+    mapApply();
+  }
+  /* 방금 확대·이동 제스처였으면 도시 핀 톡으로 보지 않는다 (8px 넘게 움직였을 때) */
+  function mapGestureBusy() { return mapV.suppressUntil > Date.now(); }
+
+  function mapPoint(e) {
+    var wrap = mapWrap();
+    var r = wrap ? wrap.getBoundingClientRect() : { left: 0, top: 0 };
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+  function mapDist(a, b) { var dx = a.x - b.x, dy = a.y - b.y; return Math.sqrt(dx * dx + dy * dy); }
+  function mapMid(a, b) { return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
+  function mapPtrCount() { return Object.keys(mapPtrs).length; }
+  function mapHold(ms) { mapV.suppressUntil = Date.now() + ms; }
+
+  function mapDown(e) {
+    if (!mapWrap()) return;
+    if (!mapV.w) mapMeasure();
+    mapPtrs[e.pointerId] = mapPoint(e);
+    var n = mapPtrCount();
+    if (n >= 2) {
+      var ids = Object.keys(mapPtrs);
+      var a = mapPtrs[ids[0]], b = mapPtrs[ids[1]];
+      mapPan = null;
+      /* 두 손가락 — 처음 거리와 가운데 점을 기억해 두고 그 비율만큼 키운다 */
+      mapPinch = { d0: Math.max(1, mapDist(a, b)), z0: mapV.z, tx0: mapV.x, ty0: mapV.y, mid0: mapMid(a, b) };
+      mapHold(400);
+    } else if (n === 1) {
+      var p = mapPtrs[e.pointerId];
+      mapPinch = null;
+      mapPan = { x0: p.x, y0: p.y, tx0: mapV.x, ty0: mapV.y, moved: 0 };
+    }
+  }
+
+  function mapMove(e) {
+    if (!mapPtrs[e.pointerId]) return;
+    mapPtrs[e.pointerId] = mapPoint(e);
+    var n = mapPtrCount();
+    if (mapPinch && n >= 2) {
+      var ids = Object.keys(mapPtrs);
+      var a = mapPtrs[ids[0]], b = mapPtrs[ids[1]];
+      var d = Math.max(1, mapDist(a, b)), mid = mapMid(a, b);
+      var z2 = Math.max(MAP_Z_MIN, Math.min(MAP_Z_MAX, mapPinch.z0 * d / mapPinch.d0));
+      var kx = (mapPinch.mid0.x - mapPinch.tx0) / mapPinch.z0;
+      var ky = (mapPinch.mid0.y - mapPinch.ty0) / mapPinch.z0;
+      mapV.z = z2;
+      mapV.x = mid.x - z2 * kx;
+      mapV.y = mid.y - z2 * ky;
+      mapHold(400);
+      mapApply();
+      return;
+    }
+    if (mapPan && n === 1) {
+      var p = mapPtrs[e.pointerId];
+      var dx = p.x - mapPan.x0, dy = p.y - mapPan.y0;
+      var dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist > mapPan.moved) mapPan.moved = dist;
+      if (dist > MAP_DRAG_GO) mapHold(400);
+      /* 1x 에서는 드래그해도 지도를 옮기지 않는다 — 한눈에 보기 자리를 잃지 않게 */
+      if (mapV.z > MAP_Z_MIN + 0.001) {
+        mapV.x = mapPan.tx0 + dx;
+        mapV.y = mapPan.ty0 + dy;
+        mapApply();
+      }
+    }
+  }
+
+  function mapUp(e) {
+    if (!mapPtrs[e.pointerId]) return;
+    delete mapPtrs[e.pointerId];
+    var n = mapPtrCount();
+    if (mapPinch && n < 2) {
+      mapPinch = null;
+      mapHold(350);
+    }
+    if (n === 1) {
+      /* 핀치에서 손가락 하나를 떼면 남은 손가락으로 바로 드래그를 잇는다 */
+      var ids = Object.keys(mapPtrs);
+      var p = mapPtrs[ids[0]];
+      mapPan = { x0: p.x, y0: p.y, tx0: mapV.x, ty0: mapV.y, moved: 0 };
+    } else if (n === 0) {
+      if (mapPan && mapPan.moved > MAP_DRAG_GO) mapHold(350);
+      mapPan = null;
+    }
+    mapApply();
+  }
+
+  function initMapZoom() {
+    if (mapWired) return;
+    var wrap = mapWrap();
+    if (!wrap) return;
+    mapWired = true;
+    wrap.addEventListener('pointerdown', mapDown);
+    /* 손가락이 지도 밖으로 나가도 계속 따라오도록 move·up 은 창에서 받는다
+       (setPointerCapture 를 쓰면 도시 핀의 click 대상이 바뀌어 핀 톡이 죽는다) */
+    window.addEventListener('pointermove', mapMove);
+    window.addEventListener('pointerup', mapUp);
+    window.addEventListener('pointercancel', mapUp);
+    wrap.addEventListener('wheel', function (e) {
+      if (!mapV.w && !mapMeasure()) return;
+      e.preventDefault();
+      var pt = mapPoint(e);
+      mapZoomTo(mapV.z * Math.exp(-(e.deltaY || 0) * 0.0018), pt.x, pt.y);
+    }, { passive: false });
+    wrap.addEventListener('dblclick', function (e) {
+      if (e.target && e.target.closest && e.target.closest('.city')) return;
+      var pt = mapPoint(e);
+      if (mapV.z > MAP_Z_MIN + 0.001) mapZoomReset();
+      else mapZoomTo(mapV.z * 1.7, pt.x, pt.y);
+    });
+    var zin = $('#mapZoomIn'), zout = $('#mapZoomOut'), zr = $('#mapZoomReset');
+    if (zin) zin.addEventListener('click', function () { mapZoomBy(MAP_Z_STEP); });
+    if (zout) zout.addEventListener('click', function () { mapZoomBy(1 / MAP_Z_STEP); });
+    if (zr) zr.addEventListener('click', mapZoomReset);
+    window.addEventListener('resize', function () { if (mapMeasure()) mapApply(); });
+    window.addEventListener('orientationchange', function () { if (mapMeasure()) mapApply(); });
+    mapButtons();
+    /* 자체 점검용 — 배포 화면에는 영향이 없다 */
+    window.__mapZoom = function () { return { z: mapV.z, x: mapV.x, y: mapV.y, w: mapV.w, h: mapV.h }; };
+  }
+
   function mapRowOf(cityId) {
     for (var i = 0; i < S.mapRows.length; i++) {
       if (S.mapRows[i].city_id === cityId) return S.mapRows[i];
@@ -2911,6 +3129,9 @@
       chip.addEventListener('click', function () { openCitySheet(c); });
       chips.appendChild(chip);
     });
+    /* v55 — 지도 칸 크기가 잡힌 뒤 확대 상태를 다시 맞춘다 (탭을 열 때 크기가 0 이었다) */
+    mapMeasure();
+    mapApply();
     renderSlot();
     renderHome();
   }
@@ -3136,6 +3357,7 @@
   }
 
   function onCity(c) {
+    if (mapGestureBusy()) return;   /* v55 — 방금 확대·이동 제스처였으면 핀 톡으로 보지 않는다 */
     var row = mapRowOf(c.id);
     if (row && row.visited) { openCitySheet(c); return; }
     setVisited(c, true, null, '');
@@ -8755,6 +8977,7 @@
   /* ══════════════ 시작 ══════════════ */
   async function init() {
     buildStickerTray();
+    initMapZoom();
     bind();
     setupViewportFit();
     /* CDN이 조금 늦게 도착하는 경우 잠깐 기다린다 */

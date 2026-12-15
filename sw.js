@@ -1,8 +1,8 @@
 /* 우리 둘이 데이트 — 서비스워커
    같은 출처(GitHub Pages) 자원은 항상 네트워크 우선 → 새 버전이 바로 반영되고,
    오프라인일 때만 캐시를 쓴다. Supabase·CDN 등 외부 요청은 그대로 통과시킨다. */
-var CACHE = 'couple-date-v54';
-/* 홈 화면 아이콘 숫자 배지(v54) — 서비스워커에는 localStorage 가 없으므로
+var CACHE = 'couple-date-v55';
+/* 홈 화면 아이콘 숫자 배지(v55) — 서비스워커에는 localStorage 가 없으므로
    안 읽은 개수 카운터를 Cache Storage 에 적어 둔다. 앱(app.js)도 같은 캐시를
    읽고 써서, 앱을 열었을 때 실제 안 읽은 개수로 숫자를 맞춘다. */
 var BADGE_CACHE = 'couple-badge-v1';
@@ -59,37 +59,46 @@ self.addEventListener('fetch', function (e) {
   );
 });
 
-/* ══════════ 홈 화면 아이콘 숫자 배지 (v54) ══════════
+/* ══════════ 홈 화면 아이콘 숫자 배지 (v55) ══════════
    iOS 16.4+ / 안드로이드 크롬은 앱 아이콘에 빨간 숫자를 띄울 수 있다.
    앱이 꺼져 있어도 push 가 올 때마다 카운터를 +1 해서 숫자를 올리고,
    앱을 열면 app.js 가 실제 안 읽은 개수(톡 + 피드 새 글)로 다시 맞춘다. */
 function badgeSupported() {
   return !!badgeApi();
 }
-/* iOS 16.4 는 self.navigator.setAppBadge(WebKit 블로그 예제) 를,
-   그리스 계열은 self.registration.setAppBadge 를 쓴다 — 있는 쪽을 쓰고 없으면 건너뛴다 */
+/* v55 — WebKit 공식 예제가 쓰는 self.navigator.setAppBadge 를 먼저, 실패하거나 없으면
+   self.registration.setAppBadge 로 넘어간다. (일부 iOS 에서 registration 쪽이 조용히
+   무시되거나 navigator 쪽만 동작하는 경우가 있어 둘 다 시도한다.) */
 function badgeApi() {
   try {
-    if (typeof self.registration !== 'undefined' && self.registration &&
-        typeof self.registration.setAppBadge === 'function') {
-      return {
-        set: function (n) { return self.registration.setAppBadge(n); },
-        clear: function () {
-          return typeof self.registration.clearAppBadge === 'function'
-            ? self.registration.clearAppBadge() : self.registration.setAppBadge(0);
-        }
-      };
+    var nav = (typeof self.navigator !== 'undefined' && self.navigator) ? self.navigator : null;
+    var reg = (typeof self.registration !== 'undefined' && self.registration) ? self.registration : null;
+    var navOk = !!(nav && typeof nav.setAppBadge === 'function');
+    var regOk = !!(reg && typeof reg.setAppBadge === 'function');
+    if (!navOk && !regOk) return null;
+    function viaNav(n) {
+      if (n > 0) return nav.setAppBadge(n);
+      return typeof nav.clearAppBadge === 'function' ? nav.clearAppBadge() : nav.setAppBadge(0);
     }
-    if (typeof self.navigator !== 'undefined' && self.navigator &&
-        typeof self.navigator.setAppBadge === 'function') {
-      return {
-        set: function (n) { return self.navigator.setAppBadge(n); },
-        clear: function () {
-          return typeof self.navigator.clearAppBadge === 'function'
-            ? self.navigator.clearAppBadge() : self.navigator.setAppBadge(0);
-        }
-      };
+    function viaReg(n) {
+      if (n > 0) return reg.setAppBadge(n);
+      return typeof reg.clearAppBadge === 'function' ? reg.clearAppBadge() : reg.setAppBadge(0);
     }
+    /* promise 를 돌려주지 않는 구현도 있으니 반환값은 있는 경우에만 기다린다.
+       던지거나 거절(reject)하면 다음 방법으로 한 번 더 시도한다. */
+    function run(n, first, second) {
+      var out;
+      try { out = first(n); }
+      catch (err) { return second ? run(n, second, null) : Promise.resolve(); }
+      if (out && typeof out.catch === 'function') {
+        return out.catch(function () { return second ? run(n, second, null) : undefined; });
+      }
+      return Promise.resolve(out);
+    }
+    return {
+      set: function (n) { return run(n, navOk ? viaNav : viaReg, navOk && regOk ? viaReg : null); },
+      clear: function () { return run(0, navOk ? viaNav : viaReg, navOk && regOk ? viaReg : null); }
+    };
   } catch (err) {}
   return null;
 }
