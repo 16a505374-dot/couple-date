@@ -10,6 +10,8 @@
   var SB_URL = 'https://njydvqnzdfuecffandoj.supabase.co';
   var SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5qeWR2cW56ZGZ1ZWNmZmFuZG9qIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcyMjU5MzksImV4cCI6MjExMjgwMTkzOX0.FPFg3Aa5L7PxBHAjquo_qsVbaenABv91PKgBZBHADwE';
   var BUCKET = 'couple-photos';
+  /* v60 — 톡 목록을 한 번에 받는 개수 (최신 것부터). 500개를 넘겨도 새 톡이 밀리지 않는다. */
+  var MSG_FETCH = 500;
   var NS = 'http://www.w3.org/2000/svg';
   /* 톡에 남길 수 있는 공감 이모지 (말풍선을 톡 치면 이 바가 뜬다) */
   var REACTIONS = ['❤️', '🥰', '👍', '😂', '😮', '🥺'];
@@ -36,6 +38,7 @@
   var S = {
     room: null, code: '', pin: '', me: 'a', tab: 'home',
     msgs: [], feed: [], comments: [], bucket: [], mapRows: [], diaries: [], plans: [],
+    msgsLoaded: false,   /* v60 — 톡 목록을 한 번이라도 온전히 불러왔는지 (불러오기 전에는 절대 알림하지 않는다) */
     feedFilter: 'all', feedMode: 'photo', calY: 0, calM: 0, chan: null, booted: false, stickerOpen: false,
     dyY: 0, dyM: -1, dyDate: '', replyTo: null, spell: null
   };
@@ -386,6 +389,8 @@
     if (String(res.data.pin).trim() !== pin) return { ok: false, msg: 'PIN이 맞지 않아요' };
     S.room = res.data; S.code = code; S.pin = pin; S.me = (role === 'b' ? 'b' : 'a');
     S.replyTo = null;
+    S.msgsLoaded = false;      /* v60 — 이 방의 톡을 다시 불러올 때까지는 알림 금지 */
+    nfLoad();                  /* v60 — 기기에 저장해 둔 '이미 알림 낸 톡' 워터마크를 읽는다 */
     var chk = $('#chkAuto');
     saveSession(opts.auto ? true : (!chk || chk.checked));
     hideGate();
@@ -420,7 +425,10 @@
   async function loadAllOnce() {
     var code = S.code;
     var q = await Promise.all([
-      sb.from('couple_messages').select('*').eq('room_code', code).order('id', { ascending: true }).limit(500),
+      /* v60 — 예전에는 오래된 순(ascending) 500개를 받아, 톡이 500개를 넘으면
+         새 톡이 아예 안 불러와지고 폴링이 그 뒤 톡을 '새 톡'으로 착각했다.
+         최신 500개(내림차순)를 받아 뒤집는다. */
+      sb.from('couple_messages').select('*').eq('room_code', code).order('id', { ascending: false }).limit(MSG_FETCH),
       sb.from('couple_feed').select('*').eq('room_code', code).order('id', { ascending: false }).limit(120),
       sb.from('couple_comments').select('*').eq('room_code', code).order('id', { ascending: true }).limit(2000),
       sb.from('couple_bucket').select('*').eq('room_code', code).order('id', { ascending: true }),
@@ -428,7 +436,7 @@
       sb.from('couple_diaries').select('*').eq('room_code', code).order('id', { ascending: false }).limit(300),
       sb.from('couple_plans').select('*').eq('room_code', code).order('plan_date', { ascending: true }).order('id', { ascending: true }).limit(400)
     ]);
-    S.msgs = (q[0].data || []);
+    S.msgs = (q[0].data || []).slice().reverse();   /* 내림차순으로 받은 걸 다시 오래된 순으로 */
     S.feed = (q[1].data || []);
     S.comments = (q[2].data || []);
     S.bucket = (q[3].data || []);
@@ -440,6 +448,8 @@
     var errs = q.filter(function (r, i) { return r.error && i !== 5 && i !== 6; });
     if (errs.length) { throw new Error(errs[0].error.message || 'fetch failed'); }
     initFeedSeen();   /* v54 — 첫 실행에서 지난 사진이 배지로 뜨지 않게 */
+    S.msgsLoaded = true;
+    nfBase(S.msgs);   /* v60 — 방금 불러온 톡은 전부 '이미 본 것' — 예전 톡 알림 폭탄 방지 */
     renderAll();
   }
 
@@ -516,17 +526,109 @@
       });
     } catch (e) {}
   }
-  function notifyPartnerMsg(m) {
-    if (!m || m.sender === S.me || !isAlertOn()) return;
+  /* ══════════════ 알림 중복 방지 · 한 건으로 묶기 (v60) ══════════════
+     2026-12-15 20:55 제보: 은지님의 **예전 톡 여러 개**가 한꺼번에 잠금화면 알림으로 떴다.
+     원인 — 톡 목록(S.msgs)이 아직 비어 있는 순간(첫 로드 전 · 로드 실패)에
+     pollNewMsgs 가 마지막 id 를 0 으로 잡고 '가장 오래된 100개'를 새 톡으로 착각해
+     상대 톡 40건에 알림을 쐈다.
+     고침 — ① 기기에 '여기까지는 이미 본 톡' 워터마크(id)를 남기고 그보다 큰 id 만 알림,
+              ② 첫 로드에서는 알림 없이 지금 있는 톡을 기준선으로만 잡고,
+              ③ 톡 목록을 다 불러오기 전에는 폴링 자체를 하지 않고,
+              ④ 0.3초 안에 온 여러 건은 알림 1건(최신 톡 + 외 N건)으로 묶어 띄운다. */
+  var NF = { wm: 0, ids: {}, order: [], pending: [], timer: null, shown: 0, loaded: false };
+  var NF_TAG = 'couple-chat';   /* 잠금화면에서 같은 칸을 덮어쓰는 tag (sw.js 의 push 와 같은 값) */
+  var NF_MAX_AGE = 60 * 60 * 1000;   /* 1시간보다 오래 전에 쓰인 톡은 알림하지 않는다(시계 오차 감안) */
+  function nfKey() { return 'cd_nf_' + S.code + '_' + S.me; }
+  function nfLoad() {
+    NF.wm = 0; NF.ids = {}; NF.order = []; NF.pending = []; NF.timer = null; NF.shown = 0; NF.loaded = true;
+    try {
+      var j = JSON.parse(localStorage.getItem(nfKey()) || 'null');
+      if (j) {
+        NF.wm = Number(j.wm) || 0;
+        (j.ids || []).forEach(function (id) {
+          id = Number(id);
+          if (id > 0) { NF.ids[id] = true; NF.order.push(id); }
+        });
+      }
+    } catch (e) {}
+    /* v59 까지는 '읽음 위치'(cd_seen_*)만 남겼다 — 첫 업데이트 직후에도 그 값을
+       워터마크로 써서 이미 읽은 톡이 알림으로 되살아나지 않게 한다 */
+    try { var seen = getSeenId(); if (seen > NF.wm) NF.wm = seen; } catch (e) {}
+  }
+  function nfSave() {
+    try { localStorage.setItem(nfKey(), JSON.stringify({ wm: NF.wm, ids: NF.order.slice(-300) })); } catch (e) {}
+  }
+  /* 첫 로드 — 방금 불러온 톡은 전부 '이미 본 것'. 알림은 한 건도 띄우지 않는다. */
+  function nfBase(msgs) {
+    var max = NF.wm;
+    (msgs || []).forEach(function (m) { var id = Number(m && m.id) || 0; if (id > max) max = id; });
+    if (max > NF.wm) NF.wm = max;
+    nfSave();
+  }
+  /* 이 톡에 알림을 띄워야 하나? — 띄우기로 했으면 바로 '알림함'으로 기록한다 */
+  function nfAccept(m) {
+    if (!m || m.sender === S.me) return false;
+    var id = Number(m.id) || 0;
+    if (id <= 0) return false;
+    if (NF.ids[id]) return false;                 /* 이미 알림을 띄운 톡 */
+    if (id <= NF.wm) return false;                /* 이미 불러온/읽은 톡 — 예전 톡 폭탄의 핵심 방어 */
+    var t = new Date(m && m.created_at).getTime();
+    if (isFinite(t) && (Date.now() - t) > NF_MAX_AGE) return false;   /* 한참 전 톡은 조용히 */
+    NF.ids[id] = true;
+    NF.order.push(id);
+    if (NF.order.length > 400) { var old = NF.order.splice(0, NF.order.length - 300); old.forEach(function (x) { delete NF.ids[x]; }); }
+    if (id > NF.wm) NF.wm = id;
+    nfSave();
+    return true;
+  }
+  function nfPreview(m) {
+    if (!m) return '';
+    if (m.kind === 'sticker') return '귀여운 이모티콘을 보냈어요';
+    if (m.kind === 'photo') return '사진을 보냈어요 📷';
+    return String(m.text || '');
+  }
+  /* 0.3초 동안 들어온 알림을 모아 한 건으로 띄운다 (여러 개가 폭탄처럼 쌓이지 않게) */
+  function nfQueue(m) {
+    NF.pending.push(m);
+    if (NF.timer) return;
+    NF.timer = setTimeout(nfFlush, 320);
+  }
+  function nfFlush() {
+    if (NF.timer) { clearTimeout(NF.timer); NF.timer = null; }
+    var list = NF.pending;
+    NF.pending = [];
+    if (!list.length) return;
+    var latest = list[list.length - 1];
+    var extra = list.length - 1;
+    var body = nfPreview(latest) + (extra > 0 ? ' · 외 ' + extra + '건' : '');
     playChime();
     try { if (navigator.vibrate) navigator.vibrate([70, 40, 70]); } catch (e) {}
-    var preview = m.kind === 'sticker' ? '귀여운 이모티콘을 보냈어요' : (m.kind === 'photo' ? '사진을 보냈어요 📷' : (m.text || ''));
-    if (S.tab !== 'chat') toast('💬 ' + nameOf(m.sender) + ': ' + preview.slice(0, 28));
-    if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
-      try {
-        new Notification(nameOf(m.sender) + ' · 토끼와 흑곰', { body: preview, icon: 'icon-192.png', tag: 'cd-chat' });
-      } catch (e) {}
-    }
+    if (S.tab !== 'chat' || document.hidden) toast('💬 ' + nameOf(latest.sender) + ': ' + body.slice(0, 34));
+    if (!document.hidden) return;                  /* 앱을 보고 있으면 소리·토스트만 */
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    var title = nameOf(latest.sender) + ' · 토끼와 흑곰';
+    var opts = {
+      body: body, icon: 'icon-192.png', badge: 'icon-192.png',
+      tag: NF_TAG, renotify: true, data: { url: './' }
+    };
+    NF.shown++;
+    function fallback() { try { new Notification(title, opts); } catch (e) {} }
+    /* 서비스워커의 showNotification 을 쓰면 같은 tag 로 한 칸을 덮어쓴다(iOS 는 new Notification 의 tag 를 무시) */
+    try {
+      if (navigator.serviceWorker && navigator.serviceWorker.ready && navigator.serviceWorker.ready.then) {
+        navigator.serviceWorker.ready.then(function (reg) {
+          if (reg && typeof reg.showNotification === 'function') return reg.showNotification(title, opts);
+          fallback();
+        }).catch(fallback);
+        return;
+      }
+    } catch (e) {}
+    fallback();
+  }
+  function notifyPartnerMsg(m) {
+    if (!m || m.sender === S.me || !isAlertOn()) return;
+    if (!nfAccept(m)) return;      /* 이미 본 톡 · 예전 톡 · 이미 알림 낸 톡은 조용히 넘어간다 */
+    nfQueue(m);
   }
 
   /* ══════════════ 웹 푸시 (아이폰 잠금화면 알림) ══════════════ */
@@ -618,6 +720,10 @@
   }
   async function pollNewMsgs() {
     if (!sb || !S.code) return;
+    /* v60 — 톡 목록을 아직 한 번도 다 불러오지 못했다면 새 톡을 찾지 않고,
+       최신 톡을 다시 받아 조용히 기준선만 잡는다.
+       (예전에는 이 순간 마지막 id 가 0 이라 '가장 오래된 100개'를 새 톡으로 착각했다) */
+    if (!S.msgsLoaded) { refetchMsgs('recover'); return; }
     pollTick++;
     if (pollTick % 3 === 0) {
       refreshLastRead();
@@ -706,9 +812,19 @@
   }
   async function refetchMsgs(reason, _unused) {
     var prev = S.msgs.slice();
-    var r = await sb.from('couple_messages').select('*').eq('room_code', S.code).order('id', { ascending: true }).limit(500);
+    /* v60 — 최신 것부터 받아 뒤집는다(오래된 500개를 받으면 500개를 넘길 때 새 톡이 밀린다) */
+    var r = await sb.from('couple_messages').select('*').eq('room_code', S.code).order('id', { ascending: false }).limit(MSG_FETCH);
     if (r.error) return;
-    var next = r.data || [];
+    var next = (r.data || []).slice().reverse();
+    if (!S.msgsLoaded) {   /* 첫 로드가 실패했던 경우 — 알림 없이 기준선만 잡고 화면을 맞춘다 */
+      S.msgs = next;
+      S.msgsLoaded = true;
+      nfBase(next);
+      renderChat(false);
+      renderHome();
+      updateChatBadge();
+      return;
+    }
     var justMe = (Date.now() - (S.justActedAt || 0)) < 2500;
     if (!justMe && prev.length) {
       var prevMap = {};
@@ -9524,6 +9640,18 @@
   /* 점검용 상태 노출 — 앱 동작에는 관여하지 않는다 (보드·폭탄·복권 상태를 밖에서 확인할 때만) */
   if (typeof window !== 'undefined') window.__CD = Object.assign(window.__CD || {}, {
     snd: SND, G: G, paint: gPaint, lot: LOT,
+    /* v60 점검용 — 알림 워터마크·이번 세션에 띄운 알림 수·대기 중인 묵음 (동작에는 관여하지 않는다) */
+    nf: {
+      watermark: function () { return NF.wm; },
+      notified: function () { return NF.shown; },
+      pending: function () { return NF.pending.length; },
+      flush: nfFlush,
+      accept: nfAccept,
+      base: nfBase,
+      notify: notifyPartnerMsg,
+      poll: pollNewMsgs,
+      state: function () { return { wm: NF.wm, ids: NF.order.slice(), shown: NF.shown, loaded: S.msgsLoaded }; }
+    },
     lotApi: {
       pct: lotPct, cellPct: lotCellPct, pairPct: lotPairPct, sync: lotSync,
       deal: lotDeal, reveal: lotReveal, sweep: lotSweepAll, mark: lotMarkLine,

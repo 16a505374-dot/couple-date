@@ -1,7 +1,7 @@
 /* 우리 둘이 데이트 — 서비스워커
    같은 출처(GitHub Pages) 자원은 항상 네트워크 우선 → 새 버전이 바로 반영되고,
    오프라인일 때만 캐시를 쓴다. Supabase·CDN 등 외부 요청은 그대로 통과시킨다. */
-var CACHE = 'couple-date-v59';
+var CACHE = 'couple-date-v60';
 /* 홈 화면 아이콘 숫자 배지(v55) — 서비스워커에는 localStorage 가 없으므로
    안 읽은 개수 카운터를 Cache Storage 에 적어 둔다. 앱(app.js)도 같은 캐시를
    읽고 써서, 앱을 열었을 때 실제 안 읽은 개수로 숫자를 맞춘다. */
@@ -140,6 +140,7 @@ function badgeQueued(fn) {
 }
 
 /* ══════════ 잠금화면 푸시 알림 ══════════ */
+var lastPush = { tag: '', at: 0 };
 self.addEventListener('push', function (e) {
   var data = {};
   try {
@@ -148,12 +149,19 @@ self.addEventListener('push', function (e) {
     try { data = { body: e.data ? e.data.text() : '' }; } catch (err2) { data = {}; }
   }
   var title = data.title || '토끼와 흑곰';
+  /* v60 — tag 로 항상 같은 칸을 덮어쓴다(잠금화면에 알림이 쌓이지 않게).
+     같은 tag 의 푸시가 3초 안에 또 오면 renotify 를 끄서, 연달아 온 톡이
+     진동·소리를 여러 번 울리지 않고 내용만 갱신되게 한다. */
+  var tag = data.tag || 'couple-chat';
+  var now = Date.now();
+  var burst = (lastPush.tag === tag) && (now - lastPush.at < 3000);
+  lastPush = { tag: tag, at: now };
   var options = {
     body: data.body || '새로운 톡이 도착했어요',
     icon: 'icon-192.png',
     badge: 'icon-192.png',
-    tag: data.tag || 'couple-chat',
-    renotify: true,
+    tag: tag,
+    renotify: !burst,
     data: { url: data.url || './' }
   };
   /* 보낸 쪽이 개수를 알려 주면(badge_count) 그 값을, 아니면 지금까지 쌓인 숫자에 +1 */
