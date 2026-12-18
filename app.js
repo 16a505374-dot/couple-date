@@ -334,24 +334,91 @@
     return box;
   }
 
-  /* ══════════════ 입장 ══════════════ */
-  function showGate(msg) {
+  /* ══════════════ 입장 (v63 — 새 방 만들기 · 기존 방은 두 사람 이름 불러오기) ══════════════
+     · 처음 켠 사용자: 「새 커플 방 만들기」에서 내 이름·상대 이름·방 코드·PIN·처음 만난 날을
+       직접 적어 couple_rooms 에 방을 만들고 바로 들어간다 (기본 이름 유진/은지 없음).
+     · 기존 방: 방 코드·PIN 을 넣으면 그 방의 실제 두 사람 이름(nick_a/nick_b)을 읽어와
+       「나는 누구?」 버튼에 보여 주고, 본인을 골라야 들어간다.
+     · 저장된 자동로그인(쿠키·링크 ?room=..&pin=..&me=a/b)은 예전처럼 곧바로 들어간다. */
+  var GATE = { mode: 'create', room: null, roleChosen: false, lookupSeq: 0, lookupTimer: null, busy: false };
+
+  function gateSetMode(mode, opts) {
+    opts = opts || {};
+    GATE.mode = mode === 'enter' ? 'enter' : 'create';
+    var isCreate = GATE.mode === 'create';
+    var tc = $('#gateTabCreate'), te = $('#gateTabEnter');
+    if (tc) { tc.classList.toggle('on', isCreate); tc.setAttribute('aria-selected', isCreate ? 'true' : 'false'); }
+    if (te) { te.classList.toggle('on', !isCreate); te.setAttribute('aria-selected', !isCreate ? 'true' : 'false'); }
+    var fc = $('#gateCreateForm'), fe = $('#gateEnterForm');
+    if (fc) fc.hidden = !isCreate;
+    if (fe) fe.hidden = isCreate;
+    var sub = $('#gateSub');
+    if (sub) sub.innerHTML = isCreate ? '둘만의 방을 만들고<br>서로의 이름을 정해 보세요' : '우리 방 코드와 PIN만 알면<br>둘만의 공간이 열려요';
+    if (opts.keepErr !== true) $('#gateErr').textContent = '';
+    if (isCreate) {
+      if (opts.focus !== false) setTimeout(function () { var n = $('#crMyName'); if (n && !n.value) n.focus(); }, 220);
+    } else {
+      gateLookup();
+      if (opts.focus !== false) setTimeout(function () {
+        var roomEl = $('#inRoom'), pinEl = $('#inPin');
+        if (roomEl && !roomEl.value) roomEl.focus();
+        else if (pinEl && !pinEl.value) pinEl.focus();
+      }, 220);
+    }
+  }
+
+  function gateRoleParts(room, side) {
+    var raw = room ? (side === 'a' ? room.nick_a : room.nick_b) : '';
+    var p = splitNick(raw || '');
+    return {
+      name: p.name || (side === 'a' ? '나' : '상대방'),
+      emoji: p.emoji || defaultEmoji(side)
+    };
+  }
+
+  function renderGateRoles(room, keepChoice) {
+    var pa = gateRoleParts(room, 'a'), pb = gateRoleParts(room, 'b');
+    var ra = $('#roleAName'), rb = $('#roleBName'), ea = $('#roleAEm'), eb = $('#roleBEm');
+    if (ra) ra.textContent = pa.name;
+    if (rb) rb.textContent = pb.name;
+    if (ea) ea.textContent = pa.emoji;
+    if (eb) eb.textContent = pb.emoji;
+    var hint = $('#roleHint');
+    if (hint) {
+      hint.classList.toggle('ok', !!room);
+      hint.textContent = room ? '두 사람의 이름을 불러왔어요 — 본인 이름을 눌러 주세요' : '방 코드와 PIN을 입력하면 두 사람의 이름을 불러와요';
+    }
+    if (!keepChoice) {
+      GATE.roleChosen = false;
+      var a = $('#roleA'), b = $('#roleB');
+      if (a) a.classList.remove('on');
+      if (b) b.classList.remove('on');
+    }
+  }
+
+  function showGate(msg, opts) {
+    opts = opts || {};
     $('#gate').hidden = false;
     $('#hdr').hidden = true;
     $('#views').hidden = true;
     $('#nav').hidden = true;
-    $('#gateErr').textContent = msg || '';
     var s = loadSession();
     var roomEl = $('#inRoom'), pinEl = $('#inPin');
     if (roomEl && !roomEl.value) roomEl.value = s.code || '';
     if (pinEl && !pinEl.value) pinEl.value = s.pin || '';
-    setGateRole(s.me || S.me || 'a');
-    setGateRoleLabels(null);
-    gateLookupRoom();     /* 저장된 방 코드가 있으면 그 방의 이름을 버튼에 보여 준다 */
-    /* 방 코드·PIN 이 이미 채워져 있으면 키보드를 올리지 않는다 (아이패드에서 화면을 가리지 않게) */
-    if (!(roomEl && roomEl.value && pinEl && pinEl.value)) {
-      setTimeout(function () { var n = $('#inPin'); if (n && !n.value) n.focus(); }, 250);
+    var hasSaved = !!(roomEl && roomEl.value && pinEl && pinEl.value);
+    GATE.room = null;
+    GATE.roleChosen = false;
+    renderGateRoles(null, false);
+    if (hasSaved) {
+      /* 자동로그인이 안 돼 입장 화면으로 돌아온 경우 — 저장된 사람으로 미리 골라 둔다 */
+      GATE.roleChosen = true;
+      setGateRole(s.me || S.me || 'a');
     }
+    gateSetMode(opts.mode || (hasSaved ? 'enter' : 'create'), { keepErr: true, focus: !hasSaved });
+    $('#gateErr').textContent = msg || '';
+    /* 방 코드·PIN 이 이미 채워져 있으면 키보드를 올리지 않는다 (아이패드에서 화면을 가리지 않게) */
+    if (hasSaved) setTimeout(function () { var n = $('#inPin'); if (n && n.value) n.blur(); }, 60);
   }
   function hideGate() {
     $('#gate').hidden = true;
@@ -360,62 +427,14 @@
     $('#views').hidden = false;
     $('#nav').hidden = false;
   }
-  function setGateRole(role) {
+  function setGateRole(role, opts) {
     S.me = role === 'b' ? 'b' : 'a';
-    $('#roleA').classList.toggle('on', S.me === 'a');
-    $('#roleB').classList.toggle('on', S.me === 'b');
+    if (!(opts && opts.soft)) GATE.roleChosen = true;
+    var a = $('#roleA'), b = $('#roleB');
+    if (a) a.classList.toggle('on', !!GATE.roleChosen && S.me === 'a');
+    if (b) b.classList.toggle('on', !!GATE.roleChosen && S.me === 'b');
   }
-  /* ── 입장 화면 '나는 누구?' 버튼 이름 (v63) ──
-     기본은 방과 상관없는 캐릭터 이름(🐻 흑곰 / 🐰 토끼)이라 다른 사람도 그대로 쓸 수 있다.
-     방 코드를 넣으면 그 방의 이름(nick_a · nick_b)만 골라 읽어 와 버튼에 보여 준다.
-     · 읽는 컬럼은 nick_a, nick_b 뿐이다 (PIN·다른 방 내용은 읽지 않는다)
-     · enterRoom 이 couple_rooms 를 방 코드로 읽는 것과 같은 anon 읽기 경로를 쓴다.
-       RLS 가 막거나 방이 없으면 조용히 기본 캐릭터 이름을 유지한다.
-     · PIN 확인은 enterRoom 에서만 한다 — 여기서는 이름만 보여 줄 뿐 입장하지 않는다. */
-  var GATE_ROLES = {
-    a: { em: '🐻', name: '흑곰' },
-    b: { em: '🐰', name: '토끼' }
-  };
-  function setGateRoleLabels(room) {
-    ['a', 'b'].forEach(function (side) {
-      var btn = $(side === 'a' ? '#roleA' : '#roleB');
-      if (!btn) return;
-      var emEl = btn.querySelector('.em');
-      var nmEl = $(side === 'a' ? '#roleAName' : '#roleBName');
-      var em = GATE_ROLES[side].em, nm = GATE_ROLES[side].name;
-      if (room) {
-        var raw = String((side === 'a' ? room.nick_a : room.nick_b) || '').trim();
-        var p = raw ? splitNick(raw) : null;
-        /* 이름을 안 넣어 생긴 기본값('나'/'자기')은 캐릭터 이름을 그대로 둔다 */
-        if (p && p.name && p.name !== '나' && p.name !== '자기') {
-          nm = p.name;
-          if (p.emoji) em = p.emoji;
-        }
-      }
-      if (emEl) emEl.textContent = em;
-      if (nmEl) nmEl.textContent = nm;
-    });
-  }
-  var gateLookupSeq = 0, gateLookupTimer = null;
-  function gateLookupRoom() {
-    clearTimeout(gateLookupTimer);
-    var gate = $('#gate'), roomEl = $('#inRoom');
-    if (!gate || gate.hidden) return;
-    var code = String((roomEl && roomEl.value) || '').trim().toLowerCase();
-    var seq = ++gateLookupSeq;
-    if (!code || !sb || !/^[a-z0-9-]{1,32}$/.test(code)) { setGateRoleLabels(null); return; }
-    sb.from('couple_rooms').select('nick_a,nick_b').eq('room_code', code).maybeSingle().then(function (r) {
-      if (seq !== gateLookupSeq || !gate || gate.hidden) return;   /* 그사이 코드가 바뀌었거나 이미 입장 */
-      setGateRoleLabels(r && !r.error && r.data ? r.data : null);
-    }, function () {
-      if (seq === gateLookupSeq && gate && !gate.hidden) setGateRoleLabels(null);
-    });
-  }
-  function scheduleGateLookup(delay) {
-    clearTimeout(gateLookupTimer);
-    gateLookupTimer = setTimeout(gateLookupRoom, delay == null ? 350 : delay);
-  }
-  /* 방 코드·PIN 이 이미 채워져 있으면 '나' 버튼 한 번으로 바로 들어간다
+  /* 방 코드·PIN 이 이미 채워져 있으면 이름을 누르는 한 번으로 바로 들어간다
      (은지님이 아이패드에서 들어올 때 주소를 외울 필요가 없게) */
   var gateQuickAt = 0;
   function gateQuickEnter() {
@@ -426,6 +445,121 @@
     if (Date.now() - gateQuickAt < 1500) return;
     gateQuickAt = Date.now();
     setTimeout(function () { if (!$('#gate').hidden && !btn.disabled) btn.click(); }, 160);
+  }
+
+  /* 방 코드·PIN 으로 방을 확인한다 — 있으면 그 방의 실제 두 사람 이름을 돌려준다 */
+  async function gateFetchRoom(code, pin) {
+    code = (code || '').trim().toLowerCase();
+    pin = String(pin || '').trim();
+    if (!code) return { ok: false, msg: '방 코드를 입력해 주세요' };
+    if (!pin) return { ok: false, msg: 'PIN을 입력해 주세요' };
+    if (!sb) return { ok: false, msg: '네트워크 연결을 확인해 주세요 (앱 로딩 실패)' };
+    var res;
+    try {
+      res = await sb.from('couple_rooms').select('*').eq('room_code', code).maybeSingle();
+    } catch (e) {
+      return { ok: false, msg: '연결 오류: ' + (e && e.message ? e.message : e) };
+    }
+    if (res.error) return { ok: false, msg: '연결 오류: ' + res.error.message };
+    if (!res.data) return { ok: false, msg: '「' + code + '」 방이 없어요. 코드를 확인하거나 새로 만들어 주세요' };
+    if (String(res.data.pin).trim() !== pin) return { ok: false, msg: 'PIN이 맞지 않아요' };
+    return { ok: true, room: res.data, code: code, pin: pin };
+  }
+
+  /* 「기존 방 들어가기」 — 입력이 멈추면 방을 확인해 두 사람 이름을 버튼에 채운다 */
+  function gateLookup() {
+    if (GATE.mode !== 'enter') return;
+    $('#gateErr').textContent = '';      /* 입력을 고치면 예전 오류 문구는 지운다 */
+    var code = (($('#inRoom') && $('#inRoom').value) || '').trim();
+    var pin = (($('#inPin') && $('#inPin').value) || '').trim();
+    clearTimeout(GATE.lookupTimer);
+    GATE.lookupSeq++;
+    if (!code || !pin) {
+      GATE.room = null;
+      renderGateRoles(null, false);
+      return;
+    }
+    var seq = GATE.lookupSeq;
+    GATE.lookupTimer = setTimeout(async function () {
+      var vr = await gateFetchRoom(code, pin);
+      if (seq !== GATE.lookupSeq || GATE.mode !== 'enter') return;   /* 그사이 입력이 바뀌었으면 버린다 */
+      if (!vr.ok) {
+        GATE.room = null;
+        renderGateRoles(null, GATE.roleChosen);
+        return;
+      }
+      GATE.room = vr.room;
+      renderGateRoles(vr.room, GATE.roleChosen);
+      if (GATE.roleChosen) setGateRole(S.me);
+    }, 320);
+  }
+
+  async function gateSubmitEnter(e) {
+    if (e) e.preventDefault();
+    var btn = $('#btnEnter');
+    if (btn.disabled) return;
+    var code = $('#inRoom').value, pin = $('#inPin').value;
+    $('#gateErr').textContent = '';
+    btn.disabled = true; btn.textContent = '확인 중…';
+    try {
+      var vr = await gateFetchRoom(code, pin);
+      if (!vr.ok) { $('#gateErr').textContent = vr.msg; return; }
+      GATE.room = vr.room;
+      if (!GATE.roleChosen) {
+        /* 두 사람 이름을 먼저 보여 주고 본인을 고르게 한다 (엉뚱한 사람으로 들어가지 않게) */
+        renderGateRoles(vr.room, false);
+        $('#gateErr').textContent = '본인 이름을 눌러 주세요';
+        return;
+      }
+      renderGateRoles(vr.room, true);
+      setGateRole(S.me);
+      btn.textContent = '들어가는 중…';
+      var res = await enterRoom(code, pin, S.me);
+      if (!res.ok) $('#gateErr').textContent = res.msg;
+    } catch (err) {
+      $('#gateErr').textContent = '연결 오류: ' + (err && err.message ? err.message : err);
+    } finally {
+      btn.disabled = false; btn.textContent = '들어가기';
+    }
+  }
+
+  async function gateSubmitCreate(e) {
+    if (e) e.preventDefault();
+    if (GATE.busy) return;
+    var btn = $('#btnGateCreate');
+    var myName = ($('#crMyName').value || '').trim();
+    var ptName = ($('#crPartnerName').value || '').trim();
+    var c = ($('#crRoom').value || '').trim().toLowerCase();
+    var p = ($('#crPin').value || '').trim();
+    var sd = ($('#crStart').value || '').trim();
+    $('#gateErr').textContent = '';
+    if (!myName) { $('#gateErr').textContent = '내 이름을 입력해 주세요'; $('#crMyName').focus(); return; }
+    if (!ptName) { $('#gateErr').textContent = '상대방 이름을 입력해 주세요'; $('#crPartnerName').focus(); return; }
+    if (myName === ptName) { $('#gateErr').textContent = '두 사람이 서로 다른 이름으로 적어 주세요'; $('#crPartnerName').focus(); return; }
+    if (!/^[a-z0-9-]{3,32}$/.test(c)) { $('#gateErr').textContent = '방 코드는 영문 소문자·숫자·- 로 3~32자예요'; $('#crRoom').focus(); return; }
+    if (!/^\d{4}$/.test(p)) { $('#gateErr').textContent = 'PIN은 숫자 4자리로 정해 주세요'; $('#crPin').focus(); return; }
+    if (!sb) { $('#gateErr').textContent = '네트워크 연결을 확인해 주세요 (앱 로딩 실패)'; return; }
+    GATE.busy = true;
+    btn.disabled = true; btn.textContent = '방을 만드는 중…';
+    try {
+      var exists = await sb.from('couple_rooms').select('room_code').eq('room_code', c).maybeSingle();
+      if (exists.error) throw new Error(exists.error.message);
+      if (exists.data) { $('#gateErr').textContent = '이미 있는 방 코드예요 — 다른 코드로 정해 주세요'; $('#crRoom').focus(); return; }
+      var r = await sb.from('couple_rooms').insert({
+        room_code: c, pin: p,
+        nick_a: myName, nick_b: ptName,
+        start_date: sd || '', last_period: '', cycle_len: 28, period_len: 5
+      });
+      if (r.error) throw new Error(r.error.message);
+      setGateRole('a');
+      var res = await enterRoom(c, p, 'a', { auto: true, welcome: '우리 방이 만들어졌어요 💕' });
+      if (!res.ok) showGate(res.msg, { mode: 'enter' });
+    } catch (err) {
+      $('#gateErr').textContent = '만들기 실패: ' + (err && err.message ? err.message : err);
+    } finally {
+      GATE.busy = false;
+      btn.disabled = false; btn.textContent = '우리 방 만들고 시작하기';
+    }
   }
 
   async function enterRoom(code, pin, role, opts) {
@@ -458,7 +592,8 @@
         toast('🔔 잠금화면 알림을 받으려면 오른쪽 🔔 을 한 번 눌러 주세요');
       }, 2600);
     }
-    if (S.room.start_date) toast('다시 만나서 반가워요 💕');
+    if (opts.welcome) toast(opts.welcome);
+    else if (S.room.start_date) toast('다시 만나서 반가워요 💕');
     return { ok: true };
   }
 
@@ -1276,7 +1411,8 @@
     $('#hEmoji').textContent = S.tab === 'home' ? (emojiOf('a') + emojiOf('b')) : (TAB_META[S.tab] || TAB_META.home).em;
     $('#hTitle').textContent = S.tab === 'chat' ? (nameOf(partnerSide()) + '와의 톡') : (TAB_META[S.tab] || TAB_META.home).title;
     updateHeaderPill();
-    setGateRoleLabels(S.room);
+    /* 입장 화면이 열려 있을 때만(방 밖) 두 사람 이름을 그대로 — 안에 있을 때는 가려져 있다 */
+    if (!$('#gate').hidden && S.room) renderGateRoles(S.room, GATE.roleChosen);
   }
 
   /* ══════════════ ☀️ 우리 동네 실시간 날씨 (v42 · Open-Meteo 무료 API) ══════════════ */
@@ -4754,86 +4890,6 @@
     openSheet();
   }
 
-  function openCreateSheet() {
-    var body = $('#sheetBody');
-    body.textContent = '';
-    body.appendChild(el('h3', null, '💕 우리 방 새로 만들기'));
-    var hint = el('p', null, '방 코드와 PIN은 둘만 알면 돼요. 만든 뒤 자기에게 링크와 PIN을 알려주세요.');
-    hint.style.cssText = 'font-size:12.5px;color:#6b7684;line-height:1.5;margin:-4px 0 14px';
-    body.appendChild(hint);
-
-    var f1 = el('div', 'f');
-    f1.appendChild(el('label', null, '방 코드 (영문·숫자·- )'));
-    var code = el('input');
-    code.placeholder = '예: our-room';
-    code.autocapitalize = 'off';
-    f1.appendChild(code);
-    body.appendChild(f1);
-
-    var f2 = el('div', 'f');
-    f2.appendChild(el('label', null, 'PIN (숫자 4자리)'));
-    var pin = el('input');
-    pin.inputMode = 'numeric';
-    pin.maxLength = 8;
-    pin.placeholder = '예: 1234';
-    f2.appendChild(pin);
-    body.appendChild(f2);
-
-    var f3 = el('div', 'f');
-    f3.appendChild(el('label', null, '내 이름'));
-    var na = el('input');
-    na.placeholder = '예: 민수';
-    na.maxLength = 12;
-    f3.appendChild(na);
-    body.appendChild(f3);
-
-    var f4 = el('div', 'f');
-    f4.appendChild(el('label', null, '상대 이름'));
-    var nb = el('input');
-    nb.placeholder = '예: 지영';
-    nb.maxLength = 12;
-    f4.appendChild(nb);
-    body.appendChild(f4);
-
-    var f5 = el('div', 'f');
-    f5.appendChild(el('label', null, '처음 만난 날 (나중에 바꿔도 돼요)'));
-    var sd = el('input');
-    sd.type = 'date';
-    f5.appendChild(sd);
-    body.appendChild(f5);
-
-    var acts = el('div', 'acts');
-    var no = el('button', 'no', '취소');
-    no.type = 'button';
-    no.addEventListener('click', closeSheet);
-    var ok = el('button', 'ok', '만들기');
-    ok.type = 'button';
-    ok.addEventListener('click', async function () {
-      var c = (code.value || '').trim().toLowerCase();
-      var p = (pin.value || '').trim();
-      if (!/^[a-z0-9-]{3,32}$/.test(c)) { toast('방 코드는 영문 소문자·숫자·- 로 3자 이상이에요'); return; }
-      if (!/^\d{3,8}$/.test(p)) { toast('PIN은 숫자 3~8자리로 해주세요'); return; }
-      ok.disabled = true;
-      var exists = await sb.from('couple_rooms').select('room_code').eq('room_code', c).maybeSingle();
-      if (exists.data) { ok.disabled = false; toast('이미 있는 방 코드예요'); return; }
-      var r = await sb.from('couple_rooms').insert({
-        room_code: c, pin: p,
-        nick_a: (na.value || '').trim() || '나',
-        nick_b: (nb.value || '').trim() || '자기',
-        start_date: sd.value || '', last_period: '', cycle_len: 28, period_len: 5
-      });
-      ok.disabled = false;
-      if (r.error) { toast('만들기 실패: ' + r.error.message); return; }
-      closeSheet();
-      setGateRole('a');
-      var res = await enterRoom(c, p, 'a');
-      if (!res.ok) showGate(res.msg);
-    });
-    acts.appendChild(no); acts.appendChild(ok);
-    body.appendChild(acts);
-    openSheet();
-  }
-
   function openHelp() {
     var body = $('#sheetBody');
     body.textContent = '';
@@ -5783,13 +5839,26 @@
 
   /* ══════════════ 이벤트 ══════════════ */
   function bind() {
-    setGateRole('a');
+    setGateRole('a', { soft: true });
     Array.prototype.forEach.call(document.querySelectorAll('.role-pick button'), function (b) {
       b.addEventListener('click', function () {
+        if (GATE.mode !== 'enter') return;
         setGateRole(b.getAttribute('data-role'));
-        gateQuickEnter();            /* 방 코드·PIN 이 채워져 있으면 '나' 버튼 한 번으로 입장 */
+        gateQuickEnter();            /* 방 코드·PIN 이 채워져 있으면 본인 이름 한 번으로 입장 */
       });
     });
+    /* v63 — 입장 게이트 탭 · 새 방 만들기 · 기존 방 들어가기 */
+    Array.prototype.forEach.call(document.querySelectorAll('.g-tab'), function (b) {
+      b.addEventListener('click', function () { gateSetMode(b.getAttribute('data-mode')); });
+    });
+    $('#gateCreateForm').addEventListener('submit', gateSubmitCreate);
+    $('#gateEnterForm').addEventListener('submit', gateSubmitEnter);
+    $('#inRoom').addEventListener('input', gateLookup);
+    $('#inPin').addEventListener('input', gateLookup);
+    $('#inRoom').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('#inPin').focus(); } });
+    var help1 = $('#btnHelp'), help2 = $('#btnHelpEnter');
+    if (help1) help1.addEventListener('click', openHelp);
+    if (help2) help2.addEventListener('click', openHelp);
     /* 첫 손길에서 오디오 컨텍스트를 열어 둔다 — 앱을 켜 둔 채 오는 전화·톡 알림음이 나게 */
     var wake = function () {
       document.removeEventListener('pointerdown', wake, true);
@@ -5798,19 +5867,6 @@
     };
     document.addEventListener('pointerdown', wake, true);
     document.addEventListener('touchstart', wake, true);
-    $('#btnEnter').addEventListener('click', async function () {
-      var btn = $('#btnEnter');
-      btn.disabled = true; btn.textContent = '들어가는 중…';
-      $('#gateErr').textContent = '';
-      var res = await enterRoom($('#inRoom').value, $('#inPin').value, S.me);
-      btn.disabled = false; btn.textContent = '들어가기';
-      if (!res.ok) $('#gateErr').textContent = res.msg;
-    });
-    $('#inPin').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('#btnEnter').click(); });
-    $('#inRoom').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('#inPin').focus(); } });
-    $('#inRoom').addEventListener('input', function () { scheduleGateLookup(350); });
-    $('#btnCreate').addEventListener('click', openCreateSheet);
-    $('#btnHelp').addEventListener('click', openHelp);
     $('#hSettings').addEventListener('click', openSettings);
     /* 무료 음성통화 */
     $('#hCall').addEventListener('click', function () { unlockCallAudio(); startCall(); });
@@ -10116,7 +10172,7 @@
     var roomEl = $('#inRoom'), pinEl = $('#inPin');
     if (roomEl) roomEl.value = saved.code || '';
     if (pinEl) pinEl.value = saved.pin || '';
-    setGateRole(urlSess.me || saved.me || 'a');
+    setGateRole(urlSess.me || saved.me || 'a', { soft: !fromStore });
 
     if (fromStore) {
       var res = await enterRoom(saved.code, saved.pin, saved.me || 'a', { auto: true });
@@ -10124,8 +10180,7 @@
         $('#boot').hidden = true;
         return;
       }
-      showGate('');
-      $('#gateErr').textContent = res.msg || '';
+      showGate(res.msg || '');
     } else {
       showGate('');
     }

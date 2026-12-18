@@ -106,6 +106,14 @@ h1,h2,h3,h4{margin:0;font-weight:700}
 .g-err{color:#e0393e;font-size:13px;font-weight:700;margin:0 0 12px 2px;min-height:18px}
 .g-links{display:flex;justify-content:center;gap:16px;margin-top:16px}
 .g-links button{font-size:13px;color:var(--sub);text-decoration:underline;text-underline-offset:3px}
+/* v63 입장 게이트 — 새 커플 방 만들기 / 기존 방 들어가기 탭 · 안내 문구 */
+.g-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#f4f6f8;border-radius:14px;padding:4px;margin:0 0 14px}
+.g-tab{padding:9px 4px;border-radius:11px;font-size:12px;font-weight:800;color:var(--sub);line-height:1.3;transition:.15s;white-space:normal}
+.g-tab.on{background:#fff;color:var(--rose);box-shadow:0 2px 8px -4px rgba(25,31,40,.35)}
+.g-hint{font-size:11.5px;color:var(--sub);line-height:1.5;margin:-4px 2px 14px}
+.g-opt{font-weight:600;color:#9aa4b0}
+.g-role-hint{font-size:11.5px;color:var(--sub);line-height:1.45;margin:8px 2px 0}
+.g-role-hint.ok{color:var(--rose);font-weight:700}
 
 /* ───────────────── 헤더 ───────────────── */
 .hdr{
