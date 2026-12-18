@@ -346,6 +346,8 @@
     if (roomEl && !roomEl.value) roomEl.value = s.code || '';
     if (pinEl && !pinEl.value) pinEl.value = s.pin || '';
     setGateRole(s.me || S.me || 'a');
+    setGateRoleLabels(null);
+    gateLookupRoom();     /* 저장된 방 코드가 있으면 그 방의 이름을 버튼에 보여 준다 */
     /* 방 코드·PIN 이 이미 채워져 있으면 키보드를 올리지 않는다 (아이패드에서 화면을 가리지 않게) */
     if (!(roomEl && roomEl.value && pinEl && pinEl.value)) {
       setTimeout(function () { var n = $('#inPin'); if (n && !n.value) n.focus(); }, 250);
@@ -362,6 +364,56 @@
     S.me = role === 'b' ? 'b' : 'a';
     $('#roleA').classList.toggle('on', S.me === 'a');
     $('#roleB').classList.toggle('on', S.me === 'b');
+  }
+  /* ── 입장 화면 '나는 누구?' 버튼 이름 (v63) ──
+     기본은 방과 상관없는 캐릭터 이름(🐻 흑곰 / 🐰 토끼)이라 다른 사람도 그대로 쓸 수 있다.
+     방 코드를 넣으면 그 방의 이름(nick_a · nick_b)만 골라 읽어 와 버튼에 보여 준다.
+     · 읽는 컬럼은 nick_a, nick_b 뿐이다 (PIN·다른 방 내용은 읽지 않는다)
+     · enterRoom 이 couple_rooms 를 방 코드로 읽는 것과 같은 anon 읽기 경로를 쓴다.
+       RLS 가 막거나 방이 없으면 조용히 기본 캐릭터 이름을 유지한다.
+     · PIN 확인은 enterRoom 에서만 한다 — 여기서는 이름만 보여 줄 뿐 입장하지 않는다. */
+  var GATE_ROLES = {
+    a: { em: '🐻', name: '흑곰' },
+    b: { em: '🐰', name: '토끼' }
+  };
+  function setGateRoleLabels(room) {
+    ['a', 'b'].forEach(function (side) {
+      var btn = $(side === 'a' ? '#roleA' : '#roleB');
+      if (!btn) return;
+      var emEl = btn.querySelector('.em');
+      var nmEl = $(side === 'a' ? '#roleAName' : '#roleBName');
+      var em = GATE_ROLES[side].em, nm = GATE_ROLES[side].name;
+      if (room) {
+        var raw = String((side === 'a' ? room.nick_a : room.nick_b) || '').trim();
+        var p = raw ? splitNick(raw) : null;
+        /* 이름을 안 넣어 생긴 기본값('나'/'자기')은 캐릭터 이름을 그대로 둔다 */
+        if (p && p.name && p.name !== '나' && p.name !== '자기') {
+          nm = p.name;
+          if (p.emoji) em = p.emoji;
+        }
+      }
+      if (emEl) emEl.textContent = em;
+      if (nmEl) nmEl.textContent = nm;
+    });
+  }
+  var gateLookupSeq = 0, gateLookupTimer = null;
+  function gateLookupRoom() {
+    clearTimeout(gateLookupTimer);
+    var gate = $('#gate'), roomEl = $('#inRoom');
+    if (!gate || gate.hidden) return;
+    var code = String((roomEl && roomEl.value) || '').trim().toLowerCase();
+    var seq = ++gateLookupSeq;
+    if (!code || !sb || !/^[a-z0-9-]{1,32}$/.test(code)) { setGateRoleLabels(null); return; }
+    sb.from('couple_rooms').select('nick_a,nick_b').eq('room_code', code).maybeSingle().then(function (r) {
+      if (seq !== gateLookupSeq || !gate || gate.hidden) return;   /* 그사이 코드가 바뀌었거나 이미 입장 */
+      setGateRoleLabels(r && !r.error && r.data ? r.data : null);
+    }, function () {
+      if (seq === gateLookupSeq && gate && !gate.hidden) setGateRoleLabels(null);
+    });
+  }
+  function scheduleGateLookup(delay) {
+    clearTimeout(gateLookupTimer);
+    gateLookupTimer = setTimeout(gateLookupRoom, delay == null ? 350 : delay);
   }
   /* 방 코드·PIN 이 이미 채워져 있으면 '나' 버튼 한 번으로 바로 들어간다
      (은지님이 아이패드에서 들어올 때 주소를 외울 필요가 없게) */
@@ -1224,9 +1276,7 @@
     $('#hEmoji').textContent = S.tab === 'home' ? (emojiOf('a') + emojiOf('b')) : (TAB_META[S.tab] || TAB_META.home).em;
     $('#hTitle').textContent = S.tab === 'chat' ? (nameOf(partnerSide()) + '와의 톡') : (TAB_META[S.tab] || TAB_META.home).title;
     updateHeaderPill();
-    var a = $('#roleAName'), b = $('#roleBName');
-    if (a) a.textContent = nickLine('a');
-    if (b) b.textContent = nickLine('b');
+    setGateRoleLabels(S.room);
   }
 
   /* ══════════════ ☀️ 우리 동네 실시간 날씨 (v42 · Open-Meteo 무료 API) ══════════════ */
@@ -4715,7 +4765,7 @@
     var f1 = el('div', 'f');
     f1.appendChild(el('label', null, '방 코드 (영문·숫자·- )'));
     var code = el('input');
-    code.placeholder = '예: yujin-love';
+    code.placeholder = '예: our-room';
     code.autocapitalize = 'off';
     f1.appendChild(code);
     body.appendChild(f1);
@@ -4725,14 +4775,14 @@
     var pin = el('input');
     pin.inputMode = 'numeric';
     pin.maxLength = 8;
-    pin.placeholder = '예: 0316';
+    pin.placeholder = '예: 1234';
     f2.appendChild(pin);
     body.appendChild(f2);
 
     var f3 = el('div', 'f');
     f3.appendChild(el('label', null, '내 이름'));
     var na = el('input');
-    na.placeholder = '유진';
+    na.placeholder = '예: 민수';
     na.maxLength = 12;
     f3.appendChild(na);
     body.appendChild(f3);
@@ -4740,7 +4790,7 @@
     var f4 = el('div', 'f');
     f4.appendChild(el('label', null, '상대 이름'));
     var nb = el('input');
-    nb.placeholder = '자기';
+    nb.placeholder = '예: 지영';
     nb.maxLength = 12;
     f4.appendChild(nb);
     body.appendChild(f4);
@@ -5758,6 +5808,7 @@
     });
     $('#inPin').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('#btnEnter').click(); });
     $('#inRoom').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('#inPin').focus(); } });
+    $('#inRoom').addEventListener('input', function () { scheduleGateLookup(350); });
     $('#btnCreate').addEventListener('click', openCreateSheet);
     $('#btnHelp').addEventListener('click', openHelp);
     $('#hSettings').addEventListener('click', openSettings);
