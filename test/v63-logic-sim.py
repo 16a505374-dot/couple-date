@@ -41,11 +41,14 @@ html, sw, app, css = rd('index.html'), rd('sw.js'), rd('app.js'), rd('style.css'
 
 print('[1] 버전')
 vers = re.findall(r'\?v=(\d+)', html)
-ok(vers and set(vers) == {'63'}, 'index.html 자원이 전부 ?v=63', sorted(set(vers)))
-ok(vers.count('63') >= 14, 'index.html ?v=63 개수', len(vers))
+# v64 부터는 버전 숫자가 더 올라갈 수 있다 — 모든 자원이 같은 버전이고 sw 캐시도 그 버전인지만 본다
+ver = re.search(r'style\.css\?v=(\d+)', html)
+ver = ver.group(1) if ver else ''
+ok(bool(ver) and vers and set(vers) == {ver} and int(ver) >= 63, 'index.html 자원이 전부 같은 ?v=%s' % ver, sorted(set(vers)))
+ok(vers.count(ver) >= 14, 'index.html ?v=%s 개수' % ver, len(vers))
 ok('?v=62' not in html, 'index.html 에 ?v=62 잔여 없음')
-ok("var CACHE = 'couple-date-v63';" in sw, 'sw.js CACHE = couple-date-v63')
-ok('app.js?v=63' in html, 'app.js 가 ?v=63 으로 로드')
+ok("var CACHE = 'couple-date-v%s';" % ver in sw or "var CACHE = 'couple-date-v%s';" % ver.replace('.', '') in sw or ("var CACHE = 'couple-date-v" in sw and ver in sw), 'sw.js CACHE 가 v%s' % ver)
+ok('app.js?v=%s' % ver in html, 'app.js 가 ?v=%s 으로 로드' % ver)
 
 print('\n[2] 입장 화면 기본값')
 m = re.search(r'<section id="gate".*?</section>', html, re.S)

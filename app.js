@@ -342,6 +342,47 @@
      · 저장된 자동로그인(쿠키·링크 ?room=..&pin=..&me=a/b)은 예전처럼 곧바로 들어간다. */
   var GATE = { mode: 'create', room: null, roleChosen: false, lookupSeq: 0, lookupTimer: null, busy: false };
 
+  /* ══════════════ 🧪 혼자 테스트 방 (v64 — 1인 체험) ══════════════
+     상대방 없이도 혼자서 앱 전체를 둘러볼 수 있게 하는 격리된 임시 방.
+     · 방 코드는 'solo-' + 무작위 12자, PIN 도 무작위 4자리 — 추측할 수 없고 다른 커플 방과 섞이지 않는다.
+     · 권한은 일반 사용자(me=a) 하나뿐이다. 운영자·관리자 역할이나 다른 방을 읽는 코드는 만들지 않는다
+       (모든 요청은 지금 들어가 있는 방의 room_code 로만 좁혀진다).
+     · 정식 커플 방으로 바꾸려면 설정 ⚙️ 의 「정식 커플 방 만들기」 또는 상단 띠의 「정식 방 →」.
+     · 방 코드가 'solo-' 로 시작하는지는 사용자가 새 방을 만들 때 막아 둔다 (표시가 섞이지 않게). */
+  var SOLO_PREFIX = 'solo-';
+  function isSoloCode(code) { return String(code == null ? '' : code).trim().toLowerCase().indexOf(SOLO_PREFIX) === 0; }
+  function isSolo() { return isSoloCode(S.code); }
+  function soloRandomCode() {
+    var chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+    var buf = null;
+    try { if (window.crypto && window.crypto.getRandomValues) { buf = new Uint8Array(16); window.crypto.getRandomValues(buf); } } catch (e) {}
+    var out = '';
+    for (var i = 0; i < 12; i++) {
+      var n = buf ? buf[i] : Math.floor(Math.random() * 256);
+      out += chars.charAt(n % chars.length);
+    }
+    return SOLO_PREFIX + out;
+  }
+  function soloRandomPin() { return String(1000 + Math.floor(Math.random() * 9000)); }
+  /* 혼자 테스트 중이면 상단 띠를 보여 주고, 아니면 숨긴다 */
+  function applySoloUi() {
+    var solo = isSolo();
+    try { document.body.classList.toggle('solo-mode', solo); } catch (e) {}
+    var bar = $('#soloBar');
+    if (bar) bar.hidden = !solo;
+  }
+  /* 혼자 테스트 방을 나가고 정식 커플 방을 만들러 입장 화면으로 (테스트 방 기록은 지우지 않는다) */
+  function leaveRoom() {
+    clearSession();
+    if (S.chan) { try { sb.removeChannel(S.chan); } catch (e) {} }
+    location.reload();
+  }
+  function soloToOfficial() {
+    if (!window.confirm('혼자 테스트 방을 나가고 정식 커플 방을 만들까요?\n지금 테스트 방의 기록은 지워지지 않고 그대로 남아요.')) return;
+    try { localStorage.setItem('cd_prefill_name', nameOf(S.me)); } catch (e) {}
+    leaveRoom();
+  }
+
   function gateSetMode(mode, opts) {
     opts = opts || {};
     GATE.mode = mode === 'enter' ? 'enter' : 'create';
@@ -402,6 +443,9 @@
     $('#hdr').hidden = true;
     $('#views').hidden = true;
     $('#nav').hidden = true;
+    var sbBar = $('#soloBar');
+    if (sbBar) sbBar.hidden = true;
+    try { document.body.classList.remove('solo-mode'); } catch (e) {}
     var s = loadSession();
     var roomEl = $('#inRoom'), pinEl = $('#inPin');
     if (roomEl && !roomEl.value) roomEl.value = s.code || '';
@@ -417,6 +461,17 @@
     }
     gateSetMode(opts.mode || (hasSaved ? 'enter' : 'create'), { keepErr: true, focus: !hasSaved });
     $('#gateErr').textContent = msg || '';
+    /* v64 — 혼자 테스트 방에서 「정식 커플 방 만들기」로 돌아오면 내 이름을 미리 채워 준다 */
+    if (!hasSaved) {
+      try {
+        var pf = localStorage.getItem('cd_prefill_name');
+        if (pf) {
+          localStorage.removeItem('cd_prefill_name');
+          var myEl = $('#crMyName');
+          if (myEl && !myEl.value) myEl.value = pf;
+        }
+      } catch (e) {}
+    }
     /* 방 코드·PIN 이 이미 채워져 있으면 키보드를 올리지 않는다 (아이패드에서 화면을 가리지 않게) */
     if (hasSaved) setTimeout(function () { var n = $('#inPin'); if (n && n.value) n.blur(); }, 60);
   }
@@ -426,6 +481,7 @@
     $('#hdr').hidden = false;
     $('#views').hidden = false;
     $('#nav').hidden = false;
+    applySoloUi();
   }
   function setGateRole(role, opts) {
     S.me = role === 'b' ? 'b' : 'a';
@@ -537,6 +593,7 @@
     if (!ptName) { $('#gateErr').textContent = '상대방 이름을 입력해 주세요'; $('#crPartnerName').focus(); return; }
     if (myName === ptName) { $('#gateErr').textContent = '두 사람이 서로 다른 이름으로 적어 주세요'; $('#crPartnerName').focus(); return; }
     if (!/^[a-z0-9-]{3,32}$/.test(c)) { $('#gateErr').textContent = '방 코드는 영문 소문자·숫자·- 로 3~32자예요'; $('#crRoom').focus(); return; }
+    if (isSoloCode(c)) { $('#gateErr').textContent = 'solo- 로 시작하는 코드는 혼자 테스트 전용이라 정식 방에는 쓸 수 없어요'; $('#crRoom').focus(); return; }
     if (!/^\d{4}$/.test(p)) { $('#gateErr').textContent = 'PIN은 숫자 4자리로 정해 주세요'; $('#crPin').focus(); return; }
     if (!sb) { $('#gateErr').textContent = '네트워크 연결을 확인해 주세요 (앱 로딩 실패)'; return; }
     GATE.busy = true;
@@ -562,6 +619,42 @@
     }
   }
 
+  /* 🧪 「혼자 테스트하기 (1인 체험)」 — 상대방 없이 바로 들어간다.
+     couple_rooms 에 추측할 수 없는 임시 방(solo-…)을 하나 만들고 그 방의 일반 사용자(me=a)로 입장한다. */
+  async function gateStartSolo() {
+    if (GATE.busy) return;
+    var btn = $('#btnSoloTest');
+    $('#gateErr').textContent = '';
+    if (!sb) { $('#gateErr').textContent = '네트워크 연결을 확인해 주세요 (앱 로딩 실패)'; return; }
+    GATE.busy = true;
+    if (btn) { btn.disabled = true; btn.classList.add('busy'); }
+    try {
+      var code = '', pin = '';
+      for (var t = 0; t < 5; t++) {
+        code = soloRandomCode(); pin = soloRandomPin();
+        var ex = await sb.from('couple_rooms').select('room_code').eq('room_code', code).maybeSingle();
+        if (ex.error) throw new Error(ex.error.message);
+        if (!ex.data) break;
+        code = '';
+      }
+      if (!code) throw new Error('테스트 방 코드를 만들지 못했어요. 다시 눌러 주세요');
+      var r = await sb.from('couple_rooms').insert({
+        room_code: code, pin: pin,
+        nick_a: '테스터', nick_b: '테스트 짝꿍',
+        start_date: todayStr(), last_period: '', cycle_len: 28, period_len: 5
+      });
+      if (r.error) throw new Error(r.error.message);
+      setGateRole('a');
+      var res = await enterRoom(code, pin, 'a', { auto: true, welcome: '🧪 혼자 테스트 방에 들어왔어요 — 마음껏 둘러봐요!' });
+      if (!res.ok) showGate(res.msg, { mode: 'enter' });
+    } catch (err) {
+      $('#gateErr').textContent = '혼자 테스트 시작 실패: ' + (err && err.message ? err.message : err);
+    } finally {
+      GATE.busy = false;
+      if (btn) { btn.disabled = false; btn.classList.remove('busy'); }
+    }
+  }
+
   async function enterRoom(code, pin, role, opts) {
     opts = opts || {};
     code = (code || '').trim().toLowerCase();
@@ -583,11 +676,11 @@
     setTab('home');
     await loadAll();
     subscribe();
-    subscribeCall();
+    subscribeCall();            /* 혼자 테스트 방이면 subscribeCall 이 스스로 쉰다 (통화·접속 상대 없음) */
     startMsgPoll();
     updateAlertBtn();
-    refreshPushSubscription();
-    if (isAlertOn() && pushSupported() && Notification.permission === 'default') {
+    if (!isSolo()) refreshPushSubscription();   /* v64 — 혼자 테스트 방은 알림을 보낼 상대가 없어 푸시를 구독하지 않는다 */
+    if (!isSolo() && isAlertOn() && pushSupported() && Notification.permission === 'default') {
       setTimeout(function () {
         toast('🔔 잠금화면 알림을 받으려면 오른쪽 🔔 을 한 번 눌러 주세요');
       }, 2600);
@@ -689,8 +782,8 @@
     b.textContent = on ? '🔔' : '🔕';
     b.setAttribute('aria-label', on ? '톡 알림 켜짐 (누르면 끄기)' : '톡 알림 꺼짐 (누르면 켜기)');
     b.style.opacity = on ? '1' : '0.55';
-    /* 켜져는 있는데 알림 권한/구독이 아직이면 빨간 점으로 한 번 눌러 달라고 알린다 */
-    var need = on && pushSupported() && (typeof Notification === 'undefined' || Notification.permission !== 'granted');
+    /* 켜져는 있는데 알림 권한/구독이 아직이면 빨간 점으로 한 번 눌러 달라고 알린다 (혼자 테스트 방은 제외) */
+    var need = !isSolo() && on && pushSupported() && (typeof Notification === 'undefined' || Notification.permission !== 'granted');
     b.classList.toggle('need', !!need);
   }
   function playChime() {
@@ -835,6 +928,7 @@
   }
   async function savePushSub(sub) {
     if (!sb || !S.code || !sub) return;
+    if (isSolo()) return;                    /* v64 — 혼자 테스트 방은 알림 구독을 저장하지 않는다 */
     var j = (sub.toJSON ? sub.toJSON() : sub) || {};
     var keys = j.keys || {};
     if (!j.endpoint || !keys.p256dh || !keys.auth) return;
@@ -849,6 +943,7 @@
     if (r.error) throw new Error(r.error.message);
   }
   async function subscribePush() {
+    if (isSolo()) return false;              /* v64 — 혼자 테스트 방에는 알릴 상대가 없다 */
     if (!pushSupported()) return false;
     if (Notification.permission === 'default') {
       try { await Notification.requestPermission(); } catch (e) {}
@@ -876,12 +971,13 @@
     if (sb) { try { await sb.from('couple_push_subs').delete().eq('endpoint', endpoint); } catch (e) {} }
   }
   function refreshPushSubscription() {
+    if (isSolo()) return;
     if (!pushSupported() || Notification.permission !== 'granted') return;
     subscribePush().catch(function () {});
   }
   /* 상대방 잠금화면으로 알림을 보낸다(실패해도 채팅은 그대로). */
   function sendPushToPartner(kind, text) {
-    if (!sb || !S.code) return;
+    if (!sb || !S.code || isSolo()) return;
     var body = kind === 'sticker' ? '귀여운 이모티콘을 보냈어요'
       : kind === 'photo' ? '사진을 보냈어요 📷'
       : kind === 'reaction' ? (text || '톡에 공감했어요')
@@ -2621,6 +2717,7 @@
     return S.room[readColOf(partnerSide())] || '';
   }
   function isReadByPartner(m) {
+    if (isSolo()) return true;            /* v64 — 혼자 테스트 방에는 상대가 없으니 읽음 표시(1)를 띄우지 않는다 */
     var iso = partnerReadIso();
     if (!iso) return false;
     var t = new Date(iso).getTime(), c = new Date(m && m.created_at).getTime();
@@ -2629,7 +2726,7 @@
   }
   function updateReadMarks() {
     var iso = partnerReadIso();
-    var t = iso ? new Date(iso).getTime() : 0;
+    var t = isSolo() ? Infinity : (iso ? new Date(iso).getTime() : 0);   /* v64 — 혼자 테스트 방은 항상 읽음 처리해 1을 숨김 */
     var nodes = document.querySelectorAll('#chatList .tm .rmk');
     Array.prototype.forEach.call(nodes, function (n) {
       var c = new Date(n.getAttribute('data-at') || '').getTime();
@@ -2638,6 +2735,7 @@
   }
   function pushReadReceipt(force) {
     if (!sb || !S.code || !S.room || !S.msgs.length) return;
+    if (isSolo()) return;                 /* v64 — 혼자 테스트 방은 읽음 시각을 보낼 상대가 없다 */
     if (document.hidden || S.tab !== 'chat') return;
     var newest = S.msgs[S.msgs.length - 1];
     var at = newest && newest.created_at;
@@ -4716,10 +4814,22 @@
   function openSettings() {
     var body = $('#sheetBody');
     body.textContent = '';
-    body.appendChild(el('h3', null, '⚙️ 우리 방 설정'));
+    body.appendChild(el('h3', null, isSolo() ? '⚙️ 혼자 테스트 방 설정' : '⚙️ 우리 방 설정'));
+
+    /* v64 — 혼자 테스트 방 안내 · 정식 커플 방으로 전환 */
+    if (isSolo()) {
+      var soloBox = el('div', 'solo-note');
+      soloBox.appendChild(el('b', null, '🧪 지금은 혼자 테스트 중이에요'));
+      soloBox.appendChild(el('p', null, '상대방 없이 이 기기에서만 쓰는 임시 테스트 방이에요. 일반 사용자 권한으로 동작하고 다른 커플 방의 기록은 보이지 않아요.'));
+      var soloGo = el('button', 'btn-ghost solo-go', '💕 정식 커플 방 만들기 (전환)');
+      soloGo.type = 'button';
+      soloGo.addEventListener('click', soloToOfficial);
+      soloBox.appendChild(soloGo);
+      body.appendChild(soloBox);
+    }
 
     var f0 = el('div', 'f');
-    f0.appendChild(el('label', null, '방 코드 (둘만 아는 주소)'));
+    f0.appendChild(el('label', null, isSolo() ? '방 코드 (혼자 테스트용 임시 코드)' : '방 코드 (둘만 아는 주소)'));
     var codeIn = el('input');
     codeIn.value = S.code;
     codeIn.readOnly = true;
@@ -4840,33 +4950,32 @@
     f2.appendChild(pin);
     body.appendChild(f2);
 
-    var share = el('button', 'btn-ghost', '🔗 우리 방 링크 복사');
-    share.type = 'button';
-    share.style.marginBottom = '10px';
-    share.addEventListener('click', async function () {
-      /* 받는 사람(자기)이 바로 열리도록 방 코드·PIN·화면까지 링크에 담는다.
-         링크를 열면 자동 로그인되고, 그 상태로 홈 화면에 추가하면 계속 유지된다. */
-      var url = location.origin + location.pathname +
-        '?room=' + encodeURIComponent(S.code) +
-        '&pin=' + encodeURIComponent(S.pin) +
-        '&me=' + partnerSide();
-      try {
-        await navigator.clipboard.writeText(url);
-        toast('로그인 링크를 복사했어요 — 자기한테 보내주세요');
-      } catch (e) {
-        toast(url);
-      }
-    });
-    body.appendChild(share);
+    /* 혼자 테스트 방은 상대가 없으니 초대 링크를 만들지 않는다 (정식 커플 방으로 바꿔야 생긴다) */
+    if (!isSolo()) {
+      var share = el('button', 'btn-ghost', '🔗 우리 방 링크 복사');
+      share.type = 'button';
+      share.style.marginBottom = '10px';
+      share.addEventListener('click', async function () {
+        /* 받는 사람(자기)이 바로 열리도록 방 코드·PIN·화면까지 링크에 담는다.
+           링크를 열면 자동 로그인되고, 그 상태로 홈 화면에 추가하면 계속 유지된다. */
+        var url = location.origin + location.pathname +
+          '?room=' + encodeURIComponent(S.code) +
+          '&pin=' + encodeURIComponent(S.pin) +
+          '&me=' + partnerSide();
+        try {
+          await navigator.clipboard.writeText(url);
+          toast('로그인 링크를 복사했어요 — 자기한테 보내주세요');
+        } catch (e) {
+          toast(url);
+        }
+      });
+      body.appendChild(share);
+    }
 
     var acts = el('div', 'acts');
     var out = el('button', 'danger', '나가기');
     out.type = 'button';
-    out.addEventListener('click', function () {
-      clearSession();
-      if (S.chan) { try { sb.removeChannel(S.chan); } catch (e) {} }
-      location.reload();
-    });
+    out.addEventListener('click', leaveRoom);
     var ok = el('button', 'ok', '저장');
     ok.type = 'button';
     ok.addEventListener('click', async function () {
@@ -5187,6 +5296,7 @@
   /* ── 시그널링 채널 ── */
   function subscribeCall() {
     if (!sb || !S.code) return;
+    if (isSolo()) return;                     /* v64 — 혼자 테스트 방은 통화·접속 상대가 없어 채널을 열지 않는다 */
     if (call.chan && call.joined) return;
     if (call.chan) { try { sb.removeChannel(call.chan); } catch (e) {} call.chan = null; }
     var ch = sb.channel(callChannelName(), { config: { broadcast: { self: false } } });
@@ -5549,6 +5659,7 @@
   /* ── 발신 ── */
   async function startCall() {
     if (!sb || !S.code) { toast('방에 들어간 뒤에 통화할 수 있어요'); return; }
+    if (isSolo()) { toast('🧪 혼자 테스트 방에는 통화할 상대가 없어요. 정식 커플 방에서 쓸 수 있어요'); return; }
     if (call.state !== 'idle') { toast('지금 통화 중이에요'); return; }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       toast('이 브라우저에서는 음성통화를 쓸 수 없어요');
@@ -5853,6 +5964,11 @@
     });
     $('#gateCreateForm').addEventListener('submit', gateSubmitCreate);
     $('#gateEnterForm').addEventListener('submit', gateSubmitEnter);
+    /* v64 — 혼자 테스트하기 (1인 체험) · 상단 띠의 정식 방 전환 */
+    var soloBtn = $('#btnSoloTest');
+    if (soloBtn) soloBtn.addEventListener('click', gateStartSolo);
+    var soloBarBtn = $('#soloBarBtn');
+    if (soloBarBtn) soloBarBtn.addEventListener('click', soloToOfficial);
     $('#inRoom').addEventListener('input', gateLookup);
     $('#inPin').addEventListener('input', gateLookup);
     $('#inRoom').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('#inPin').focus(); } });
@@ -5877,6 +5993,7 @@
     $('#callEnd').addEventListener('click', function () { hangUp(); });
     $('#callMute').addEventListener('click', function () { toggleMute(); });
     $('#hAlert').addEventListener('click', function () {
+      if (isSolo()) { toast('🧪 혼자 테스트 방에는 알림을 보낼 상대가 없어요. 정식 커플 방에서 켤 수 있어요'); return; }
       var needPerm = isAlertOn() && pushSupported() && (typeof Notification !== 'undefined' && Notification.permission !== 'granted');
       var next = needPerm ? true : !isAlertOn();
       setAlertOn(next);
