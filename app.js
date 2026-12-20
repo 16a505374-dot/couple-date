@@ -9130,7 +9130,9 @@
     if (close) close.addEventListener('click', closeLot);
     Array.prototype.forEach.call(document.querySelectorAll('#gameSwitch button[data-gm]'), function (b) {
       b.addEventListener('click', function () {
-        if (b.getAttribute('data-gm') === 'lot') openLot();
+        var gm = b.getAttribute('data-gm');
+        if (gm === 'lot') openLot();
+        else if (gm === 'bm') { /* 🎲 부루마불 — bmBind 가 연다(v65) */ }
         else { toast('🐻 흑곰팡은 이 화면이에요'); }
       });
     });
@@ -9484,7 +9486,7 @@
     btn.appendChild(ic);
     var tx = el('span', 'mc-tx');
     tx.appendChild(el('b', null, '토끼와 흑곰 팡!'));
-    tx.appendChild(el('span', null, '레벨업하며 터뜨리는 3매치 퍼즐 · 보너스 이동'));
+    tx.appendChild(el('span', null, '흑곰팡 3매치 퍼즐 · 🎲 커플 부루마불 여행 보드'));
     var vs = el('span', 'mc-versus');
     var a = Number((S.room && S.room.score_a) || 0), b = Number((S.room && S.room.score_b) || 0);
     var la = Number((S.room && S.room.level_a) || 1), lb = Number((S.room && S.room.level_b) || 1);
@@ -10183,6 +10185,1516 @@
     });
   }
 
+  /* ══════════════ 🎲 커플 부루마불 — 우리 둘 여행 보드 (v65) ══════════════
+     「뚜벅이 야구장」 부루마불의 🔥 레이지 충전 주사위를 커플 앱의 여행 테마로 새로 담았다.
+     · 28칸 여행 보드: 🧳 여행 출발(출발) · 국내 대표 여행지 10 · 근교·해외 알짜 여행지 10 ·
+       👑 황금 여행지 2(파리·뉴욕) · 🗝️ 여행 황금열쇠×2 · 🛑 비행기 결항(2턴 쉬기) ·
+       ✈️ 환승 라운지(원하는 여행지로 이동) · 💰 여행 적금.
+     · 땅을 사면 🏕️ 글램핑장 → 🏠 여행 숙소 → 🏨 리조트(3단계)까지 짓고 통행료가 오른다.
+     · 상대 여행지에 들어가면 통행료를 내고 💞 애정 미션을 하나 해요.
+     · 주사위 단추를 꾹 눌러 100% 차오르면 🔥 MAX RAGE! 불꽃·하트 폭발 + 보너스 +2칸.
+       짧게 탭하면 누른 만큼(15~35%)만 차오르고 가볍게 굴러간다.
+     · 모드: 🐻🐰 같이 하기(2인 한 폰 번갈아) · 🤖 AI 짝꿍과 대결(1인). 혼자 테스트 방에서도 그대로.
+     · 게임 중 Supabase 에는 아무것도 쓰지 않는다. 「💬 톡에 공유」를 누를 때만 지금 방 톡으로
+       결과 한 줄을 보낸다(기존 sendMessage 그대로). 하트 코인은 승자 +30 · 패자 +10. */
+  var BM_N = 28;
+  var BM_START_CASH = 10000000;
+  var BM_PASS = 1000000;
+  var BM_MAX_LV = 3;
+  var BM_UPG = [
+    { lv: 0, icon: '🚩', name: '땅 인수', toll: 1.0, cost: 0 },
+    { lv: 1, icon: '🏕️', name: '글램핑장', toll: 1.5, cost: 0.45 },
+    { lv: 2, icon: '🏠', name: '여행 숙소', toll: 2.1, cost: 0.7 },
+    { lv: 3, icon: '🏨', name: '리조트', toll: 3.0, cost: 1.0 }
+  ];
+  var BM_AI_RESERVE = 1000000;
+  /* 여행지 22곳 — t:1 국내 대표 여행지(10) · t:2 근교·해외 알짜 여행지(10) · g: 황금 여행지(2) */
+  var BM_PLACES = {
+    busan:      { nm: '해운대', sub: '부산', full: '부산 해운대', flag: '🇰🇷', t: 1, sc: 'sea', color: '#2f7fd4', price: 1200000, toll: 240000, tip: '밤바다와 해변이 반짝이는 부산 대표 여행지' },
+    daegu:      { nm: '동성로', sub: '대구', full: '대구 동성로', flag: '🇰🇷', t: 1, sc: 'city', color: '#e0693a', price: 1000000, toll: 200000, tip: '쇼핑·카페·맛집이 모인 대구 한복판' },
+    andong:     { nm: '하회마을', sub: '안동', full: '안동 하회마을', flag: '🇰🇷', t: 1, sc: 'hanok', color: '#b8862f', price: 950000, toll: 190000, tip: '강이 감싸 도는 고즈넉한 한옥마을' },
+    jinju:      { nm: '진주 남강', sub: '진주', full: '진주 남강', flag: '🇰🇷', t: 1, sc: 'river', color: '#3f8f7a', price: 900000, toll: 180000, tip: '남강 유등과 성곽이 어우러진 야경 명소' },
+    geoje:      { nm: '거제', sub: '바람의언덕', full: '거제 바람의언덕', flag: '🇰🇷', t: 1, sc: 'hill', color: '#2a9d8f', price: 1050000, toll: 210000, tip: '풍차와 바다가 내려다보이는 언덕' },
+    yeosu:      { nm: '여수', sub: '밤바다', full: '여수 밤바다', flag: '🇰🇷', t: 1, sc: 'sea', color: '#1f6fa8', price: 1100000, toll: 220000, tip: '케이블카와 밤바다가 낭만가득' },
+    gyeongju:   { nm: '한옥마을', sub: '경주', full: '경주 한옥마을', flag: '🇰🇷', t: 1, sc: 'hanok', color: '#c26a3d', price: 1150000, toll: 230000, tip: '첨성대와 한옥이 있는 천년 고도' },
+    gangneung:  { nm: '안목해변', sub: '강릉', full: '강릉 안목해변', flag: '🇰🇷', t: 1, sc: 'sea', color: '#2b8fb8', price: 1050000, toll: 210000, tip: '커피거리와 동해 바다' },
+    sokcho:     { nm: '영금정', sub: '속초', full: '속초 영금정', flag: '🇰🇷', t: 1, sc: 'sea', color: '#2e7fa8', price: 1000000, toll: 200000, tip: '동해 일출이 아름다운 바위 언덕' },
+    jeju:       { nm: '일출봉', sub: '제주', full: '제주 성산일출봉', flag: '🇰🇷', t: 1, sc: 'hill', color: '#1e9e8a', price: 1150000, toll: 230000, tip: '바다 위로 솟은 제주 대표 일출 명소' },
+    chuncheon:  { nm: '남이섬', sub: '춘천', full: '춘천 남이섬', flag: '🇰🇷', t: 2, sc: 'field', color: '#4a9e5c', price: 260000, toll: 40000, tip: '가로수길이 예쁜 섬 데이트 코스' },
+    jeonju:     { nm: '한옥마을', sub: '전주', full: '전주 한옥마을', flag: '🇰🇷', t: 2, sc: 'hanok', color: '#a4623a', price: 260000, toll: 40000, tip: '한복 입고 걷기 좋은 한옥 골목' },
+    tongyeong:  { nm: '동피랑', sub: '통영', full: '통영 동피랑', flag: '🇰🇷', t: 2, sc: 'hill', color: '#d47a4a', price: 240000, toll: 36000, tip: '벽화 골목과 바다 전망이 포인트' },
+    gapyeong:   { nm: '자라섬', sub: '가평', full: '가평 자라섬', flag: '🇰🇷', t: 2, sc: 'field', color: '#3f9b62', price: 250000, toll: 38000, tip: '캠핑·글램핑 성지, 강변 산책로' },
+    fukuoka:    { nm: '후쿠오카', sub: '일본', full: '후쿠오카', flag: '🇯🇵', t: 2, sc: 'city', color: '#e05a5a', price: 320000, toll: 48000, tip: '라멘·포장마차와 가까운 첫 해외여행' },
+    osaka:      { nm: '오사카', sub: '일본', full: '오사카 도톤보리', flag: '🇯🇵', t: 2, sc: 'city', color: '#d94b6a', price: 330000, toll: 50000, tip: '먹거리 천국, 도톤보리 네온 거리' },
+    tokyo:      { nm: '도쿄', sub: '일본', full: '도쿄 시부야', flag: '🇯🇵', t: 2, sc: 'city', color: '#7a5ad9', price: 340000, toll: 52000, tip: '시부야 스카이와 쇼핑의 도시' },
+    sapporo:    { nm: '삿포로', sub: '일본', full: '삿포로 오도리', flag: '🇯🇵', t: 2, sc: 'snow', color: '#5b8fd9', price: 300000, toll: 45000, tip: '겨울 눈축제와 따뜻한 라멘' },
+    danang:     { nm: '다낭', sub: '베트남', full: '다낭 미케비치', flag: '🇻🇳', t: 2, sc: 'sea', color: '#2aa7a0', price: 280000, toll: 42000, tip: '미케비치 해변에서 한 달 살기 꿈' },
+    taipei:     { nm: '타이베이', sub: '대만', full: '타이베이 시먼딩', flag: '🇹🇼', t: 2, sc: 'city', color: '#3f8f6a', price: 290000, toll: 44000, tip: '야시장 먹방과 온천 여행' },
+    paris:      { nm: '파리', sub: '프랑스', full: '파리 에펠탑', flag: '🇫🇷', t: 'g', sc: 'tower', color: '#c9a227', price: 3200000, toll: 1200000, tip: '허니문의 성지, 에펠탑과 센강' },
+    newyork:    { nm: '뉴욕', sub: '미국', full: '뉴욕 맨해튼', flag: '🇺🇸', t: 'g', sc: 'city', color: '#d4a017', price: 2400000, toll: 850000, tip: '자유의 여신상과 센트럴파크' }
+  };
+  /* 28칸 배치 — 0 출발(bottom-right) → 7 결항(bottom-left) → 14 환승(top-left) → 21 적금(top-right) → 27 */
+  var BM_DEF = [
+    { t: 'start' },
+    { t: 'p', s: 'busan' }, { t: 'p', s: 'daegu' }, { t: 'key' },
+    { t: 'p', s: 'andong' }, { t: 'p', s: 'geoje' }, { t: 'p', s: 'jinju' },
+    { t: 'cancel' },
+    { t: 'p', s: 'yeosu' }, { t: 'p', s: 'gyeongju' }, { t: 'p', s: 'gangneung' }, { t: 'key' },
+    { t: 'p', s: 'sokcho' }, { t: 'p', s: 'jeju' },
+    { t: 'transit' },
+    { t: 'p', s: 'chuncheon' }, { t: 'p', s: 'jeonju' }, { t: 'g', s: 'paris' },
+    { t: 'p', s: 'fukuoka' }, { t: 'p', s: 'osaka' }, { t: 'p', s: 'tokyo' },
+    { t: 'savings' },
+    { t: 'p', s: 'sapporo' }, { t: 'p', s: 'danang' }, { t: 'p', s: 'taipei' },
+    { t: 'g', s: 'newyork' }, { t: 'p', s: 'tongyeong' }, { t: 'p', s: 'gapyeong' }
+  ];
+  var BM_KEYS = [
+    { t: '🗺️ 다음 여행지 공짜 뽑기!', d: '여행 경품에 당첨돼 <b>+80만원</b>을 받았어요.', amt: 800000 },
+    { t: '💞 사랑 고백 미션', d: '상대에게 “사랑해” 세 번 말하기 성공! 보너스 <b>+50만원</b>.', amt: 500000 },
+    { t: '📸 인생샷 건졌어요', d: '둘 다 마음에 드는 사진 성공! <b>+40만원</b>.', amt: 400000 },
+    { t: '🎡 놀이공원 자유이용권', d: '퍼레이드가 최고였어요! 추억 보너스 <b>+36만원</b>.', amt: 360000 },
+    { t: '🍜 현지 맛집 발견', d: '줄 서서 먹은 국수 한 그릇! 맛집 보너스 <b>+30만원</b>.', amt: 300000 },
+    { t: '🎫 액티비티 후기 당첨', d: '스노클링 후기 공모에 당첨돼 <b>+24만원</b>.', amt: 240000 },
+    { t: '💞 어깨 주물러 주기 미션', d: '상대 어깨 주물러 주기 성공! <b>+20만원</b>.', amt: 200000 },
+    { t: '🛍️ 기념품 쇼핑', d: '선물 사느라 <b>-24만원</b>을 썼어요.', amt: -240000 },
+    { t: '🏨 호텔 조식 업그레이드', d: '조식 뷔페로 업그레이드! <b>-20만원</b>.', amt: -200000 },
+    { t: '🚕 공항 택시비', d: '공항까지 택시를 탔어요 <b>-16만원</b>.', amt: -160000 },
+    { t: '☔ 여행지 소나기', d: '우산 사느라 <b>-10만원</b>.', amt: -100000 },
+    { t: '🍦 길거리 간식', d: '아이스크림 하나 나눠 먹고 <b>-4만원</b>.', amt: -40000 },
+    { t: '💌 호텔 깜짝 이벤트', d: '투숙객 이벤트에 당첨돼 <b>+60만원</b>!', amt: 600000 },
+    { t: '🧳 캐리어 파손', d: '캐리어 수리비 <b>-30만원</b>.', amt: -300000 }
+  ];
+  var BM_SAVINGS = [
+    { t: '여행 적금 만기!', d: '꼬박꼬박 모은 적금이 만기됐어요. <b>+60만원</b>.', amt: 600000 },
+    { t: '카드 캐시백', d: '여행 카드 캐시백 <b>+44만원</b>.', amt: 440000 },
+    { t: '적금 중도 해지', d: '급한 지출로 적금을 깼어요. <b>-40만원</b>.', amt: -400000 },
+    { t: '할부 수수료', d: '할부 수수료 <b>-30만원</b>.', amt: -300000 }
+  ];
+  var BM_MISSIONS = [
+    '오늘 제일 고마웠던 일 한 가지 말해주기',
+    '10초 꼭 안아주기',
+    '서로의 최애 여행지 하나씩 말해보기',
+    '다음 데이트 때 먹고 싶은 메뉴 말해주기',
+    '오늘 상대의 멋진 점 3가지 칭찬하기',
+    '함께 가고 싶은 여행지 하나 약속하기',
+    '손 꼭 잡고 10초 세기',
+    '상대 이름 부르며 “사랑해” 한 번',
+    '최근에 제일 웃겼던 일 같이 웃기',
+    '둘 다 좋아하는 사진 한 장 같이 보기'
+  ];
+
+  function bmEsc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function bmNum(n) { try { return Number(n || 0).toLocaleString('ko-KR'); } catch (e) { return String(n || 0); } }
+  function bmWon(n) {
+    var v = Math.abs(Number(n) || 0);
+    if (v >= 10000) return (v % 10000 === 0 ? (v / 10000) : (v / 10000).toFixed(1)) + '만';
+    return bmNum(v) + '원';
+  }
+  function bmSleep(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
+  /* 보드 위 칸 자리 — 반시계 방향: 아래(오른쪽→왼쪽) → 왼쪽(아래→위) → 위(왼쪽→오른쪽) → 오른쪽(위→아래) */
+  function bmPos(i) {
+    if (i < 8) return [7, 7 - i];
+    if (i < 14) return [7 - (i - 7), 0];
+    if (i < 22) return [0, i - 14];
+    return [i - 21, 7];
+  }
+  function bmOwnerColor(p) { return p === 1 ? '#ff9c8a' : '#6fd3ff'; }
+  function bmOwnerTag(p) { return p === 1 ? '토끼' : '흑곰'; }
+
+  function bmInfo(i) {
+    var d = BM_DEF[i];
+    if (d.t === 'p' || d.t === 'g') {
+      var pl = BM_PLACES[d.s];
+      return { kind: d.t === 'g' ? 'gold' : 'st', tier: pl.t, id: d.s, name: pl.nm, sub: pl.sub, full: pl.full,
+        flag: pl.flag, sc: pl.sc, color: pl.color, price: pl.price, toll: pl.toll, tip: pl.tip };
+    }
+    if (d.t === 'key') return { kind: 'key', name: '여행 황금열쇠', short: '황금열쇠', full: '🗝️ 여행 황금열쇠', em: '🗝️', color: '#ffd282' };
+    if (d.t === 'cancel') return { kind: 'cancel', name: '비행기 결항', short: '결항', full: '🛑 비행기 결항', em: '🛑', color: '#7fb8ff' };
+    if (d.t === 'transit') return { kind: 'transit', name: '환승 라운지', short: '환승', full: '✈️ 환승 라운지', em: '✈️', color: '#c7a6ff' };
+    if (d.t === 'savings') return { kind: 'savings', name: '여행 적금', short: '적금', full: '💰 여행 적금', em: '💰', color: '#ffb3a7' };
+    return { kind: 'start', name: '여행 출발', short: '출발', full: '🧳 여행 출발', em: '🧳', color: '#7ee2a8' };
+  }
+  function bmBuildCost(i) {
+    var info = bmInfo(i), own = BM.owners[i];
+    if (!own || info.kind !== 'st' || (own.lv || 0) >= BM_MAX_LV) return 0;
+    return Math.round(info.price * BM_UPG[(own.lv || 0) + 1].cost);
+  }
+  function bmTollOf(i) {
+    var info = bmInfo(i), own = BM.owners[i];
+    if (!own) return 0;
+    var lv = Math.max(0, Math.min(BM_MAX_LV, own.lv || 0));
+    return Math.round(info.toll * BM_UPG[lv].toll);
+  }
+  function bmUpgBadge(own, info) {
+    if (!own) return '';
+    if (info && info.kind === 'gold') return '👑';
+    var lv = Math.max(0, Math.min(BM_MAX_LV, own.lv || 0));
+    if (lv === 0) return '🚩';
+    var s = '';
+    for (var k = 1; k <= lv; k++) s += BM_UPG[k].icon;
+    return s;
+  }
+  function bmUpgLadder(info, cur) {
+    if (info.kind === 'gold') {
+      return '<div class="bm-upg none"><span class="gonly">👑 <b>황금 여행지</b> — 처음부터 리조트까지 끝난 곳이라 업그레이드가 없어요 (통행료 '
+        + bmWon(info.toll) + '원 고정)</span></div>';
+    }
+    var out = '<div class="bm-upg">';
+    for (var k = 0; k <= BM_MAX_LV; k++) {
+      var u = BM_UPG[k];
+      var cls = 'stp' + (k === cur ? ' now' : (k === cur + 1 ? ' next' : (k < cur ? ' done' : '')));
+      out += '<span class="' + cls + '"><i>' + u.icon + '</i><b>' + bmEsc(u.name) + '</b>'
+        + '<em>' + bmWon(Math.round(info.toll * u.toll)) + '</em></span>';
+    }
+    return out + '</div>';
+  }
+  function bmUpgCum(info, fromLv, toLv) {
+    var s = 0;
+    for (var k = fromLv + 1; k <= toLv; k++) {
+      if (k < 1 || k > BM_MAX_LV) continue;
+      s += Math.round(info.price * BM_UPG[k].cost);
+    }
+    return s;
+  }
+  function bmUpgMax(info, fromLv, cash, base) {
+    if (!info || info.kind !== 'st') return fromLv;
+    var top = fromLv;
+    for (var k = fromLv + 1; k <= BM_MAX_LV; k++) {
+      if ((base || 0) + bmUpgCum(info, fromLv, k) <= cash) top = k; else break;
+    }
+    return top;
+  }
+  function bmAiTarget(info, fromLv, cash, base) {
+    if (!info || info.kind !== 'st') return fromLv;
+    return bmUpgMax(info, fromLv, cash - BM_AI_RESERVE, base);
+  }
+  function bmUpgPick(info, fromLv, maxLv, sel, owned) {
+    var out = '<div class="bm-upg pick">';
+    for (var k = 0; k <= BM_MAX_LV; k++) {
+      var u = BM_UPG[k], cls = 'stp', attrs = '', ct = '';
+      if (k === fromLv) cls += ' now';
+      else if (k < fromLv) cls += ' done';
+      else if (k > maxLv) cls += ' off';
+      else if (k <= sel) cls += ' sel';
+      else cls += ' av';
+      if (k > fromLv && k <= maxLv) attrs = ' data-bm-lv="' + k + '" role="button" aria-pressed="' + (k <= sel ? 'true' : 'false') + '"';
+      if (k === 0) ct = owned ? (fromLv > 0 ? '보유' : '인수 완료') : ('땅값 ' + bmWon(info.price) + '원');
+      else if (k < fromLv) ct = '완공';
+      else if (k === fromLv) ct = '지금';
+      else ct = (k > maxLv ? '🔒 ' : '+') + bmWon(Math.round(info.price * u.cost)) + '원';
+      var stepNm = (k === 0 && owned) ? '내 여행지' : u.name;
+      out += '<span class="' + cls + '"' + attrs + '>'
+        + '<i>' + u.icon + '</i><b>' + bmEsc(stepNm) + '</b>'
+        + '<em>' + bmWon(Math.round(info.toll * u.toll)) + '</em>'
+        + '<span class="ct">' + ct + '</span></span>';
+    }
+    return out + '</div>';
+  }
+  function bmBuySum(info, fromLv, sel, base) {
+    var build = bmUpgCum(info, fromLv, sel), tot = (base || 0) + build;
+    var t0 = Math.round(info.toll * BM_UPG[fromLv].toll);
+    var t1 = Math.round(info.toll * BM_UPG[sel].toll);
+    var html = '<div class="bm-buysum" id="bmBuySum">';
+    if (base && build) html += '<span class="frm">땅값 ' + bmWon(base) + '원 + 숙소 건설비 ' + bmWon(build) + '원</span><br>';
+    else if (base) html += '<span class="frm">땅값 ' + bmWon(base) + '원</span><br>';
+    else if (build) html += '<span class="frm">숙소 건설비 ' + bmWon(build) + '원</span><br>';
+    html += '합계 <b class="tot">' + bmWon(tot) + '원</b> · 통행료 <b class="tl">' + bmWon(t0) + '원'
+      + (sel > fromLv ? ' → ' + bmWon(t1) + '원' : '') + '</b>';
+    return html + '</div>';
+  }
+  function bmUpAttr(t, root, name) {
+    while (t && t !== root) {
+      if (t.hasAttribute && t.hasAttribute(name)) return t.getAttribute(name);
+      t = t.parentNode;
+    }
+    return null;
+  }
+  /* 매입 · 증축 팝업 — 고른 목표 단계(0~3)를 돌려주고, 취소하면 -1 */
+  function bmBuyDeal(p, i) {
+    var el = bmModalEl();
+    var pl = BM.players[p], info = bmInfo(i), own = BM.owners[i];
+    var isBuy = !own;
+    var fromLv = isBuy ? 0 : Math.max(0, Math.min(BM_MAX_LV, own.lv || 0));
+    var base = isBuy ? info.price : 0;
+    var maxLv = bmUpgMax(info, fromLv, pl.cash, base);
+    var sel = isBuy ? 0 : Math.min(fromLv + 1, maxLv);
+    if (sel < fromLv) sel = fromLv;
+
+    function mainLabel() {
+      var icons = '';
+      for (var k = fromLv + 1; k <= sel; k++) icons += BM_UPG[k].icon;
+      if (isBuy) {
+        if (sel <= 0) return '🏷️ ' + bmEsc(info.name) + ' 인수 · ' + bmWon(base) + '원';
+        return '🏷️ 인수 + ' + icons + (sel > 1 ? ' ' + sel + '단계' : '') + ' 건설 · '
+          + bmWon(base + bmUpgCum(info, fromLv, sel)) + '원';
+      }
+      if (sel <= fromLv) return '그냥 두기';
+      return BM_UPG[sel].icon + ' ' + bmEsc(BM_UPG[sel].name) + (sel - fromLv > 1 ? '까지' : '')
+        + ' +' + bmWon(bmUpgCum(info, fromLv, sel)) + '원';
+    }
+    function bodyHtml() {
+      var head;
+      if (isBuy) {
+        head = '<p><b>' + bmEsc(info.flag + ' ' + info.full) + '</b><br>'
+          + (info.kind === 'gold' ? '👑 황금 여행지 · ' : (info.tier === 1 ? '국내 대표 여행지 · ' : '알짜 여행지 · '))
+          + '매입가 <b>' + bmWon(info.price) + '원</b> · 통행료 ' + bmWon(info.toll) + '원</p>'
+          + '<p class="bm-tip">' + bmEsc(info.tip) + '</p>'
+          + '<p class="bm-multihint">👇 원하는 단계까지 누르면 <b>땅값 + 숙소 건설비를 한 번에</b> 냅니다.</p>';
+      } else {
+        head = '<p><b>' + bmEsc(info.name) + '</b>은(는) <b>이미 내 여행지</b>예요. 지금 <b>' + BM_UPG[fromLv].icon + ' '
+          + bmEsc(BM_UPG[fromLv].name) + '</b> · 통행료 <b>' + bmWon(bmTollOf(i)) + '원</b></p>'
+          + '<p class="bm-multihint">👇 다시 사는 게 아니라 <b>다음 단계 증축</b>이에요. 올리고 싶은 단계까지 누르면 <b>한 번에</b> 짓습니다.</p>';
+      }
+      return head + bmUpgPick(info, fromLv, maxLv, sel, !isBuy) + bmBuySum(info, fromLv, sel, base);
+    }
+    function render() {
+      bmModalOpen((isBuy ? '🏷️ ' : '🏗️ ') + bmEsc(info.name) + (isBuy ? ' 매입' : ' 증축'), bodyHtml(),
+        [{ label: mainLabel(), cls: 'main' }, { label: isBuy ? '안 사기' : '나중에', cls: 'ghost' }], 'pick');
+    }
+    return new Promise(function (resolve) {
+      el.onclick = function (ev) {
+        var lv = bmUpAttr(ev.target, el, 'data-bm-lv');
+        if (lv !== null) {
+          var k = Number(lv);
+          if (!isNaN(k) && k > fromLv && k <= maxLv) { sel = k; render(); }
+          return;
+        }
+        var pick = bmUpAttr(ev.target, el, 'data-bm-pick');
+        if (pick === null) return;
+        el.onclick = null;
+        bmModalClose();
+        resolve(Number(pick) === 0 ? sel : -1);
+      };
+      render();
+    });
+  }
+  function bmLog(text) {
+    BM.log.unshift(String(text));
+    if (BM.log.length > 40) BM.log.length = 40;
+  }
+
+  /* ── 여행지 칸 미니 일러스트 (땅 색 위에 풍경 실루엣) ── */
+  function bmPicSvg(info) {
+    var c = info.color || '#2f7fd4', sc = info.sc || 'sea';
+    var s = '<svg viewBox="0 0 46 13" preserveAspectRatio="none" aria-hidden="true">'
+      + '<rect width="46" height="13" fill="' + c + '"/>'
+      + '<rect y="9.6" width="46" height="3.4" fill="#000" opacity=".18"/>';
+    if (sc === 'sea') {
+      s += '<circle cx="35.5" cy="3.7" r="2.3" fill="#fff" opacity=".9"/>'
+        + '<path d="M0 9.8 Q5.75 7.4 11.5 9.8 T23 9.8 T34.5 9.8 T46 9.8 V13 H0 Z" fill="#fff" opacity=".34"/>'
+        + '<path d="M13 6.8 l4.4 -2.6 v2.6 z" fill="#fff" opacity=".8"/><rect x="13" y="7" width="5" height=".8" fill="#fff" opacity=".8"/>';
+    } else if (sc === 'hill') {
+      s += '<circle cx="8" cy="3.4" r="2.1" fill="#fff" opacity=".85"/>'
+        + '<path d="M-1 13 L11 4.6 L19 10.4 L27 2.8 L39 13 Z" fill="#fff" opacity=".34"/>'
+        + '<path d="M18 13 L31 5.4 L47 13 Z" fill="#000" opacity=".18"/>';
+    } else if (sc === 'hanok') {
+      s += '<path d="M5 7.2 Q23 0.8 41 7.2 L39 8.8 H7 Z" fill="#fff" opacity=".86"/>'
+        + '<rect x="9" y="8.8" width="1.6" height="3.2" fill="#fff" opacity=".55"/>'
+        + '<rect x="35.4" y="8.8" width="1.6" height="3.2" fill="#fff" opacity=".55"/>'
+        + '<rect x="17" y="8.8" width="1.2" height="3.2" fill="#fff" opacity=".4"/>'
+        + '<rect x="27.8" y="8.8" width="1.2" height="3.2" fill="#fff" opacity=".4"/>';
+    } else if (sc === 'city') {
+      s += '<rect x="3" y="6" width="5.4" height="7" fill="#fff" opacity=".36"/>'
+        + '<rect x="10" y="3.2" width="6.4" height="9.8" fill="#fff" opacity=".55"/>'
+        + '<rect x="18" y="5.2" width="5" height="7.8" fill="#fff" opacity=".32"/>'
+        + '<rect x="24.6" y="2" width="7" height="11" fill="#fff" opacity=".6"/>'
+        + '<rect x="33" y="5.6" width="5.4" height="7.4" fill="#fff" opacity=".38"/>'
+        + '<rect x="40" y="4" width="5" height="9" fill="#fff" opacity=".5"/>';
+    } else if (sc === 'snow') {
+      s += '<path d="M-1 13 L11 4.2 L20 10.6 L29 2.2 L40 13 Z" fill="#fff" opacity=".5"/>'
+        + '<path d="M11 4.2 L14.6 6.8 L11 8 L7.4 6.8 Z" fill="#fff" opacity=".95"/>'
+        + '<path d="M29 2.2 L32.8 5.6 L29 6.8 L25.2 5.6 Z" fill="#fff" opacity=".95"/>'
+        + '<circle cx="6" cy="2.6" r=".7" fill="#fff"/><circle cx="20" cy="2.4" r=".6" fill="#fff"/><circle cx="42" cy="3" r=".7" fill="#fff"/>';
+    } else if (sc === 'tower') {
+      s += '<path d="M23 0.8 L25.2 6.4 L26.4 12.8 H19.6 L20.8 6.4 Z" fill="#fff" opacity=".88"/>'
+        + '<rect x="17.4" y="6.2" width="11.2" height="1" fill="#fff" opacity=".9"/>'
+        + '<rect x="15.6" y="10.2" width="14.8" height="1" fill="#fff" opacity=".8"/>'
+        + '<path d="M20.8 12.8 Q23 9.8 25.2 12.8" fill="none" stroke="#000" stroke-opacity=".28" stroke-width="1.1"/>';
+    } else if (sc === 'river') {
+      s += '<circle cx="36" cy="3.4" r="2.1" fill="#fff" opacity=".88"/>'
+        + '<path d="M2 8.2 H44" stroke="#fff" stroke-opacity=".85" stroke-width="1"/>'
+        + '<path d="M0 11 Q5.75 9.4 11.5 11 T23 11 T34.5 11 T46 11" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1"/>'
+        + '<circle cx="13" cy="6.4" r="1.2" fill="#fff" opacity=".9"/><circle cx="20" cy="6.4" r="1.2" fill="#fff" opacity=".75"/><circle cx="27" cy="6.4" r="1.2" fill="#fff" opacity=".6"/>';
+    } else {
+      s += '<circle cx="37" cy="3.6" r="2" fill="#fff" opacity=".86"/>'
+        + '<path d="M8 13 L12 5.4 L16 13 Z" fill="#fff" opacity=".55"/>'
+        + '<path d="M17 13 L21 7 L25 13 Z" fill="#fff" opacity=".4"/>'
+        + '<path d="M26 13 L30 4.6 L34 13 Z" fill="#fff" opacity=".5"/>';
+    }
+    return '<span class="pic">' + s + '</svg></span>';
+  }
+
+  /* ── 보드 중앙 밤하늘 여행 지도 일러스트(은은하게 — 글씨 가독성은 지킨다) ── */
+  function bmCenterArt() {
+    var stars = '';
+    for (var i = 0; i < 26; i++) {
+      var x = (i * 37 + 11) % 200, y = (i * 53 + 7) % 200, r = (i % 4) * 0.3 + 0.5;
+      stars += '<circle cx="' + x + '" cy="' + y + '" r="' + r.toFixed(1) + '" fill="#fff8e1" opacity="' + (0.16 + (i % 3) * 0.12).toFixed(2) + '"/>';
+    }
+    return '<div class="bm-sky" aria-hidden="true"><svg viewBox="0 0 200 200" preserveAspectRatio="xMidYMid slice">'
+      + '<defs><linearGradient id="bmSkyG" x1="0" y1="0" x2="0" y2="1">'
+      + '<stop offset="0" stop-color="#241c52"/><stop offset=".55" stop-color="#352769"/><stop offset="1" stop-color="#5b2f6e"/></linearGradient>'
+      + '<radialGradient id="bmSunG" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffe9b0" stop-opacity=".55"/><stop offset="1" stop-color="#ffe9b0" stop-opacity="0"/></radialGradient></defs>'
+      + '<rect width="200" height="200" fill="url(#bmSkyG)"/>' + stars
+      + '<circle cx="154" cy="34" r="13" fill="url(#bmSunG)"/><circle cx="154" cy="34" r="8" fill="#fff3c4" opacity=".75"/>'
+      + '<path d="M18 44 q7 -9 15 -3 q6 -8 14 0 q7 0 7 6 h-40 q0 -3 4 -3z" fill="#fff" opacity=".16"/>'
+      + '<path d="M132 66 q5 -6 11 -2 q5 -6 11 0 q5 0 5 4 h-30 q0 -2 3 -2z" fill="#fff" opacity=".12"/>'
+      + '<path d="M14 168 Q80 60 186 120" fill="none" stroke="#ffd9a0" stroke-opacity=".5" stroke-width="1.6" stroke-dasharray="4 5" stroke-linecap="round"/>'
+      + '<path d="M146 96 l16 -8 -4 10 9 7 -11 -2 -5 10 -2 -11 -10 -1z" fill="#ffe4b0" opacity=".85" transform="rotate(24 152 100)"/>'
+      + '<g opacity=".42"><path d="M46 92 a12 12 0 1 1 24 0 q0 8 -8 14 h-8 q-8 -6 -8 -14z" fill="#ffb6cd"/><path d="M54 110 h8 l2 5 h-12z" fill="#ffd282"/><path d="M52 92 q6 -8 12 0" stroke="#fff" stroke-width="1" fill="none"/></g>'
+      + '<path d="M0 200 L0 176 L28 146 L48 168 L72 136 L98 170 L118 150 L146 182 L168 158 L200 190 L200 200 Z" fill="#1b1640" opacity=".72"/>'
+      + '<path d="M72 136 L79 143 L72 147 L65 143 Z" fill="#fff" opacity=".35"/><path d="M28 146 L34 152 L28 156 L22 152 Z" fill="#fff" opacity=".28"/>'
+      + '<path d="M0 190 q25 -8 50 0 t50 0 t50 0 t50 0 v10 h-200z" fill="#4a3a8a" opacity=".55"/>'
+      + '<path d="M104 62 c-3 -4 -9 -2 -9 3 c0 4 6 8 9 11 c3 -3 9 -7 9 -11 c0 -5 -6 -7 -9 -3z" fill="#ff8fb0" opacity=".5"/>'
+      + '</svg></div>';
+  }
+
+  /* ── 주사위 (진짜 정육면체 3D 큐브) ── */
+  function bmDieFace(n) {
+    var PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+    var v = Math.max(1, Math.min(6, Number(n) || 1)), on = PIPS[v], s = '';
+    for (var i = 0; i < 9; i++) s += '<b' + (on.indexOf(i) >= 0 ? ' class="on"' : '') + '></b>';
+    return s;
+  }
+  var BM_DIE_ROT = { 1: [0, 0], 2: [0, 180], 3: [0, 270], 4: [0, 90], 5: [270, 0], 6: [90, 0] };
+  var BM_DIE_TILT = [-9, 15];
+  function bmDieTiltOf(n) {
+    var r = BM_DIE_ROT[Math.max(1, Math.min(6, Number(n) || 1))] || [0, 0];
+    return [r[0] + BM_DIE_TILT[0], r[1] + BM_DIE_TILT[1]];
+  }
+  function bmDieRot(n) {
+    var t = bmDieTiltOf(n);
+    return 'rotateX(' + t[0] + 'deg) rotateY(' + t[1] + 'deg)';
+  }
+  function bmDieCube(n) {
+    var s = '<span class="bm-cube" style="transform:' + bmDieRot(n) + '">';
+    for (var k = 1; k <= 6; k++) s += '<i class="fc f' + k + '">' + bmDieFace(k) + '</i>';
+    return s + '</span>';
+  }
+  function bmCubeSpin(cube) {
+    var ax = 0, ay = 0, timer = 0, stopped = false;
+    cube.style.transition = 'transform .12s linear';
+    function tick() {
+      if (stopped) return;
+      ax += 210 + Math.random() * 230;
+      ay += 250 + Math.random() * 280;
+      var az = Math.random() * 52 - 26;
+      cube.style.transform = 'rotateX(' + ax + 'deg) rotateY(' + ay + 'deg) rotateZ(' + az + 'deg)';
+      timer = setTimeout(tick, 104);
+    }
+    tick();
+    return {
+      stop: function () { stopped = true; if (timer) clearTimeout(timer); timer = 0; },
+      land: function (n) {
+        stopped = true; if (timer) clearTimeout(timer); timer = 0;
+        var t2 = bmDieTiltOf(n);
+        var fx = t2[0] + 360 * Math.round((ax - t2[0]) / 360);
+        var fy = t2[1] + 360 * Math.round((ay - t2[1]) / 360);
+        cube.style.transition = 'transform .3s cubic-bezier(.2,1.6,.36,1)';
+        cube.style.transform = 'rotateX(' + fx + 'deg) rotateY(' + fy + 'deg) rotateZ(0deg)';
+      }
+    };
+  }
+
+  /* ── 상태 ── */
+  function bmBlank() {
+    return {
+      phase: 'setup', mode: 'local', turn: 0, dice: [1, 1], dbl: 0, busy: false, over: false, winner: -1,
+      players: [], owners: {}, log: [], rageBonus: 0, forceDice: 0
+    };
+  }
+  var BM = bmBlank();
+  var bmFrom = '';                 /* 어디서 열었나 — 'game' | 'lot' | '' */
+
+  /* ── 화면 ── */
+  function bmMenuHtml() {
+    var na = nameOf('a'), nb = nameOf('b');
+    var meN = nameOf(S.me), palN = nameOf(partnerSide());
+    return '<div class="bm-menu">'
+      + '<div class="bm-hero">'
+      + '<div class="bm-hero-art" aria-hidden="true"><span>🎲</span><i>✈️</i></div>'
+      + '<h3>커플 부루마불</h3>'
+      + '<p class="bm-hero-sub">우리 둘 여행 보드 · 🐻 흑곰과 🐰 토끼가 국내·해외 여행지를 사 모아요</p>'
+      + '</div>'
+      + '<button type="button" class="bm-mode main" data-bm-mode="local"><span class="me" aria-hidden="true">' + bmEsc(emojiOf('a')) + bmEsc(emojiOf('b')) + '</span>'
+      + '<span class="mt">같이 하기 <em>2인 한 폰</em></span><span class="md">' + bmEsc(na) + ' · ' + bmEsc(nb) + ' 번갈아 주사위 굴리기</span></button>'
+      + '<button type="button" class="bm-mode" data-bm-mode="ai"><span class="me" aria-hidden="true">🤖</span>'
+      + '<span class="mt">AI 짝꿍과 대결 <em>1인</em></span><span class="md">' + bmEsc(meN) + ' vs ' + bmEsc(palN) + ' AI — 혼자서도 바로!</span></button>'
+      + '<div class="bm-rules"><b>📜 놀이 방법</b><ul>'
+      + '<li>🧳 출발을 지날 때마다 여행자금 <b>100만원</b>! 시작 자금은 1,000만원.</li>'
+      + '<li>🏷️ 여행지에 도착하면 땅을 사고, 🏕️ 글램핑장 → 🏠 여행 숙소 → 🏨 리조트(3단계)까지 지어요. 통행료가 쑥쑥!</li>'
+      + '<li>💞 상대 여행지에 들어가면 통행료를 내고 애정 미션 하나를 해요.</li>'
+      + '<li>🗝️ 여행 황금열쇠 · 💰 여행 적금 · 🛑 비행기 결항(2턴 쉬기) · ✈️ 환승 라운지(원하는 여행지로 이동).</li>'
+      + '<li>🔥 주사위 단추를 <b>꾹 눌러</b> 게이지 100% <b>MAX RAGE!</b> → 불꽃·하트 폭발 + <b>보너스 +2칸</b>. 짧게 탭하면 가볍게 굴러가요.</li>'
+      + '</ul></div>'
+      + '</div>';
+  }
+  function bmOwnLegendHtml() {
+    var cnt = [0, 0];
+    for (var i = 0; i < BM_N; i++) { var o = BM.owners[i]; if (o && cnt[o.p] !== undefined) cnt[o.p]++; }
+    var lg = [0, 1].map(function (k) {
+      var pl = BM.players[k]; if (!pl) return '';
+      return '<span class="lg p' + k + '"><i aria-hidden="true"></i><b>' + bmEsc(pl.em + ' ' + pl.name) + '</b><em>' + cnt[k] + '곳</em></span>';
+    }).join('');
+    return '<div class="bm-legend" aria-label="여행지 주인 안내">' + lg + '<span class="hint">테두리 색 = 주인</span></div>';
+  }
+  function bmPlayHtml() {
+    var p = BM.players || [];
+    var me = BM.turn;
+    var mine = (BM.mode !== 'ai') || !(p[me] && p[me].ai);
+    var overTxt = BM.over ? ('🏆 ' + bmEsc(p[BM.winner] ? p[BM.winner].name : '') + ' 우승!')
+      : (bmEsc(p[me] ? (p[me].em + ' ' + p[me].name) : '') + ' 차례');
+    var wallets = p.map(function (pl, idx) {
+      return '<div class="bm-wal p' + (idx === 1 ? 1 : 0) + (idx === me ? ' on' : '') + '"><b>' + bmEsc(pl.em + ' ' + pl.name) + '</b><span>' + bmWon(pl.cash) + '</span></div>';
+    }).join('');
+    var logs = BM.log.slice(0, 3).map(function (t) { return '<p>' + bmEsc(t) + '</p>'; }).join('');
+    var btnTxt = BM.over ? '게임 끝' : (mine ? '🎲 주사위 굴리기' : '⏳ 상대 차례');
+    var dis = (BM.busy || BM.over || !mine) ? ' disabled' : '';
+    var center = '<div class="bm-center">'
+      + bmCenterArt()
+      + '<div class="bm-turn" id="bmTurnTxt">' + overTxt + '</div>'
+      + '<div class="bm-dices" id="bmDices"><span class="bm-die" id="bmDie0" role="img" aria-label="주사위 ' + BM.dice[0] + '">' + bmDieCube(BM.dice[0]) + '</span><span class="bm-die" id="bmDie1" role="img" aria-label="주사위 ' + BM.dice[1] + '">' + bmDieCube(BM.dice[1]) + '</span></div>'
+      + '<div class="bm-rollbox" id="bmRollBox">'
+      + '<span class="bm-rage-meter" aria-hidden="true"><i id="bmRageFill"></i></span>'
+      + '<span class="bm-rage-max" id="bmRageMax" aria-hidden="true">🔥 MAX RAGE!</span>'
+      + '<button type="button" class="bm-roll" id="bmRoll"' + dis + '>' + btnTxt + '</button>'
+      + '</div>'
+      + '<div class="bm-wallets">' + wallets + '</div>'
+      + '<div class="bm-logbox" id="bmLogBox">' + logs + '</div>'
+      + '</div>';
+    var note = (BM.mode === 'ai') ? '🤖 AI 짝꿍과 대결 중 · 내 차례에만 주사위를 굴려요'
+      : '👥 2인 한 폰 · 차례가 되면 폰을 넘겨 주세요';
+    return '<div class="bm-play">'
+      + bmOwnLegendHtml()
+      + '<div class="bm-board" id="bmBoard">' + bmBoardHtml() + center + '</div>'
+      + '<div class="bm-foot">'
+      + '<button type="button" id="bmShare">💬 톡에 공유</button>'
+      + '<button type="button" id="bmRestart">🔄 새 게임</button>'
+      + '<button type="button" class="danger" id="bmQuit">그만두기</button>'
+      + '</div>'
+      + '<p class="bm-note">' + note + '</p>'
+      + '</div>';
+  }
+  function bmBoardHtml() {
+    var html = '';
+    for (var i = 0; i < BM_N; i++) {
+      var info = bmInfo(i), own = BM.owners[i], pos = bmPos(i);
+      var cls = 'bm-cell';
+      if (info.kind === 'st' && info.tier === 1) cls += ' t1';
+      if (info.kind === 'gold') cls += ' gold';
+      if (info.kind === 'start' || info.kind === 'cancel' || info.kind === 'transit' || info.kind === 'savings') cls += ' corner';
+      if (own) cls += ' p' + own.p + ' own';
+      var body = '', tip = '';
+      if (info.kind === 'st' || info.kind === 'gold') {
+        var sub = own ? bmUpgBadge(own, info) : bmWon(info.price);
+        var subCls = 'pr' + (own ? (' p' + own.p + ' lv' + (info.kind === 'gold' ? ' gold' : '')) : '');
+        var ownerNm = own && BM.players[own.p] ? (BM.players[own.p].em + ' ' + BM.players[own.p].name) : '';
+        tip = own
+          ? (info.full + ' · ' + ownerNm + ' · ' + (info.kind === 'gold' ? '황금 여행지(업그레이드 없음)' : BM_UPG[Math.min(BM_MAX_LV, own.lv || 0)].name) + ' · 통행료 ' + bmWon(bmTollOf(i)) + '원')
+          : (info.full + ' · 매입가 ' + bmWon(info.price) + '원 · 통행료 ' + bmWon(info.toll) + '원');
+        body = bmPicSvg(info)
+          + '<span class="nm' + (info.name.length >= 4 ? ' long' : '') + '">' + bmEsc(info.name) + '</span>'
+          + (own ? '<span class="ot">' + bmEsc(bmOwnerTag(own.p)) + '</span>' : '<span class="pk">' + bmEsc(info.sub) + '</span>')
+          + '<span class="' + subCls + '" title="' + bmEsc(tip) + '">' + sub + '</span>';
+      } else {
+        body = '<span class="em">' + info.em + '</span><span class="sp">' + bmEsc(info.short) + '</span>';
+        tip = info.full;
+      }
+      html += '<div class="' + cls + '" data-bm-cell="' + i + '"' + (own ? ' data-own="' + own.p + '"' : '') + ' title="' + bmEsc(tip) + '" style="grid-row:' + (pos[0] + 1) + ';grid-column:' + (pos[1] + 1) + '">'
+        + '<i class="bar" style="background:' + (own ? bmOwnerColor(own.p) : info.color) + '"></i>' + body + '</div>';
+    }
+    var players = (BM.players || []).map(function (pl, idx) {
+      return '<span class="bm-tok ' + (idx === 1 ? 'p1' : 'p0') + '" data-bm-tok="' + idx + '">' + bmEsc(pl.em) + '</span>';
+    }).join('');
+    html += '<div class="bm-toks" id="bmToks">' + players + '</div>';
+    return html;
+  }
+  function bmPlaceTokens() {
+    var box = document.getElementById('bmToks');
+    if (!box || !BM.players) return;
+    var occ = {};
+    for (var q = 0; q < BM.players.length; q++) occ[BM.players[q].pos || 0] = 1;
+    var cells = document.querySelectorAll('[data-bm-cell]');
+    for (var c2 = 0; c2 < cells.length; c2++) {
+      cells[c2].classList.toggle('here', !!occ[Number(cells[c2].getAttribute('data-bm-cell'))]);
+    }
+    for (var idx = 0; idx < BM.players.length; idx++) {
+      var el2 = box.querySelector('[data-bm-tok="' + idx + '"]');
+      if (!el2) continue;
+      var rc = bmPos(BM.players[idx].pos || 0);
+      el2.style.left = (((rc[1] + 0.5) / 8 * 100) + (idx === 0 ? -3.0 : 3.0)) + '%';
+      el2.style.top = (((rc[0] + 0.5) / 8 * 100) + 2.4) + '%';
+    }
+  }
+  function bmFit() {
+    var b = document.getElementById('bmBoard');
+    if (!b) return;
+    var w = b.clientWidth || 0;   /* 안쪽 여백 10 + 칸 사이 14(2×7) 를 뺀 8칸 한 칸의 실제 크기 */
+    if (w > 0) b.style.setProperty('--cs', (Math.max(24, (w - 24) / 8)).toFixed(2) + 'px');
+  }
+  function bmRender() {
+    var body = document.getElementById('bmBody');
+    if (!body) return;
+    try { bmRageCancel(); } catch (e) {}
+    body.innerHTML = BM.phase === 'play' ? bmPlayHtml() : bmMenuHtml();
+    var roll = document.getElementById('bmRoll');
+    if (roll) bindBmRageBtn(roll);
+    bmPlaceTokens();
+    bmFit();
+    bmUpdateSndBtn();
+  }
+  function bmSync() { bmRender(); }
+
+  /* ── 모달 ── */
+  function bmModalEl() {
+    var el2 = document.getElementById('bmModal');
+    return el2;
+  }
+  function bmModalOpen(title, body, buttons, rowCls) {
+    var el2 = bmModalEl();
+    if (!el2) return;
+    var btns = (buttons || []).map(function (b, i) {
+      return '<button type="button" data-bm-pick="' + i + '" class="' + (b.cls || '') + '">' + b.label + '</button>';
+    }).join('');
+    el2.innerHTML = '<div class="bm-card"><h4>' + title + '</h4><div class="bm-mbody">' + body + '</div><div class="row' + (rowCls ? ' ' + rowCls : '') + '">' + btns + '</div></div>';
+    el2.classList.add('on');
+  }
+  function bmModalClose() {
+    var el2 = bmModalEl();
+    if (el2) { el2.onclick = null; el2.classList.remove('on'); el2.innerHTML = ''; }
+  }
+  function bmAsk(title, body, buttons) {
+    return new Promise(function (resolve) {
+      var el2 = bmModalEl();
+      if (!el2) { resolve(0); return; }
+      bmModalOpen(title, body, buttons);
+      el2.onclick = function (ev) {
+        var pick = bmUpAttr(ev.target, el2, 'data-bm-pick');
+        if (pick === null) return;
+        el2.onclick = null;
+        bmModalClose();
+        resolve(Number(pick));
+      };
+    });
+  }
+
+  /* ── 소리 (흑곰팡 효과음 설정 SND.sfxOn 을 따른다) ── */
+  function bmSfx(kind) {
+    if (!SND.sfxOn) return;
+    var c = null;
+    try { c = sndCtx(); } catch (e) { c = null; }
+    if (!c) return;
+    var t = c.currentTime + 0.01;
+    try {
+      if (kind === 'roll') {
+        [523.25, 659.25, 783.99, 659.25].forEach(function (f, i) { sndBeep(f, t + i * 0.07, 0.07, 0.16, 'square'); });
+      } else if (kind === 'land') {
+        sndBeep(196, t, 0.16, 0.34, 'triangle');
+        sndBeep(783.99, t + 0.05, 0.2, 0.2, 'sine');
+      } else if (kind === 'step') {
+        sndBeep(880, t, 0.05, 0.1, 'triangle');
+      } else if (kind === 'buy') {
+        [523.25, 659.25, 783.99].forEach(function (f, i) { sndBeep(f, t + i * 0.06, 0.18, 0.26, 'triangle'); });
+      } else if (kind === 'pay') {
+        sndBeep(392, t, 0.14, 0.24, 'triangle');
+        sndBeep(293.66, t + 0.09, 0.18, 0.2, 'triangle');
+      } else if (kind === 'key') {
+        [1046.5, 1318.51, 1567.98].forEach(function (f, i) { sndBeep(f, t + i * 0.06, 0.16, 0.2, 'sine'); });
+      } else if (kind === 'salary') {
+        [659.25, 880, 1108.73].forEach(function (f, i) { sndBeep(f, t + i * 0.06, 0.18, 0.24, 'triangle'); });
+      } else if (kind === 'rage') {
+        var o = c.createOscillator(), g = c.createGain();
+        o.type = 'sawtooth';
+        o.frequency.setValueAtTime(120, t);
+        o.frequency.exponentialRampToValueAtTime(880, t + 0.34);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.32, t + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+        o.connect(g); g.connect(SND.sfxGain);
+        o.start(t); o.stop(t + 0.46);
+        sndBeep(1567.98, t + 0.3, 0.3, 0.3, 'triangle');
+        sndBeep(2093, t + 0.34, 0.34, 0.2, 'sine');
+      } else if (kind === 'start') {
+        [523.25, 659.25, 783.99, 1046.5].forEach(function (f, i) { sndBeep(f, t + i * 0.07, 0.24, 0.26, 'triangle'); });
+      } else if (kind === 'win') {
+        [783.99, 1046.5, 1318.51, 1567.98].forEach(function (f, i) { sndBeep(f, t + i * 0.08, 0.3, 0.32, 'triangle'); });
+        sndBeep(2093, t + 0.36, 0.5, 0.16, 'sine');
+      }
+    } catch (e) {}
+  }
+  function bmUpdateSndBtn() {
+    var b = document.getElementById('bmSnd');
+    if (!b) return;
+    b.setAttribute('aria-pressed', SND.sfxOn ? 'true' : 'false');
+    b.textContent = SND.sfxOn ? '🔊 효과음' : '🔈 효과음';
+  }
+
+  /* ── 주사위 굴림 연출 ── */
+  function bmSparkBurst(box, label, dbl) {
+    if (!box) return;
+    var fx = document.createElement('span');
+    fx.className = 'bm-fx' + (dbl ? ' dbl' : '');
+    fx.setAttribute('aria-hidden', 'true');
+    var glow = document.createElement('span');
+    glow.className = 'bm-glow';
+    glow.setAttribute('aria-hidden', 'true');
+    box.appendChild(glow);
+    var html = '<span class="w"></span><i class="bigstar">★</i><span class="rg a"></span><span class="rg b"></span>' + (dbl ? '<span class="rg c"></span>' : '');
+    var n = dbl ? 26 : 20;
+    for (var i = 0; i < n; i++) {
+      var kind = '', ch = '';
+      if (i % 4 === 1) { kind = ' hr'; ch = '❤'; }
+      else if (i % 4 === 3) { kind = ' st'; ch = '★'; }
+      html += '<i class="sp' + kind + '" style="--a:' + Math.round(i * (360 / n) + (i % 3) * 7) + 'deg; --d:' + (54 + (i % 4) * 17) + 'px">' + ch + '</i>';
+    }
+    if (label) html += '<em>' + label + '</em>';
+    fx.innerHTML = html;
+    box.appendChild(fx);
+    setTimeout(function () {
+      if (fx.parentNode) fx.parentNode.removeChild(fx);
+      if (glow.parentNode) glow.parentNode.removeChild(glow);
+    }, 1080);
+  }
+  function bmBoardWave() {
+    var b = document.getElementById('bmBoard');
+    if (!b) return;
+    var w = document.createElement('span');
+    w.className = 'bm-wave';
+    w.setAttribute('aria-hidden', 'true');
+    b.appendChild(w);
+    setTimeout(function () { if (w.parentNode) w.parentNode.removeChild(w); }, 720);
+  }
+  function bmDiceShow(d1, d2, bonus) {
+    return new Promise(function (resolve) {
+      var box = document.getElementById('bmDices');
+      var e0 = document.getElementById('bmDie0'), e1 = document.getElementById('bmDie1');
+      var btn = document.getElementById('bmRoll');
+      var dbl = (d1 === d2);
+      var alive = function () { return !!(e0 && e1 && e0.isConnected && e1.isConnected); };
+      if (!box || !e0 || !e1) { resolve(); return; }
+      var c0 = e0.querySelector('.bm-cube'), c1 = e1.querySelector('.bm-cube');
+      var s0 = c0 ? bmCubeSpin(c0) : null, s1 = c1 ? bmCubeSpin(c1) : null;
+      e0.classList.remove('land'); e1.classList.remove('land');
+      e0.classList.add('rolling'); e1.classList.add('rolling');
+      box.classList.add('roll');
+      var ctr = box.parentNode;
+      if (ctr && ctr.classList) ctr.classList.add('rolling');
+      if (btn) { btn.classList.add('rolling'); btn.textContent = '🎲 또르르…'; }
+      setTimeout(function () {
+        if (!alive()) {
+          if (s0) s0.stop(); if (s1) s1.stop();
+          box.classList.remove('roll');
+          var c2 = box.parentNode;
+          if (c2 && c2.classList) c2.classList.remove('rolling');
+          resolve(); return;
+        }
+        if (s0) s0.land(d1); if (s1) s1.land(d2);
+        e0.setAttribute('aria-label', '주사위 ' + d1);
+        e1.setAttribute('aria-label', '주사위 ' + d2);
+        e0.classList.remove('rolling'); e1.classList.remove('rolling');
+        e0.classList.add('land'); e1.classList.add('land');
+        box.classList.remove('roll');
+        var ctr2 = box.parentNode;
+        if (ctr2 && ctr2.classList) ctr2.classList.remove('rolling');
+        var sum = d1 + d2 + (bonus || 0);
+        var lbl;
+        if (bonus) lbl = '🔥 ' + d1 + ' + ' + d2 + ' + ' + bonus + ' = ' + sum;
+        else if (dbl) lbl = '🎉 더블! ' + d1 + ' + ' + d2 + ' = ' + sum;
+        else lbl = '🎲 ' + d1 + ' + ' + d2 + ' = ' + sum;
+        bmSparkBurst(box, lbl, dbl || !!bonus);
+        bmSfx('land');
+        if (dbl) setTimeout(function () { bmSfx('key'); }, 130);
+        bmBoardWave();
+        var b = document.getElementById('bmBoard');
+        if (b) {
+          b.classList.remove('shake', 'flash'); void b.offsetWidth;
+          b.classList.add('shake', 'flash');
+          setTimeout(function () { if (b.classList) b.classList.remove('flash'); }, 520);
+          setTimeout(function () { if (b.classList) b.classList.remove('shake'); }, 440);
+        }
+        if (dbl) {
+          setTimeout(function () {
+            if (!alive()) return;
+            e0.classList.remove('land'); e1.classList.remove('land');
+            void e0.offsetWidth;
+            e0.classList.add('land'); e1.classList.add('land');
+          }, 200);
+        }
+        setTimeout(function () {
+          if (e0) e0.classList.remove('land');
+          if (e1) e1.classList.remove('land');
+          if (btn) { btn.classList.remove('rolling'); btn.textContent = '✈️ 이동 중…'; }
+          resolve();
+        }, dbl ? 430 : 380);
+      }, 780);
+    });
+  }
+  function bmTokHop(idx) {
+    var box = document.getElementById('bmToks');
+    if (!box) return;
+    var el2 = box.querySelector('[data-bm-tok="' + idx + '"]');
+    if (!el2) return;
+    el2.classList.remove('hop');
+    void el2.offsetWidth;
+    el2.classList.add('hop');
+    setTimeout(function () { if (el2 && el2.classList) el2.classList.remove('hop'); }, 380);
+  }
+  function bmCellHit(pos) {
+    var c = document.querySelector('.bm-cell[data-bm-cell="' + pos + '"]');
+    if (!c) return;
+    c.classList.remove('hit');
+    void c.offsetWidth;
+    c.classList.add('hit');
+    setTimeout(function () { if (c && c.classList) c.classList.remove('hit'); }, 420);
+  }
+
+  /* ── 🔥 레이지(Rage) 충전 주사위 ──
+     꾹 누르면 0→1100ms 동안 0→100% 차오르고(노랑 → 주황 → 붉은 불꽃 MAX),
+     100% 도달 뒤 손을 떼면 🔥 MAX RAGE! 불꽃·하트 폭발 + 보너스 +2칸.
+     짧게 탭하면 15~35%에서 가벼운 링·스파크만 있고 바로 굴러간다(MAX·화면 흔들림·합성음 없음). */
+  var BM_RAGE_MS = 1100;
+  var BM_RAGE_TAP_MIN = 0.15;
+  var BM_RAGE_TAP_MAX = 0.35;
+  var bmRage = { on: false, hold: false, p: 0, t0: 0, dur: BM_RAGE_MS, raf: 0, rafType: 'raf', maxed: false };
+  function bmRageNow() { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); }
+  function bmRageTick(fn) { try { bmRage.rafType = 'raf'; return requestAnimationFrame(fn); } catch (e) { bmRage.rafType = 'to'; return setTimeout(fn, 16); } }
+  function bmRageStopTick(id) { if (!id) return; if (bmRage.rafType === 'to') { try { clearTimeout(id); } catch (e) {} } else { try { cancelAnimationFrame(id); } catch (e) {} } }
+  function bmRageEls() {
+    return {
+      box: document.getElementById('bmRollBox'),
+      btn: document.getElementById('bmRoll'),
+      fill: document.getElementById('bmRageFill'),
+      board: document.getElementById('bmBoard')
+    };
+  }
+  function bmRageMix(a, b, t) {
+    return 'rgb(' + Math.round(a[0] + (b[0] - a[0]) * t) + ',' + Math.round(a[1] + (b[1] - a[1]) * t) + ',' + Math.round(a[2] + (b[2] - a[2]) * t) + ')';
+  }
+  function bmRagePaint(p) {
+    var els = bmRageEls();
+    p = Math.max(0, Math.min(1, p));
+    bmRage.p = p;
+    var pct = Math.round(p * 100);
+    var top, bot;
+    if (p < 0.55) {
+      var t1 = p / 0.55;
+      top = bmRageMix([247, 217, 163], [255, 190, 77], t1);
+      bot = bmRageMix([233, 185, 107], [255, 140, 32], t1);
+    } else {
+      var t2 = (p - 0.55) / 0.45;
+      top = bmRageMix([255, 190, 77], [255, 84, 54], t2);
+      bot = bmRageMix([255, 140, 32], [190, 26, 16], t2);
+    }
+    var r1 = bmRage.on && p >= 0.02 && p < 0.4;
+    var r2 = bmRage.on && p >= 0.4 && p < 0.78;
+    var r3 = bmRage.on && p >= 0.78;
+    if (els.box) {
+      els.box.classList.toggle('charging', bmRage.on);
+      els.box.classList.toggle('max', bmRage.on && p >= 0.999);
+      els.box.classList.toggle('r1', r1); els.box.classList.toggle('r2', r2); els.box.classList.toggle('r3', r3);
+    }
+    if (els.fill) els.fill.style.width = pct + '%';
+    if (els.board) {
+      els.board.classList.toggle('raging', bmRage.on);
+      els.board.classList.toggle('r1', r1); els.board.classList.toggle('r2', r2); els.board.classList.toggle('r3', r3);
+    }
+    if (els.btn) {
+      if (bmRage.on) {
+        els.btn.style.background = 'linear-gradient(180deg,' + top + ',' + bot + ')';
+        els.btn.style.borderColor = p >= 0.55 ? '#ff6b3a' : '#f0b85a';
+        els.btn.style.color = p >= 0.5 ? '#fff8ec' : '#20180a';
+        els.btn.style.boxShadow = (p >= 0.999)
+          ? '0 0 0 3px rgba(255,240,180,.85), 0 0 26px rgba(255,60,20,.95), 0 0 48px rgba(255,120,20,.6)'
+          : '0 0 0 ' + (1 + p * 2).toFixed(1) + 'px rgba(255,190,80,' + (0.18 + p * 0.4).toFixed(2) + '), 0 0 ' + Math.round(10 + p * 22) + 'px rgba(255,' + Math.round(150 - p * 80) + ',' + Math.round(50 - p * 30) + ',' + (0.35 + p * 0.5).toFixed(2) + ')';
+        var label = pct >= 100 ? '🔥 MAX! 손 떼면 발사' : ('🔥 레이지 ' + pct + '%');
+        if (els.btn.textContent !== label) els.btn.textContent = label;
+      } else {
+        els.btn.style.background = ''; els.btn.style.borderColor = ''; els.btn.style.color = ''; els.btn.style.boxShadow = '';
+      }
+    }
+  }
+  function bmRageClearVisual() {
+    var els = bmRageEls();
+    if (els.box) els.box.classList.remove('charging', 'max', 'r1', 'r2', 'r3');
+    if (els.board) els.board.classList.remove('raging', 'r1', 'r2', 'r3');
+    if (els.fill) els.fill.style.width = '0%';
+    if (els.btn) { els.btn.style.background = ''; els.btn.style.borderColor = ''; els.btn.style.color = ''; els.btn.style.boxShadow = ''; }
+  }
+  function bmRageCan() {
+    if (BM.phase !== 'play' || BM.over || BM.busy) return false;
+    var btn = document.getElementById('bmRoll');
+    return !!(btn && !btn.disabled);
+  }
+  function bmRageStart() {
+    if (bmRage.on) return;
+    if (!bmRageCan()) return;
+    bmRage.on = true; bmRage.hold = true; bmRage.maxed = false;
+    bmRage.t0 = bmRageNow();
+    bmRage.dur = BM_RAGE_MS;
+    try { sndUnlock(); } catch (e) {}
+    bmRagePaint(0);
+    bmRageStopTick(bmRage.raf); bmRage.raf = 0;
+    bmRage.raf = bmRageTick(bmRageStep);
+  }
+  function bmRageTap() {
+    if (bmRage.on) return;
+    if (!bmRageCan()) return;
+    var p = BM_RAGE_TAP_MIN + Math.random() * (BM_RAGE_TAP_MAX - BM_RAGE_TAP_MIN);
+    bmRage.on = true; bmRage.hold = false; bmRage.maxed = false;
+    bmRage.t0 = bmRageNow();
+    try { sndUnlock(); } catch (e) {}
+    bmRagePaint(p);
+    bmRageFire(p, false);
+  }
+  function bmRageStep() {
+    bmRage.raf = 0;
+    if (!bmRage.on) return;
+    var p = Math.min(1, (bmRageNow() - bmRage.t0) / bmRage.dur);
+    if (p >= 1) bmRage.maxed = true;
+    bmRagePaint(p);
+    if (p >= 1) return;
+    bmRage.raf = bmRageTick(bmRageStep);
+  }
+  function bmRageRelease() {
+    if (!bmRage.on || !bmRage.hold) return;
+    var p = bmRage.p;
+    if (p < BM_RAGE_TAP_MIN) p = BM_RAGE_TAP_MIN + Math.random() * (BM_RAGE_TAP_MAX - BM_RAGE_TAP_MIN);
+    bmRageFire(p, bmRage.maxed || p >= 0.999);
+  }
+  function bmRageCancel() {
+    if (!bmRage.on) return;
+    bmRage.on = false; bmRage.hold = false; bmRage.maxed = false; bmRage.p = 0;
+    bmRageStopTick(bmRage.raf); bmRage.raf = 0;
+    bmRageClearVisual();
+    var btn = document.getElementById('bmRoll');
+    if (btn && BM.phase === 'play' && !BM.over && !BM.busy && !btn.classList.contains('rolling')) {
+      var mine = (BM.mode !== 'ai') || !(BM.players[BM.turn] && BM.players[BM.turn].ai);
+      btn.textContent = mine ? '🎲 주사위 굴리기' : '⏳ 상대 차례';
+    }
+  }
+  function bmRageFire(p, full) {
+    if (!bmRage.on) return;
+    full = !!full || !!bmRage.maxed || p >= 0.999;
+    p = Math.max(0.15, Math.min(1, Number(p) || bmRage.p || 0.15));
+    bmRage.p = p;
+    bmRage.on = false; bmRage.hold = false; bmRage.maxed = false;
+    bmRageStopTick(bmRage.raf); bmRage.raf = 0;
+    bmRageClearVisual();
+    bmRageBlast(p, full);
+    if (BM.phase !== 'play' || BM.busy || BM.over) return;
+    BM.rageBonus = full ? 2 : 0;          /* 🔥 MAX RAGE 보너스 — 주사위 합 +2칸 */
+    bmRoll();
+  }
+  function bmRageBlast(p, full) {
+    full = !!full;
+    p = Math.max(0.15, Math.min(1, p || 1));
+    var board = document.getElementById('bmBoard');
+    if (!board) return;
+    var old = board.querySelector('.bm-rage-fx');
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    var fx = document.createElement('div');
+    fx.className = 'bm-rage-fx ' + (full ? 'full' : 'light');
+    fx.setAttribute('aria-hidden', 'true');
+    var html = '';
+    if (full) {
+      html += '<span class="rf-flash"></span><span class="rf-ring"></span><span class="rf-ring b"></span>';
+      var n = Math.round(16 + p * 16);
+      for (var i = 0; i < n; i++) {
+        var a = Math.round(i * (360 / n) + (i % 3) * 5);
+        var d = Math.round(46 + (i % 4) * 20 + p * 18);
+        var kind = '', ch = '';
+        if (i % 5 === 1) { kind = ' fl'; ch = '🔥'; }
+        else if (i % 5 === 3) { kind = ' hr'; ch = '💖'; }
+        html += '<i class="rf-sp' + kind + '" style="--a:' + a + 'deg; --d:' + d + 'px; --dl:' + ((i % 3) * 0.03).toFixed(2) + 's">' + ch + '</i>';
+      }
+      html += '<em class="rf-badge">🔥 MAX RAGE!</em><i class="rf-bonus">보너스 +2칸!</i>';
+    } else {
+      if (p >= 0.3) html += '<span class="rf-ring b"></span>';
+      var m = Math.round(4 + p * 8);
+      for (var j = 0; j < m; j++) {
+        var aj = Math.round(j * (360 / m) + (j % 2) * 11);
+        var dj = Math.round(26 + (j % 3) * 10 + p * 14);
+        html += '<i class="rf-sp" style="--a:' + aj + 'deg; --d:' + dj + 'px; --dl:' + ((j % 2) * 0.02).toFixed(2) + 's"></i>';
+      }
+    }
+    fx.innerHTML = html;
+    board.appendChild(fx);
+    if (full) {
+      board.classList.remove('impact'); void board.offsetWidth; board.classList.add('impact');
+      var shell = document.querySelector('.bm-shell');
+      if (shell && shell.classList) {
+        shell.classList.remove('bm-screen-shake'); void shell.offsetWidth; shell.classList.add('bm-screen-shake');
+        setTimeout(function () { if (shell.classList) shell.classList.remove('bm-screen-shake'); }, 340);
+      }
+      setTimeout(function () { if (board.classList) board.classList.remove('impact'); }, 400);
+      try { bmSfx('rage'); } catch (e) {}
+      try { if (navigator.vibrate) navigator.vibrate([18, 26, 34]); } catch (e) {}
+    }
+    setTimeout(function () { if (fx.parentNode) fx.parentNode.removeChild(fx); }, full ? 1250 : 820);
+  }
+  function bindBmRageBtn(btn) {
+    if (!btn || btn.__rageBound) return;
+    btn.__rageBound = true;
+    var pid = null, lastUp = 0;
+    function down(ev) {
+      if (btn.disabled) return;
+      if (ev && ev.type === 'pointerdown') {
+        if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+        pid = ev.pointerId;
+        try { if (btn.setPointerCapture && pid !== undefined) btn.setPointerCapture(pid); } catch (e) {}
+      }
+      lastUp = Date.now();
+      bmRageStart();
+    }
+    function up(ev) {
+      if (ev && ev.type === 'pointerup' && pid !== null && ev.pointerId !== undefined && ev.pointerId !== pid) return;
+      pid = null; lastUp = Date.now();
+      bmRageRelease();
+    }
+    function cancel(ev) { pid = null; lastUp = Date.now(); bmRageCancel(); }
+    btn.addEventListener('pointerdown', down);
+    btn.addEventListener('pointerup', up);
+    btn.addEventListener('pointercancel', cancel);
+    btn.addEventListener('pointerleave', function (ev) {
+      if (ev && ev.pointerType === 'mouse' && bmRage.on && bmRage.hold) cancel(ev);
+    });
+    btn.addEventListener('click', function (ev) {
+      if (ev && ev.preventDefault) ev.preventDefault();
+      if (Date.now() - lastUp < 700) return;
+      if (btn.disabled) return;
+      bmRageTap();
+    });
+    if (typeof window.PointerEvent === 'undefined') {
+      btn.addEventListener('touchstart', function () { lastUp = Date.now(); bmRageStart(); }, { passive: true });
+      btn.addEventListener('touchend', function () { lastUp = Date.now(); bmRageRelease(); }, { passive: true });
+      btn.addEventListener('touchcancel', function () { lastUp = Date.now(); bmRageCancel(); }, { passive: true });
+    }
+  }
+
+  /* ── 게임 시작 ── */
+  function bmStart(mode, again) {
+    BM = bmBlank();
+    BM.mode = mode === 'ai' ? 'ai' : 'local';
+    BM.phase = 'play';
+    var emA = emojiOf('a') || '🐻', emB = emojiOf('b') || '🐰';
+    if (emA === emB) { emA = '🐻'; emB = '🐰'; }
+    if (BM.mode === 'ai') {
+      var mySide = S.me === 'b' ? 'b' : 'a', pal = mySide === 'a' ? 'b' : 'a';
+      var myEm = emojiOf(mySide) || '🐻', palEm = emojiOf(pal) || '🐰';
+      if (myEm === palEm) palEm = myEm === '🐻' ? '🐰' : '🐻';
+      BM.players = [
+        { name: nameOf(mySide), em: myEm, ai: false, cash: BM_START_CASH, pos: 0, skip: 0 },
+        { name: nameOf(pal) + ' AI', em: '🤖', ai: true, cash: BM_START_CASH, pos: 0, skip: 0 }
+      ];
+    } else {
+      BM.players = [
+        { name: nameOf('a'), em: emA, ai: false, cash: BM_START_CASH, pos: 0, skip: 0 },
+        { name: nameOf('b'), em: emB, ai: false, cash: BM_START_CASH, pos: 0, skip: 0 }
+      ];
+    }
+    BM.turn = 0;
+    BM.log = [];
+    bmLog('🎲 커플 부루마불 시작! 여행자금 ' + bmNum(BM_START_CASH) + '원');
+    if (again) bmLog('🔄 새 게임! 판을 처음부터 다시 시작해요');
+    else bmLog('💡 주사위 단추를 꾹 누르면 🔥 MAX RAGE 보너스 +2칸!');
+    try { sndUnlock(); } catch (e) {}
+    bmSfx('start');
+    bmRender();
+    bmMaybeAI();
+  }
+
+  function bmRoll() {
+    if (BM.phase !== 'play' || BM.busy || BM.over) return;
+    var p = BM.turn, pl = BM.players[p];
+    if (!pl) return;
+    if (pl.skip > 0) {
+      BM.rageBonus = 0;
+      pl.skip--;
+      bmLog('🛑 ' + pl.name + ' 비행기 결항으로 쉬어가요 (' + pl.skip + '턴 남음)');
+      bmNextTurn();
+      return;
+    }
+    BM.busy = true;
+    try { sndUnlock(); } catch (e) {}
+    var bonus = BM.rageBonus || 0; BM.rageBonus = 0;
+    var fd = BM.forceDice; BM.forceDice = 0;   /* 점검용(__bmForceDice)으로 지정한 눈이 있으면 그 눈을 쓴다 */
+    var d1 = fd ? fd[0] : 1 + Math.floor(Math.random() * 6), d2 = fd ? fd[1] : 1 + Math.floor(Math.random() * 6);
+    var total = d1 + d2 + bonus;
+    BM.dice = [d1, d2];
+    bmLog('🎲 ' + pl.name + ' ' + d1 + ' + ' + d2 + ' = ' + (d1 + d2) + (bonus ? ' (🔥 MAX 보너스 +' + bonus + ')' : ''));
+    bmPaintLog();
+    bmSfx('roll');
+    var again = (d1 === d2);
+    bmDiceShow(d1, d2, bonus).then(function () {
+      return bmWalk(p, total);
+    }).then(function () {
+      return bmLand(p);
+    }).then(function () {
+      if (BM.over) { BM.busy = false; return; }
+      if (again) {
+        BM.dbl++;
+        if (BM.dbl >= 3) { bmLog('더블 3번! 이번 턴은 여기까지'); BM.dbl = 0; bmNextTurn(); return; }
+        bmLog('더블! 한 번 더 굴려요'); BM.busy = false; bmRender(); bmMaybeAI(); return;
+      }
+      BM.dbl = 0;
+      bmNextTurn();
+    }).catch(function () {
+      BM.busy = false;
+      bmLog('⚠️ 이번 수를 마무리하지 못했어요. 주사위를 다시 눌러 주세요');
+      bmRender();
+    });
+  }
+  function bmPaintLog() {
+    var box = document.getElementById('bmLogBox');
+    if (!box) return;
+    box.innerHTML = BM.log.slice(0, 3).map(function (t) { return '<p>' + bmEsc(t) + '</p>'; }).join('');
+    var txt = document.getElementById('bmTurnTxt');
+    if (txt && BM.players[BM.turn]) txt.textContent = BM.over ? ('🏆 ' + BM.players[BM.winner].name + ' 우승!') : (BM.players[BM.turn].em + ' ' + BM.players[BM.turn].name + ' 차례');
+    var wals = document.querySelectorAll('.bm-wal');
+    for (var i = 0; i < wals.length; i++) {
+      var sp = wals[i].querySelector('span');
+      if (sp && BM.players[i]) sp.textContent = bmWon(BM.players[i].cash);
+      wals[i].classList.toggle('on', i === BM.turn);
+    }
+  }
+  function bmWalk(p, steps) {
+    var pl = BM.players[p];
+    var chain = Promise.resolve();
+    for (var s = 0; s < Math.max(1, steps); s++) {
+      chain = chain.then(function () {
+        pl.pos = (pl.pos + 1) % BM_N;
+        if (pl.pos === 0) {
+          pl.cash += BM_PASS;
+          bmLog('🧳 ' + pl.name + ' 여행 출발 통과 · 여행자금 ' + bmWon(BM_PASS) + '원');
+        }
+        bmPlaceTokens();
+        bmPaintLog();
+        bmTokHop(p);
+        bmCellHit(pl.pos);
+        bmSfx(pl.pos === 0 ? 'salary' : 'step');
+        return bmSleep(165);
+      });
+    }
+    return chain;
+  }
+  function bmCharge(from, to, amount, why) {
+    var a = BM.players[from];
+    amount = Math.max(0, Math.round(amount));
+    if (!a) return Promise.resolve();
+    bmPay(from, to, amount, why);
+    return Promise.resolve();
+  }
+  function bmPay(from, to, amount, why) {
+    var a = BM.players[from], b = (to >= 0 ? BM.players[to] : null);
+    amount = Math.max(0, Math.round(amount));
+    a.cash -= amount;
+    if (b) b.cash += amount;
+    bmLog('💸 ' + a.name + ' → ' + (b ? b.name : '은행') + ' ' + bmWon(amount) + '원' + (why ? ' (' + why + ')' : ''));
+    if (amount > 0) bmSfx('pay');
+    if (a.cash < 0) bmBankrupt(from);
+  }
+  function bmNetWorth(p) {
+    var pl = BM.players[p];
+    if (!pl) return 0;
+    var v = Math.max(0, Number(pl.cash) || 0);
+    for (var i = 0; i < BM_N; i++) {
+      var own = BM.owners[i];
+      if (!own || own.p !== p) continue;
+      var info = bmInfo(i);
+      if (info.kind === 'gold') v += info.price;
+      else if (info.kind === 'st') v += info.price + bmUpgCum(info, 0, Math.max(0, Math.min(BM_MAX_LV, own.lv || 0)));
+    }
+    return v;
+  }
+  function bmBankrupt(idx) {
+    var other = 1 - idx;
+    BM.over = true; BM.winner = other; BM.players[idx].cash = 0;
+    bmLog('🏁 ' + BM.players[idx].name + ' 여행자금 소진! ' + BM.players[other].name + ' 우승');
+    try { lotAddCoins(30); } catch (e) {}
+    bmSfx('win');
+    BM.busy = false;
+    try { bmRender(); } catch (e) {}
+    setTimeout(function () { bmResultModal(); }, 320);
+  }
+  function bmResultModal() {
+    var w = BM.winner;
+    var rows = BM.players.map(function (pl, k) {
+      var val = bmNetWorth(k);
+      return '<div class="bm-nwrow' + (k === w ? ' win' : '') + '"><b>' + bmEsc(pl.em + ' ' + pl.name) + '</b><span>' + (val < 0 ? '-' : '') + bmWon(val) + '원</span></div>';
+    }).join('');
+    bmAsk('🏆 ' + bmEsc(BM.players[w].name) + ' 우승!',
+      '<p>' + bmEsc(BM.players[w].em + ' ' + BM.players[w].name) + '이(가) 여행지 쟁탈전에서 이겼어요.<br>🪙 하트 코인 <b>30개</b>를 받았습니다!</p>'
+      + '<p class="bm-nwcap">최종 순자산 (여행자금 + 여행지·숙소 가치)</p>' + rows,
+      [{ label: '한 번 더', cls: 'main' }, { label: '💬 톡에 공유', cls: 'share' }, { label: '그만두기', cls: 'ghost' }]
+    ).then(function (i) {
+      if (i === 0) bmStart(BM.mode);
+      else if (i === 1) bmShareToChat();
+      else bmQuit();
+    });
+  }
+  function bmLand(p) {
+    var pl = BM.players[p], i = pl.pos, info = bmInfo(i), own = BM.owners[i];
+    if (info.kind === 'start') {
+      bmLog('🧳 ' + pl.name + ' 여행 출발점 도착');
+      return Promise.resolve();
+    }
+    if (info.kind === 'key') {
+      var c = BM_KEYS[Math.floor(Math.random() * BM_KEYS.length)];
+      return bmCardModal(p, '🗝️ 여행 황금열쇠', c).then(function () { return bmSettle(p, c.amt, '여행 황금열쇠'); });
+    }
+    if (info.kind === 'savings') {
+      var s = BM_SAVINGS[Math.floor(Math.random() * BM_SAVINGS.length)];
+      return bmCardModal(p, '💰 여행 적금', s).then(function () { return bmSettle(p, s.amt, '여행 적금'); });
+    }
+    if (info.kind === 'cancel') {
+      pl.skip = 2;
+      bmLog('🛑 ' + pl.name + ' 비행기 결항! 다음 2턴은 쉬어가요');
+      if (pl.ai) return bmSleep(360);
+      return bmAsk('🛑 비행기 결항', '<p>갑자기 비행기가 결항됐어요.<br><b>' + bmEsc(pl.name) + '</b>은(는) <b>2턴</b>을 쉬어가요. 공항 카페에서 잠깐 쉬고 다시 출발!</p>', [{ label: '확인', cls: 'main' }]);
+    }
+    if (info.kind === 'transit') {
+      if (pl.ai) {
+        var cands = [];
+        for (var k = 0; k < BM_N; k++) {
+          var inf = bmInfo(k);
+          if ((inf.kind === 'st' || inf.kind === 'gold') && !BM.owners[k]) cands.push(k);
+        }
+        if (!cands.length) {
+          for (var k2 = 0; k2 < BM_N; k2++) {
+            var inf2 = bmInfo(k2);
+            if (inf2.kind === 'st' || inf2.kind === 'gold') cands.push(k2);
+          }
+        }
+        var pick = cands[Math.floor(Math.random() * cands.length)];
+        if (pick === undefined) return Promise.resolve();
+        pl.pos = pick;
+        bmPlaceTokens();
+        bmLog('✈️ ' + pl.name + ' 환승 라운지로 ' + bmInfo(pick).name + ' 이동');
+        return bmLand(p);
+      }
+      return bmTransitPick(p);
+    }
+    /* 여행지 · 황금 여행지 */
+    if (!own) {
+      var canBuy = pl.cash >= info.price;
+      var buyNote = (info.kind === 'gold')
+        ? '<p>👑 <b>황금 여행지</b>는 처음부터 리조트까지 완성된 곳이라 업그레이드가 없어요. 대신 통행료가 <b>' + bmWon(info.toll) + '원</b>으로 가장 세요.</p>'
+        : '';
+      if (pl.ai) {
+        return bmSleep(420).then(function () {
+          if (!canBuy || pl.cash < info.price * 1.25 || pl.cash - info.price < BM_AI_RESERVE) {
+            bmLog(pl.name + '은(는) ' + info.name + '을(를) 사지 않았어요');
+            return Promise.resolve();
+          }
+          return bmBuy(p, i, bmAiTarget(info, 0, pl.cash, info.price));
+        });
+      }
+      if (!canBuy) {
+        bmLog(pl.name + '은(는) 잔액이 모자라 ' + info.name + ' 매입을 못 했어요 (' + bmWon(pl.cash) + ')');
+        return bmAsk('🏷️ 잔액 부족', '<p><b>' + bmEsc(info.flag + ' ' + info.full) + '</b> 매입가가 <b>' + bmWon(info.price) + '원</b>인데 지금 여행자금은 <b>' + bmWon(pl.cash) + '원</b>이에요.<br>다음에 여유가 생기면 사요.</p>', [{ label: '확인', cls: 'main' }]);
+      }
+      if (info.kind === 'gold') {
+        var gbody = '<p><b>' + bmEsc(info.flag + ' ' + info.full) + '</b><br>👑 황금 여행지 · 매입가 <b>' + bmWon(info.price) + '원</b> · 통행료 ' + bmWon(info.toll) + '원</p>'
+          + '<p class="bm-tip">' + bmEsc(info.tip) + '</p>' + buyNote;
+        return bmAsk('👑 ' + bmEsc(info.name), gbody,
+          [{ label: '매입하기 · ' + bmWon(info.price) + '원', cls: 'main' }, { label: '안 사기', cls: 'ghost' }]).then(function (pick) {
+            if (pick === 0) return bmBuy(p, i, 0);
+            bmLog(pl.name + '은(는) ' + info.name + '을(를) 사지 않았어요');
+            return Promise.resolve();
+          });
+      }
+      return bmBuyDeal(p, i).then(function (target) {
+        if (target < 0) { bmLog(pl.name + '은(는) ' + info.name + '을(를) 사지 않았어요'); return Promise.resolve(); }
+        return bmBuy(p, i, target);
+      });
+    }
+    if (own.p === p) {
+      var curLv = Math.max(0, Math.min(BM_MAX_LV, own.lv || 0));
+      if (info.kind !== 'st' || curLv >= BM_MAX_LV) {
+        if (info.kind === 'gold') {
+          bmLog('👑 ' + pl.name + ' 내 황금 여행지 ' + info.name + ' 도착 — 완성된 곳이라 업그레이드가 없어요 (통행료 ' + bmWon(bmTollOf(i)) + '원)');
+          if (pl.ai) return Promise.resolve();
+          return bmAsk('👑 ' + bmEsc(info.name), '<p>황금 여행지는 처음부터 <b>리조트까지 끝난</b> 여행지예요.<br>업그레이드 없이 통행료 <b>' + bmWon(bmTollOf(i)) + '원</b>을 그대로 받아요.</p>' + bmUpgLadder(info, curLv), [{ label: '확인', cls: 'main' }]);
+        }
+        bmLog('🏨 ' + pl.name + ' 내 여행지 ' + info.name + ' 도착 — ' + BM_UPG[BM_MAX_LV].name + ' 완성 (통행료 ' + bmWon(bmTollOf(i)) + '원)');
+        if (pl.ai) return Promise.resolve();
+        return bmAsk('🏨 ' + bmEsc(info.name), '<p><b>' + bmEsc(info.name) + '</b>은(는) <b>내 여행지</b>예요.<br>이미 <b>' + BM_UPG[BM_MAX_LV].icon + ' ' + bmEsc(BM_UPG[BM_MAX_LV].name) + '</b>까지 끝난 <b>최고 단계</b>라 더 지을 게 없어요.<br>통행료 <b>' + bmWon(bmTollOf(i)) + '원</b>을 그대로 받아요.</p>', [{ label: '확인', cls: 'main' }]);
+      }
+      var nextU = BM_UPG[curLv + 1];
+      var nextCost = bmUpgCum(info, curLv, curLv + 1);
+      if (pl.ai) {
+        return bmSleep(360).then(function () {
+          var to = bmAiTarget(info, curLv, pl.cash, 0);
+          if (to > curLv) return bmBuy(p, i, to);
+          bmLog('🤖 ' + pl.name + ' 예비비 부족으로 ' + info.name + ' ' + nextU.name + ' 보류');
+          return Promise.resolve();
+        });
+      }
+      if (pl.cash < nextCost) {
+        bmLog(pl.name + '은(는) 잔액 부족으로 ' + nextU.name + '을 못 지었어요 (' + bmWon(nextCost) + '원 필요)');
+        return bmAsk('🪙 잔액 부족', '<p><b>' + bmEsc(info.name) + '</b>은(는) <b>내 여행지</b>예요. ' + nextU.icon + ' ' + bmEsc(nextU.name) + '에는 <b>' + bmWon(nextCost) + '원</b>이 필요한데 지금 여행자금은 <b>' + bmWon(pl.cash) + '원</b>이에요.<br>다음에 여유가 생기면 지어요.</p>' + bmUpgPick(info, curLv, curLv, curLv, true), [{ label: '확인', cls: 'main' }]);
+      }
+      return bmBuyDeal(p, i).then(function (target) {
+        if (target < 0) { bmLog(pl.name + '은(는) ' + info.name + ' 건설을 다음 기회로 미뤘어요'); return Promise.resolve(); }
+        return bmBuy(p, i, target);
+      });
+    }
+    /* 상대 여행지 — 통행료 + 💞 애정 미션 */
+    var toll = bmTollOf(i);
+    var ownLv = Math.max(0, Math.min(BM_MAX_LV, own.lv || 0));
+    var stageTxt = (info.kind === 'gold') ? ' (👑 황금 여행지)' : (ownLv ? ' (' + BM_UPG[ownLv].icon + ' ' + bmEsc(BM_UPG[ownLv].name) + ')' : '');
+    var mission = BM_MISSIONS[Math.floor(Math.random() * BM_MISSIONS.length)];
+    var tbody = '<p><b>' + bmEsc(info.flag + ' ' + info.full) + '</b>은(는) <b>' + bmEsc(BM.players[own.p].em + ' ' + BM.players[own.p].name) + '</b>의 여행지예요.'
+      + stageTxt + '<br>통행료 <b>' + bmWon(toll) + '원</b>을 냅니다.</p>'
+      + '<div class="bm-mission"><b>💞 애정 미션</b>' + bmEsc(mission) + '</div>';
+    if (pl.ai) {
+      bmLog('💸 ' + pl.name + ' ' + info.name + ' 통행료 ' + bmWon(toll) + '원 (통행료 대신 💞 ' + mission + ')');
+      return bmSleep(380).then(function () { return bmCharge(p, own.p, toll, info.name + ' 통행료'); });
+    }
+    return bmAsk('💸 통행료', tbody, [{ label: '통행료 내기 · ' + bmWon(toll) + '원', cls: 'main' }]).then(function () {
+      bmLog('💞 ' + pl.name + ' 애정 미션: ' + mission);
+      return bmCharge(p, own.p, toll, info.name + ' 통행료');
+    });
+  }
+  function bmCardModal(p, title, card) {
+    bmSfx(title.indexOf('황금열쇠') >= 0 ? 'key' : 'salary');
+    if (BM.mode === 'ai' && BM.players[p].ai) {
+      bmLog(title + ' — ' + card.t + ' (' + (card.amt >= 0 ? '+' : '') + bmWon(card.amt) + ')');
+      return bmSleep(320);
+    }
+    return bmAsk(title, '<p><b>' + bmEsc(card.t) + '</b><br>' + card.d + '</p>', [{ label: '확인', cls: 'main' }]);
+  }
+  function bmSettle(p, amt, why) {
+    if (amt >= 0) { BM.players[p].cash += amt; bmLog('💰 ' + BM.players[p].name + ' +' + bmWon(amt) + ' (' + why + ')'); return Promise.resolve(); }
+    return bmCharge(p, -1, -amt, why);
+  }
+  function bmBuy(p, i, toLv) {
+    var info = bmInfo(i), own = BM.owners[i], pl = BM.players[p];
+    if (!info || !pl || (info.kind !== 'st' && info.kind !== 'gold')) return Promise.resolve();
+    var want = (toLv === undefined || toLv === null) ? null : Math.max(0, Math.min(BM_MAX_LV, Number(toLv) || 0));
+    if (!own) {
+      var lv0 = (info.kind === 'st' && want) ? want : 0;
+      var build0 = bmUpgCum(info, 0, lv0);
+      var total0 = info.price + build0;
+      pl.cash -= total0;
+      BM.owners[i] = { p: p, lv: lv0 };
+      bmSfx('buy');
+      if (lv0 > 0) {
+        var ic0 = '';
+        for (var a = 1; a <= lv0; a++) ic0 += BM_UPG[a].icon;
+        bmLog(ic0 + ' ' + pl.name + ' ' + info.name + ' 인수+' + lv0 + '단계 건설! (' + bmWon(total0) + '원 · 통행료 ' + bmWon(bmTollOf(i)) + '원)');
+      } else {
+        bmLog('🏷️ ' + pl.name + ' ' + info.name + ' 매입 (' + bmWon(info.price) + '원)');
+      }
+      if (pl.cash < 0) bmBankrupt(p);
+    } else if (own.p === p && info.kind === 'st' && (own.lv || 0) < BM_MAX_LV) {
+      var from = Math.max(0, Math.min(BM_MAX_LV, own.lv || 0));
+      var lv = (want === null) ? from + 1 : want;
+      if (lv > BM_MAX_LV) lv = BM_MAX_LV;
+      if (lv > from) {
+        var cost = bmUpgCum(info, from, lv);
+        var ic = '';
+        for (var k2 = from + 1; k2 <= lv; k2++) ic += BM_UPG[k2].icon;
+        pl.cash -= cost;
+        own.lv = lv;
+        bmSfx('buy');
+        if (lv - from === 1) bmLog(ic + ' ' + pl.name + ' ' + info.name + ' ' + BM_UPG[lv].name + '! (' + bmWon(cost) + '원 · 통행료 ' + bmWon(bmTollOf(i)) + '원)');
+        else bmLog(ic + ' ' + pl.name + ' ' + info.name + ' ' + (from >= 1 ? from + '→' + lv : '1~' + lv) + '단계 건설! (' + bmWon(cost) + '원 · 통행료 ' + bmWon(bmTollOf(i)) + '원)');
+        if (pl.cash < 0) bmBankrupt(p);
+      }
+    } else if (own.p !== p) {
+      bmLog('🚫 ' + pl.name + ' ' + info.name + '은(는) ' + ((BM.players[own.p] && BM.players[own.p].name) || '상대') + '의 여행지라 살 수 없어요');
+    }
+    try { bmRender(); } catch (e) {}
+    return Promise.resolve();
+  }
+  function bmTransitPick(p) {
+    var el2 = bmModalEl();
+    var btns = '';
+    for (var i = 0; i < BM_N; i++) {
+      var info = bmInfo(i);
+      if (info.kind !== 'st' && info.kind !== 'gold') continue;
+      btns += '<button type="button" data-bm-transit="' + i + '"><b>' + bmEsc(info.flag + ' ' + info.name) + '</b>'
+        + '<em>' + (BM.owners[i] ? '통행료 ' + bmWon(bmTollOf(i)) : bmWon(info.price)) + '</em></button>';
+    }
+    bmModalOpen('✈️ 환승 라운지', '<p>KTX·항공으로 어디든! 원하는 여행지로 바로 이동해요.<br>이동한 칸의 규칙(매입·통행료)이 바로 적용돼요.</p><div class="bm-chips">' + btns + '</div>',
+      [{ label: '취소', cls: 'ghost' }]);
+    return new Promise(function (resolve) {
+      if (!el2) { resolve(); return; }
+      el2.onclick = function (ev) {
+        var tr = bmUpAttr(ev.target, el2, 'data-bm-transit');
+        if (tr === null) {
+          if (bmUpAttr(ev.target, el2, 'data-bm-pick') !== null) {
+            el2.onclick = null; bmModalClose(); bmLog('✈️ ' + BM.players[p].name + ' 환승을 취소했어요'); resolve();
+          }
+          return;
+        }
+        el2.onclick = null;
+        bmModalClose();
+        var pick = Number(tr);
+        if (isNaN(pick)) { resolve(); return; }
+        BM.players[p].pos = pick;
+        bmPlaceTokens();
+        bmLog('✈️ ' + BM.players[p].name + ' ' + bmInfo(pick).name + '으로 이동');
+        bmLand(p).then(function () { resolve(); });
+      };
+    });
+  }
+  function bmNextTurn() {
+    BM.busy = false;
+    BM.turn = (BM.turn + 1) % 2;
+    BM.dbl = 0;
+    bmRender();
+    bmMaybeAI();
+  }
+  function bmMaybeAI() {
+    if (BM.phase !== 'play' || BM.over || BM.busy) return;
+    var pl = BM.players[BM.turn];
+    if (BM.mode === 'ai' && pl && pl.ai) {
+      setTimeout(function () { if (BM.phase === 'play' && !BM.over && !BM.busy && BM.players[BM.turn] && BM.players[BM.turn].ai) bmRoll(); }, 760);
+    }
+  }
+  function bmQuit() {
+    bmRageCancel();
+    BM = bmBlank();
+    bmRender();
+  }
+  function bmRestartAsk() {
+    bmAsk('새 게임', '<p>지금 판을 접고 처음부터 다시 시작할까요?</p>',
+      [{ label: '다시 시작', cls: 'main' }, { label: '취소', cls: 'ghost' }]).then(function (pick) {
+        if (pick !== 0) return;
+        bmStart(BM.mode, true);
+      });
+  }
+  function bmQuitAsk() {
+    bmAsk('그만두기', '<p>게임을 끝내고 모드 선택으로 돌아갑니다.</p>',
+      [{ label: '그만두기', cls: 'main' }, { label: '계속', cls: 'ghost' }]).then(function (pick) {
+        if (pick === 0) bmQuit();
+      });
+  }
+  function bmShareText() {
+    var p = BM.players;
+    if (!p || p.length < 2) return '';
+    var count = function (k) { var n = 0; for (var i = 0; i < BM_N; i++) if (BM.owners[i] && BM.owners[i].p === k) n++; return n; };
+    if (BM.over) {
+      var w = BM.winner, l = 1 - BM.winner;
+      return '🎲 커플 부루마불 · 여행지 쟁탈전 결과\n'
+        + '🏆 우승: ' + p[w].em + ' ' + p[w].name + ' (여행자금 ' + bmNum(p[w].cash) + '원 · 여행지 ' + count(w) + '곳)\n'
+        + p[l].em + ' ' + p[l].name + ': ' + bmNum(p[l].cash) + '원 · 여행지 ' + count(l) + '곳\n'
+        + '다음엔 진짜로 여행 가자 💕';
+    }
+    return '🎲 커플 부루마불 한 판 하는 중!\n'
+      + p[0].em + ' ' + p[0].name + ' ' + bmNum(p[0].cash) + '원 · ' + p[1].em + ' ' + p[1].name + ' ' + bmNum(p[1].cash) + '원\n'
+      + '지금 ' + p[BM.turn].em + ' ' + p[BM.turn].name + ' 차례 💕';
+  }
+  var bmShareBusy = false;
+  async function bmShareToChat() {
+    if (bmShareBusy) return;
+    if (!sb || !S.code) { toast('톡을 아직 못 열었어요. 잠시 뒤 다시 해 주세요'); return; }
+    if (BM.phase !== 'play') return;
+    var txt = bmShareText();
+    if (!txt) return;
+    bmShareBusy = true;
+    try {
+      bmHide();
+      bmModalClose();
+      setTab('chat');
+      await sendMessage('text', txt);
+      setTimeout(function () { toast('💬 우리 톡에 부루마불 소식을 보냈어요'); }, 900);
+    } catch (e) {
+      toast(String((e && e.message) || e));
+    } finally {
+      bmShareBusy = false;
+    }
+  }
+  function bmHide() {
+    var ov = document.getElementById('bmOv');
+    if (ov) { ov.hidden = true; ov.setAttribute('aria-hidden', 'true'); }
+    bmFrom = '';
+  }
+  function bmOpen(from) {
+    var ov = document.getElementById('bmOv');
+    if (!ov) return;
+    bmFrom = from || '';
+    if (from === 'game') { if (G && G.on) { if (G.started) pauseGame(); else closeGame(); } }
+    else if (from === 'lot') { closeLot(); }
+    bmRender();
+    ov.hidden = false;
+    ov.setAttribute('aria-hidden', 'false');
+    bmFit();
+  }
+  function bmClose() {
+    var ov = document.getElementById('bmOv');
+    if (!ov) return;
+    try { bmRageCancel(); } catch (e) {}
+    bmModalClose();
+    var was = bmFrom;
+    ov.hidden = true; ov.setAttribute('aria-hidden', 'true');
+    bmFrom = '';
+    if (was === 'lot') { openLot(); }
+    else if (was === 'game') { if (G && G.on) reopenGame(); else openGame(); }
+  }
+  /* 화면 연결 — 한 번만 문서에 위임한다(다시 그려도 단추가 살아 있게) */
+  function bmBind() {
+    var close = document.getElementById('bmClose');
+    if (close) close.addEventListener('click', bmClose);
+    var snd = document.getElementById('bmSnd');
+    if (snd) snd.addEventListener('click', function () {
+      SND.sfxOn = !SND.sfxOn;
+      try { sndSavePrefs(); } catch (e) {}
+      bmUpdateSndBtn(); try { sndUnlock(); } catch (e) {}
+      if (SND.sfxOn) bmSfx('buy');
+      toast(SND.sfxOn ? '🔊 효과음 켜짐' : '🔈 효과음 꺼짐');
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#gameSwitch button[data-gm], #lotSwitch button[data-gm]'), function (b) {
+      b.addEventListener('click', function () {
+        if (b.getAttribute('data-gm') !== 'bm') return;
+        var inLot = !!(b.closest && b.closest('#lotSwitch'));
+        bmOpen(inLot ? 'lot' : 'game');
+      });
+    });
+    var body = document.getElementById('bmBody');
+    if (body) body.addEventListener('click', function (ev) {
+      var t = ev.target;
+      while (t && t !== body && !(t.getAttribute && (t.getAttribute('data-bm-mode') || t.id === 'bmRestart' || t.id === 'bmQuit' || t.id === 'bmShare'))) t = t.parentNode;
+      if (!t || t === body) return;
+      var mode = t.getAttribute && t.getAttribute('data-bm-mode');
+      if (mode) { bmStart(mode); return; }
+      if (t.id === 'bmRestart') { bmRestartAsk(); return; }
+      if (t.id === 'bmQuit') { bmQuitAsk(); return; }
+      if (t.id === 'bmShare') { bmShareToChat(); return; }
+    });
+    var modal = document.getElementById('bmModal');
+    if (modal) modal.addEventListener('click', function (ev) { if (ev.target === modal) { /* 바깥을 눌러도 닫지 않는다 — 실수 방지 */ } });
+    window.addEventListener('resize', function () { if (document.getElementById('bmOv') && !document.getElementById('bmOv').hidden) bmFit(); });
+    document.addEventListener('keydown', function (e) {
+      var ov = document.getElementById('bmOv');
+      if (!ov || ov.hidden) return;
+      if (e.key === 'Escape') {
+        if (document.getElementById('bmModal') && document.getElementById('bmModal').classList.contains('on')) return;
+        bmClose();
+      }
+    });
+  }
+  /* 점검용 — 다음 굴림의 주사위 눈을 지정한다(테스트에서만 호출 · 화면 단추·일반 놀이에는 관여하지 않는다) */
+  if (typeof window !== 'undefined') window.__bmForceDice = function (a, b) {
+    var x = Math.max(1, Math.min(6, Number(a) || 1)), y = Math.max(1, Math.min(6, Number(b) || 1));
+    if (BM && BM.phase === 'play') BM.forceDice = [x, y];
+  };
+  if (typeof window !== 'undefined') window.__bmState = function () {
+    return {
+      phase: BM.phase, mode: BM.mode, turn: BM.turn, busy: !!BM.busy, over: !!BM.over, winner: BM.winner,
+      dice: BM.dice.slice(),
+      players: (BM.players || []).map(function (p) { return { name: p.name, em: p.em, ai: !!p.ai, cash: p.cash, pos: p.pos, skip: p.skip }; }),
+      owners: BM.owners, log: BM.log.slice(0, 8),
+      rage: { on: !!bmRage.on, hold: !!bmRage.hold, p: bmRage.p, maxed: !!bmRage.maxed },
+      n: BM_N, def: BM_DEF.length, cells: Object.keys(BM_PLACES).length
+    };
+  };
+
   /* 점검용 상태 노출 — 앱 동작에는 관여하지 않는다 (v58: ❄️ 눈·시즌 D-day) */
   if (typeof window !== 'undefined') window.__snowState = function () {
     var cv = document.getElementById('snow');
@@ -10260,6 +11772,7 @@
     buildStickerTray();
     initMapZoom();
     initMapShare();     /* 📸 지도 공유 카드 (v62) */
+    bmBind();           /* 🎲 커플 부루마불 (v65) */
     bind();
     setupViewportFit();
     snowInit();          /* ❄️ 겨울 눈 — 저장한 선택(없으면 12·1·2월이면 켜짐) */
