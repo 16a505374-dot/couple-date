@@ -7830,6 +7830,7 @@
     ctx: null, sfxGain: null, bgmGain: null, master: null,
     bgmOn: true, sfxOn: true,
     playing: false, step: 0, nextAt: 0, timer: null, hatBuf: null,
+    bmPlaying: false, bmStep: 0, bmNextAt: 0, bmTimer: null,   /* v67: 부루마불 전용 BGM 루프 */
     kickPending: false   /* v50: 앱을 나갔다 돌아와 첫 제스처를 기다리는 중 */
   };
   (function () {
@@ -7902,56 +7903,81 @@
     } catch (e) {}
     return false;
   }
-  /* 지금 BGM 이 울려야 하는 상태인가 — 게임 중 + 사용자가 켜 둔 상태 */
-  function sndWantBgm() {
-    return !!(SND.bgmOn && typeof G !== 'undefined' && G && G.on && G.started);
+  /* 지금 BGM 이 울려야 하는 곳 — 'bm'(부루마불 화면 열림) | 'pang'(흑곰팡 진행 중) | ''(없음)
+     v67: 부루마불에도 BGM 을 넣으면서 한 화면에서 한 곡만 깔끔하게 울리도록 한곳에서 고른다.
+     · 부루마불 오버레이가 열려 있으면 부루마불 BGM (열 때·닫을 때·복귀할 때·제스처마다 다시 확인)
+     · 흑곰팡은 진행 중이고 부루마불에 잠깐 비켜 주지 않았을 때만 (G.paused) */
+  function sndBgmMode() {
+    if (!SND.bgmOn) return '';
+    if (typeof bmOverlayOpen === 'function' && bmOverlayOpen()) return 'bm';
+    if (typeof G !== 'undefined' && G && G.on && G.started && !G.paused) return 'pang';
+    return '';
   }
-  /* 끊긴 BGM 루프를 처음부터 다시 건다.
+  /* 원하는 BGM 한 곡만 울리게 맞춘다 — 곡이 바뀌면 앞 곡은 끄고 새 곡을 처음부터 건다.
      잠긴 동안 쌓여 있던 예약 시각(nextAt)이 과거가 되어 있어 그대로 두면 복귀 순간
-     여러 음이 한꺼번에 터지므로 step·nextAt 을 새로 잡는다. */
-  function sndRestartBgm() {
-    SND.playing = false;
-    if (SND.timer) { clearInterval(SND.timer); SND.timer = null; }
-    bgmStart();
+     여러 음이 한꺼번에 터지므로 시작할 때 step·nextAt 을 늘 새로 잡는다. */
+  function sndEnsureBgm() {
+    var want = sndBgmMode();
+    if (want === 'bm') {
+      if (SND.playing || SND.timer) bgmStop(false);
+      if (!SND.bmPlaying || !SND.bmTimer) {
+        SND.bmPlaying = false; if (SND.bmTimer) { clearInterval(SND.bmTimer); SND.bmTimer = null; }
+        bmBgmStart();
+      }
+      return;
+    }
+    if (want === 'pang') {
+      if (SND.bmPlaying || SND.bmTimer) bmBgmStop(false);
+      if (!SND.playing || !SND.timer) {
+        SND.playing = false; if (SND.timer) { clearInterval(SND.timer); SND.timer = null; }
+        bgmStart();
+      }
+      return;
+    }
+    if (SND.playing || SND.timer) bgmStop(false);
+    if (SND.bmPlaying || SND.bmTimer) bmBgmStop(false);
   }
-  /* AudioContext 상태 변화 — running 으로 돌아온 순간 BGM 이 꺼져 있으면 즉시 다시 건다 */
+  /* AudioContext 상태 변화 — running 으로 돌아온 순간 지금 울려야 할 BGM 을 다시 건다 */
   function sndOnState() {
     if (!SND.ctx) return;
     if (SND.ctx.state === 'running') {
-      if (sndWantBgm()) sndRestartBgm();
-      else if (SND.playing) bgmStop(false);   /* 사용자가 끈 상태면 켜지 않는다 */
-    } else if (SND.timer) {
-      clearInterval(SND.timer); SND.timer = null;   /* 잠긴 동안 예약만 멈춘다 */
+      sndEnsureBgm();
+    } else {
+      if (SND.timer) { clearInterval(SND.timer); SND.timer = null; }       /* 잠긴 동안 예약만 멈춘다 */
+      if (SND.bmTimer) { clearInterval(SND.bmTimer); SND.bmTimer = null; }
     }
   }
   /* 나갈 때(hidden·pagehide): BGM 소리만 정리하고 켜 둔 설정은 그대로 둔다 */
   function sndPause() {
-    if (SND.playing) bgmStop(false);
+    if (SND.playing || SND.timer) bgmStop(false);
+    if (SND.bmPlaying || SND.bmTimer) bmBgmStop(false);
     SND.kickPending = true;      /* 돌아온 뒤 첫 제스처에서 한 번 더 깨운다 */
   }
-  /* 돌아올 때(visible·pageshow·focus): resume 시도 + 게임 중이고 켜 둔 상태면 BGM 재시작 */
+  /* 돌아올 때(visible·pageshow·focus): resume 시도 + 지금 울려야 할 BGM 재시작 */
   function sndRevive() {
     var running = sndResume();
-    if (running && sndWantBgm() && !SND.playing) bgmStart();
+    if (running) sndEnsureBgm();
   }
-  /* 제스처(pointerdown·touchstart·keydown): 상태가 running 이 아니면 매번 다시 깨운다 */
+  /* 제스처(pointerdown·pointerup·touchend·touchstart·click·keydown): 상태가 running 이 아니면 매번 다시 깨운다.
+     v67: iOS 는 '진짜 사용자 동작'으로 인정하는 순간(touchend·pointerup·click)에만 AudioContext 를 깨운다.
+     그래서 누르는 순간(pointerdown·touchstart)과 떼는 순간(pointerup·touchend·click) 모두에서 확인한다. */
   function sndGesture(e) {
     if (!SND.ctx) return;                 /* 아직 소리를 한 번도 안 쓴 화면이면 만들지 않는다 */
     var t = e && e.target;
-    if (t && t.closest && t.closest('#sndBgm, #sndSfx')) {
-      return;   /* 🔇 버튼은 제 핸들러가 직접 깨우고 끄므로 여기서 BGM 을 먼저 켜지 않는다 */
+    if (t && t.closest && t.closest('#sndBgm, #sndSfx, #bmBgm, #bmSnd, #lotSndSfx')) {
+      return;   /* 소리 버튼은 제 핸들러가 직접 깨우고 끄므로 여기서 BGM 을 먼저 켜지 않는다 */
     }
     if (SND.kickPending) {
       /* iOS 는 돌아온 뒤 상태를 running 이라고 해 놓고 실제로는 조용히 죽여 두기도 한다.
          복귀 후 첫 제스처에서는 상태와 상관없이 resume + 무음 버퍼로 한 번 더 깨운다. */
       SND.kickPending = false;
       sndUnlock(true);
-      if (SND.ctx.state === 'running' && sndWantBgm() && !SND.playing) bgmStart();
+      if (SND.ctx.state === 'running') sndEnsureBgm();
       return;
     }
     if (SND.ctx.state === 'running') {
       /* 상태는 살아 있는데 루프만 꺼져 있으면 여기서도 되살린다 */
-      if (sndWantBgm() && !SND.playing) bgmStart();
+      sndEnsureBgm();
       return;
     }
     sndUnlock();                          /* resume + iOS 무음 버퍼 재생 */
@@ -7960,7 +7986,7 @@
     var opts = { passive: true, capture: true };
     /* 소리 복구는 덤 — 화면에 무슨 일이 있어도 앱 초기화를 막지 않는다 */
     try {
-      ['pointerdown', 'touchstart', 'keydown'].forEach(function (ev) {
+      ['pointerdown', 'pointerup', 'touchend', 'touchstart', 'click', 'keydown'].forEach(function (ev) {
         document.addEventListener(ev, sndGesture, opts);
       });
       document.addEventListener('visibilitychange', function () {
@@ -8217,7 +8243,7 @@
   ];
   var BGM_BASS = ['C2', 'G2', 'A2', 'F2', 'C2', 'G2', 'F2', 'G2'];
   function bgmStepDur() { return 60 / BGM_BPM / 2; }
-  function bgmHat(at, vol) {
+  function bgmHat(at, vol, dest) {
     var c = SND.ctx;
     if (!c) return;
     if (!SND.hatBuf) {
@@ -8233,19 +8259,20 @@
     hp.frequency.value = 7000;
     var g = c.createGain();
     g.gain.value = vol;
-    s.connect(hp); hp.connect(g); g.connect(SND.bgmGain);
+    s.connect(hp); hp.connect(g); g.connect(dest || SND.bgmGain);
     s.start(at);
   }
-  function bgmNote(freq, at, dur, vol, type) {
+  function bgmNote(freq, at, dur, vol, type, dest) {
     if (!freq || !SND.ctx) return;
     var c = SND.ctx;
+    var out = dest || SND.bgmGain;
     var o = c.createOscillator(), g = c.createGain();
     o.type = type || 'triangle';
     o.frequency.value = freq;
     g.gain.setValueAtTime(0.0001, at);
     g.gain.exponentialRampToValueAtTime(Math.max(0.0003, vol), at + 0.02);
     g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
-    o.connect(g); g.connect(SND.bgmGain);
+    o.connect(g); g.connect(out);
     o.start(at); o.stop(at + dur + 0.03);
     /* 마림바 느낌의 3배음 — 아주 짧게 */
     var o2 = c.createOscillator(), g2 = c.createGain();
@@ -8254,7 +8281,7 @@
     g2.gain.setValueAtTime(0.0001, at);
     g2.gain.exponentialRampToValueAtTime(vol * 0.22, at + 0.01);
     g2.gain.exponentialRampToValueAtTime(0.0001, at + dur * 0.35);
-    o2.connect(g2); g2.connect(SND.bgmGain);
+    o2.connect(g2); g2.connect(out);
     o2.start(at); o2.stop(at + dur * 0.4);
   }
   function bgmScheduleStep(step, at) {
@@ -8284,6 +8311,7 @@
     var c = sndCtx();
     if (!c) return;
     if (SND.playing) return;
+    if (SND.bmPlaying) bmBgmStop(false);
     SND.playing = true;
     SND.step = 0;
     SND.nextAt = c.currentTime + 0.1;
@@ -8300,6 +8328,93 @@
     var c = SND.ctx;
     SND.playing = false;
     if (SND.timer) { clearInterval(SND.timer); SND.timer = null; }
+    var now = c.currentTime;
+    try {
+      SND.bgmGain.gain.cancelScheduledValues(now);
+      SND.bgmGain.gain.setValueAtTime(Math.max(0.0001, SND.bgmGain.gain.value), now);
+      SND.bgmGain.gain.linearRampToValueAtTime(0.0001, now + (fade ? 0.25 : 0.06));
+    } catch (e) {}
+  }
+  /* ── 🎲 부루마불 BGM: 밝고 경쾌한 여행 보드 루프 (v67) — 8마디 64개 8분음표 ──
+     흑곰팡 BGM 과 같은 WebAudio 합성(삼각파 마림바 멜로디 + 통통 튀는 베이스 + 셰이커·쿵)이지만
+     더 빠른 126BPM · 도(C) 장조 마칭 느낌으로 보드 위를 신나게 달리는 분위기를 낸다. */
+  var BM_BGM_BPM = 126;
+  var BM_BGM_MELODY = [
+    'G5', '-', 'E5', 'G5', 'C6', '-', 'B5', 'G5',
+    'A5', '-', 'E5', 'A5', 'C6', '-', 'B5', 'A5',
+    'F5', '-', 'C5', 'F5', 'A5', '-', 'G5', 'F5',
+    'G5', '-', 'D5', 'G5', 'B5', '-', 'D6', '-',
+    'E6', '-', 'D6', 'C6', 'G5', '-', 'E5', 'G5',
+    'A5', '-', 'C6', 'A5', 'E5', '-', 'A5', 'C6',
+    'B5', '-', 'G5', 'D5', 'G5', '-', 'B5', 'D6',
+    'C6', '-', 'G5', 'E5', 'C5', '-', '-', '-'
+  ];
+  var BM_BGM_BASS = ['C3', 'A2', 'F2', 'G2', 'C3', 'A2', 'G2', 'C3'];
+  function bmBgmStepDur() { return 60 / BM_BGM_BPM / 2; }
+  function bmBgmKick(at, vol) {
+    var c = SND.ctx;
+    if (!c) return;
+    var o = c.createOscillator(), g = c.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(140, at);
+    o.frequency.exponentialRampToValueAtTime(46, at + 0.11);
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0003, vol), at + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + 0.14);
+    o.connect(g); g.connect(SND.bgmGain);
+    o.start(at); o.stop(at + 0.16);
+  }
+  function bmBgmScheduleStep(step, at) {
+    var d = bmBgmStepDur(), len = BM_BGM_MELODY.length;
+    var m = BM_BGM_MELODY[step % len];
+    if (m && m !== '-') {
+      bgmNote(NOTE_FREQ[m], at, d * 1.5, 0.44, 'triangle');
+      bgmNote(NOTE_FREQ[m] * 2, at, d * 0.7, 0.06, 'sine');
+    }
+    var bar = Math.floor(step / 8) % BM_BGM_BASS.length;
+    var root = NOTE_FREQ[BM_BGM_BASS[bar]];
+    if (step % 8 === 0 || step % 8 === 4) {
+      bgmNote(root, at, d * 2.2, 0.42, 'sine');
+      bmBgmKick(at, 0.18);
+    }
+    if (step % 4 === 2) bgmNote(root * 1.5, at, d * 1.2, 0.2, 'triangle');
+    if (step % 2 === 1) bgmHat(at, 0.055);
+  }
+  function bmBgmPump() {
+    var c = SND.ctx;
+    if (!c || !SND.bmPlaying) return;
+    if (c.state !== 'running') return;
+    var ahead = c.currentTime + 0.45, guard = 0;
+    while (SND.bmNextAt < ahead && guard++ < 32) {
+      bmBgmScheduleStep(SND.bmStep, SND.bmNextAt);
+      SND.bmNextAt += bmBgmStepDur();
+      SND.bmStep = (SND.bmStep + 1) % BM_BGM_MELODY.length;
+    }
+  }
+  function bmBgmStart() {
+    if (!SND.bgmOn) return;
+    var c = sndCtx();
+    if (!c) return;
+    if (SND.bmPlaying) return;
+    if (SND.playing) bgmStop(false);
+    SND.bmPlaying = true;
+    SND.bmStep = 0;
+    SND.bmNextAt = c.currentTime + 0.1;
+    var now = c.currentTime;
+    try {
+      SND.bgmGain.gain.cancelScheduledValues(now);
+      SND.bgmGain.gain.setValueAtTime(Math.max(0.0001, SND.bgmGain.gain.value), now);
+      SND.bgmGain.gain.linearRampToValueAtTime(0.3, now + 0.5);
+    } catch (e) {}
+    if (SND.bmTimer) clearInterval(SND.bmTimer);
+    SND.bmTimer = setInterval(bmBgmPump, 130);
+    bmBgmPump();
+  }
+  function bmBgmStop(fade) {
+    if (!SND.ctx) { SND.bmPlaying = false; return; }
+    var c = SND.ctx;
+    SND.bmPlaying = false;
+    if (SND.bmTimer) { clearInterval(SND.bmTimer); SND.bmTimer = null; }
     var now = c.currentTime;
     try {
       SND.bgmGain.gain.cancelScheduledValues(now);
@@ -8325,6 +8440,18 @@
       ls.classList.toggle('off', !SND.sfxOn);
       ls.textContent = SND.sfxOn ? '🔊 효과음' : '🔈 효과음';
       ls.setAttribute('aria-pressed', SND.sfxOn ? 'true' : 'false');
+    }
+    /* v67 — 부루마불 상단 바의 🎵 BGM · 🔊 효과음 버튼도 같은 설정을 보여 준다 */
+    var bb = $('#bmBgm'), bs = $('#bmSnd');
+    if (bb) {
+      bb.classList.toggle('off', !SND.bgmOn);
+      bb.textContent = SND.bgmOn ? '🎵 BGM' : '🔇 BGM';
+      bb.setAttribute('aria-pressed', SND.bgmOn ? 'true' : 'false');
+    }
+    if (bs) {
+      bs.classList.toggle('off', !SND.sfxOn);
+      bs.textContent = SND.sfxOn ? '🔊 효과음' : '🔈 효과음';
+      bs.setAttribute('aria-pressed', SND.sfxOn ? 'true' : 'false');
     }
   }
 
@@ -9174,7 +9301,7 @@
     R: 7, C: 7, N: 49,
     TYPES: ['🐰', '🐻', '💖', '🍓', '⭐', '🎀'],
     grid: [], spec: [], cells: [], score: 0, moves: 30, mode: 'moves', left: 60,
-    on: false, started: false, busy: false, sel: -1, combo: 0, timer: null, down: -1,
+    on: false, started: false, paused: false, busy: false, sel: -1, combo: 0, timer: null, down: -1,
     sx: 0, sy: 0, swiped: false, lv: 1, lastSwap: -1
   };
   /* ── 레벨 · 점수 배율 (v42) ── */
@@ -9535,6 +9662,7 @@
     if (!G.cells.length) gBuildCells();
     G.on = true;
     G.started = false;
+    G.paused = false;
     G.busy = false;
     G.score = 0; G.moves = G_START_MOVES; G.left = 60; G.combo = 0; G.sel = -1; G.down = -1; G.swiped = false;
     G.lv = 1; G.lastSwap = -1;
@@ -9554,10 +9682,10 @@
     ov.setAttribute('aria-hidden', 'false');
   }
   function closeGame() {
-    G.on = false; G.started = false; G.busy = false; G.sel = -1; G.down = -1;
+    G.on = false; G.started = false; G.paused = false; G.busy = false; G.sel = -1; G.down = -1;
     renderQuickBar();
     if (G.timer) { clearInterval(G.timer); G.timer = null; }
-    bgmStop(true);                 /* 게임 화면을 벗어나면 배경음은 바로 멈춘다 */
+    try { sndEnsureBgm(); } catch (e) {}   /* 게임 화면을 벗어나면 배경음은 바로 멈춘다 (v67: 화면에 맞는 BGM 만) */
     gSlideResetAll();
     var ov = $('#gameOv');
     if (!ov) return;
@@ -9569,7 +9697,7 @@
     G.mode = mode === 'time' ? 'time' : 'moves';
     G.score = 0; G.moves = G_START_MOVES; G.left = 60; G.combo = 0; G.sel = -1; G.down = -1; G.swiped = false;
     G.lv = 1; G.lastSwap = -1;
-    G.busy = false; G.started = true;
+    G.busy = false; G.started = true; G.paused = false;
     if (G.timer) { clearInterval(G.timer); G.timer = null; }
     gSlideResetAll();
     gNewGrid();
@@ -9578,7 +9706,7 @@
     $('#gameOver').hidden = true;
     updateSndBtns();
     sndUnlock();                   /* 이 터치가 iOS 오디오 잠금을 푸는 순간 */
-    if (SND.bgmOn) bgmStart();
+    try { sndEnsureBgm(); } catch (e) {}
     gHud();
     renderQuickBar();
     gTimeTimerStart();
@@ -9598,7 +9726,8 @@
   function pauseGame() {
     if (!G.on) return;
     if (G.timer) { clearInterval(G.timer); G.timer = null; }
-    bgmStop(false);
+    G.paused = true;
+    try { sndEnsureBgm(); } catch (e) {}
     var ov = $('#gameOv');
     if (ov) { ov.hidden = true; ov.setAttribute('aria-hidden', 'true'); }
     renderQuickBar();
@@ -9608,12 +9737,13 @@
     var ov = $('#gameOv');
     if (!ov) return;
     if (!G.on) { openGame(); return; }
+    G.paused = false;
     ov.hidden = false;
     ov.setAttribute('aria-hidden', 'false');
     updateSndBtns();
     gHud();
     renderQuickBar();
-    if (G.started && SND.bgmOn) bgmStart();
+    try { sndUnlock(); sndEnsureBgm(); } catch (e) {}
     if (G.mode === 'time' && G.started) gTimeTimerStart();
   }
   function gSetSel(i) {
@@ -10109,13 +10239,9 @@
     if (bgmBtn) bgmBtn.addEventListener('click', function () {
       SND.bgmOn = !SND.bgmOn;
       sndSavePrefs(); updateSndBtns(); sndUnlock();
-      if (SND.bgmOn) {
-        if (G.on && G.started) bgmStart();
-        sfxFloat('🎵 배경음 켜짐', 'hint');
-      } else {
-        bgmStop(false);
-        sfxFloat('🔇 배경음 꺼짐', 'hint');
-      }
+      try { sndEnsureBgm(); } catch (e) {}
+      if (SND.bgmOn) sfxFloat('🎵 배경음 켜짐', 'hint');
+      else sfxFloat('🔇 배경음 꺼짐', 'hint');
     });
     if (sfxBtn) sfxBtn.addEventListener('click', function () {
       SND.sfxOn = !SND.sfxOn;
@@ -10201,7 +10327,7 @@
        결과 한 줄을 보낸다(기존 sendMessage 그대로). 하트 코인은 승자 +30 · 패자 +10. */
   var BM_N = 28;
   var BM_START_CASH = 10000000;
-  var BM_PASS = 1000000;
+  var BM_PASS = 1500000;            /* v67: 물가 상승에 맞춰 출발 통과 지원금 150만원 */
   var BM_MAX_LV = 3;
   var BM_UPG = [
     { lv: 0, icon: '🚩', name: '땅 인수', toll: 1.0, cost: 0 },
@@ -10209,33 +10335,46 @@
     { lv: 2, icon: '🏠', name: '여행 숙소', toll: 2.1, cost: 0.7 },
     { lv: 3, icon: '🏨', name: '리조트', toll: 3.0, cost: 1.0 }
   ];
-  var BM_AI_RESERVE = 1000000;
-  /* 국내 여행지 22곳 — t:1 국내 대표 여행지(10) · t:2 숨은 국내 알짜 여행지(10) · g: 국내 황금 여행지(2) */
+  var BM_AI_RESERVE = 1500000;
+  /* v67 — 자금 부족 구제: 땅·숙소 매각(총 투자금의 70%) + 커플 긴급 대출(1회 300만원 · 최대 2회 · 10% 이자) */
+  var BM_SALE_RATE = 0.7;
+  var BM_LOAN_AMT = 3000000;
+  var BM_LOAN_MAX = 2;
+  var BM_LOAN_DEBT = 3300000;
+  function bmLoanDebt() { return BM_LOAN_DEBT; }
+  /* v67 — 100% 국내 여행지 22곳, 진짜 부루마블처럼 출발(0번)부터 시계방향 4개 라인을 따라
+     갈수록 비싸지는 오름차순 가격표로 다시 정렬 (매입가 = 기본 통행료의 5배, 황금 관광지 35%).
+     · 1라인 1~6번   근교·소도시 60 → 80 → 90 → 100 → 120만원
+     · 2라인 8~13번  인기 여행지 140 → 150 → 160 → 180 → 190만원
+     · 3라인 15~20번 대표 명소 210 → 220 → 🏝️ 280(울릉도·독도) → 240 → 250 → 260만원
+     · 4라인 22~27번 프리미엄 270 → 280 → 300 → 🏝️ 380(설악산 공룡능선) → 400 → 420만원
+     🏝️ 특수 관광지(구 황금 여행지)는 건물 증축 없이 땅만 매입하고, 한 사람이 2곳 보유하면 통행료 2배. */
   var BM_PLACES = {
-    busan:      { nm: '해운대', sub: '부산', full: '부산 해운대', flag: '🇰🇷', t: 1, sc: 'sea', color: '#2f7fd4', price: 1200000, toll: 240000, tip: '밤바다와 해변이 반짝이는 부산 대표 여행지' },
-    daegu:      { nm: '동성로', sub: '대구', full: '대구 동성로', flag: '🇰🇷', t: 1, sc: 'city', color: '#e0693a', price: 1000000, toll: 200000, tip: '쇼핑·카페·맛집이 모인 대구 한복판' },
-    andong:     { nm: '하회마을', sub: '안동', full: '안동 하회마을', flag: '🇰🇷', t: 1, sc: 'hanok', color: '#b8862f', price: 950000, toll: 190000, tip: '강이 감싸 도는 고즈넉한 한옥마을' },
-    jinju:      { nm: '진주 남강', sub: '진주', full: '진주 남강', flag: '🇰🇷', t: 1, sc: 'river', color: '#3f8f7a', price: 900000, toll: 180000, tip: '남강 유등과 성곽이 어우러진 야경 명소' },
-    geoje:      { nm: '거제', sub: '바람의언덕', full: '거제 바람의언덕', flag: '🇰🇷', t: 1, sc: 'hill', color: '#2a9d8f', price: 1050000, toll: 210000, tip: '풍차와 바다가 내려다보이는 언덕' },
-    yeosu:      { nm: '여수', sub: '밤바다', full: '여수 밤바다', flag: '🇰🇷', t: 1, sc: 'sea', color: '#1f6fa8', price: 1100000, toll: 220000, tip: '케이블카와 밤바다가 낭만가득' },
-    gyeongju:   { nm: '한옥마을', sub: '경주', full: '경주 한옥마을', flag: '🇰🇷', t: 1, sc: 'hanok', color: '#c26a3d', price: 1150000, toll: 230000, tip: '첨성대와 한옥이 있는 천년 고도' },
-    gangneung:  { nm: '안목해변', sub: '강릉', full: '강릉 안목해변', flag: '🇰🇷', t: 1, sc: 'sea', color: '#2b8fb8', price: 1050000, toll: 210000, tip: '커피거리와 동해 바다' },
-    sokcho:     { nm: '영금정', sub: '속초', full: '속초 영금정', flag: '🇰🇷', t: 1, sc: 'sea', color: '#2e7fa8', price: 1000000, toll: 200000, tip: '동해 일출이 아름다운 바위 언덕' },
-    jeju:       { nm: '일출봉', sub: '제주', full: '제주 성산일출봉', flag: '🇰🇷', t: 1, sc: 'hill', color: '#1e9e8a', price: 1150000, toll: 230000, tip: '바다 위로 솟은 제주 대표 일출 명소' },
-    chuncheon:  { nm: '남이섬', sub: '춘천', full: '춘천 남이섬', flag: '🇰🇷', t: 2, sc: 'field', color: '#4a9e5c', price: 260000, toll: 40000, tip: '가로수길이 예쁜 섬 데이트 코스' },
-    jeonju:     { nm: '한옥마을', sub: '전주', full: '전주 한옥마을', flag: '🇰🇷', t: 2, sc: 'hanok', color: '#a4623a', price: 260000, toll: 40000, tip: '한복 입고 걷기 좋은 한옥 골목' },
-    tongyeong:  { nm: '동피랑', sub: '통영', full: '통영 동피랑', flag: '🇰🇷', t: 2, sc: 'hill', color: '#d47a4a', price: 240000, toll: 36000, tip: '벽화 골목과 바다 전망이 포인트' },
-    gapyeong:   { nm: '자라섬', sub: '가평', full: '가평 자라섬', flag: '🇰🇷', t: 2, sc: 'field', color: '#3f9b62', price: 250000, toll: 38000, tip: '캠핑·글램핑 성지, 강변 산책로' },
-    seoul:      { nm: '남산타워', sub: '서울', full: '서울 남산서울타워', flag: '🇰🇷', t: 2, sc: 'city', color: '#5c6bd6', price: 340000, toll: 52000, tip: '남산 케이블카와 야경이 반짝이는 서울 대표 데이트 코스' },
-    pohang:     { nm: '호미곶', sub: '포항', full: '포항 호미곶', flag: '🇰🇷', t: 2, sc: 'sea', color: '#2f8fb0', price: 300000, toll: 45000, tip: '한반도 첫 해가 뜨는 상생의 손과 등대' },
-    namhae:     { nm: '독일마을', sub: '남해', full: '남해 독일마을', flag: '🇰🇷', t: 2, sc: 'hill', color: '#3a9e78', price: 280000, toll: 42000, tip: '초록 언덕 위 이국적인 집들과 남해 바다' },
-    damyang:    { nm: '죽녹원', sub: '담양', full: '담양 죽녹원', flag: '🇰🇷', t: 2, sc: 'field', color: '#5aa646', price: 290000, toll: 44000, tip: '대나무 숲길을 걷는 초록 힐링 코스' },
-    pyeongchang:{ nm: '대관령', sub: '평창', full: '평창 대관령', flag: '🇰🇷', t: 2, sc: 'field', color: '#4f86c6', price: 320000, toll: 48000, tip: '양떼목장과 구름 위 풍차 언덕' },
-    taean:      { nm: '안면도', sub: '태안', full: '태안 안면도', flag: '🇰🇷', t: 2, sc: 'sea', color: '#2a8fa8', price: 300000, toll: 45000, tip: '소나무 숲과 서해 낙조가 어우러진 섬' },
-    seorak:     { nm: '공룡능선', sub: '설악산', full: '설악산 공룡능선', flag: '🇰🇷', t: 'g', sc: 'hill', color: '#c9a227', price: 3200000, toll: 1200000, tip: '구름 위로 이어진 국내 최고의 능선 코스' },
-    ulleung:    { nm: '울릉도', sub: '독도', full: '울릉도·독도', flag: '🇰🇷', t: 'g', sc: 'sea', color: '#d4a017', price: 2400000, toll: 850000, tip: '동해 끝 푸른 섬, 울릉도와 독도' }
+    busan:      { nm: '해운대', sub: '부산', full: '부산 해운대', flag: '🇰🇷', t: 1, sc: 'sea', color: '#2f7fd4', price: 600000, toll: 120000, tip: '밤바다와 해변이 반짝이는 부산 대표 여행지' },
+    daegu:      { nm: '동성로', sub: '대구', full: '대구 동성로', flag: '🇰🇷', t: 1, sc: 'city', color: '#e0693a', price: 800000, toll: 160000, tip: '쇼핑·카페·맛집이 모인 대구 한복판' },
+    andong:     { nm: '하회마을', sub: '안동', full: '안동 하회마을', flag: '🇰🇷', t: 1, sc: 'hanok', color: '#b8862f', price: 900000, toll: 180000, tip: '강이 감싸 도는 고즈넉한 한옥마을' },
+    jinju:      { nm: '진주 남강', sub: '진주', full: '진주 남강', flag: '🇰🇷', t: 1, sc: 'river', color: '#3f8f7a', price: 1200000, toll: 240000, tip: '남강 유등과 성곽이 어우러진 야경 명소' },
+    geoje:      { nm: '거제', sub: '바람의언덕', full: '거제 바람의언덕', flag: '🇰🇷', t: 1, sc: 'hill', color: '#2a9d8f', price: 1000000, toll: 200000, tip: '풍차와 바다가 내려다보이는 언덕' },
+    yeosu:      { nm: '여수', sub: '밤바다', full: '여수 밤바다', flag: '🇰🇷', t: 1, sc: 'sea', color: '#1f6fa8', price: 1400000, toll: 280000, tip: '케이블카와 밤바다가 낭만가득' },
+    gyeongju:   { nm: '한옥마을', sub: '경주', full: '경주 한옥마을', flag: '🇰🇷', t: 1, sc: 'hanok', color: '#c26a3d', price: 1500000, toll: 300000, tip: '첨성대와 한옥이 있는 천년 고도' },
+    gangneung:  { nm: '안목해변', sub: '강릉', full: '강릉 안목해변', flag: '🇰🇷', t: 1, sc: 'sea', color: '#2b8fb8', price: 1600000, toll: 320000, tip: '커피거리와 동해 바다' },
+    sokcho:     { nm: '영금정', sub: '속초', full: '속초 영금정', flag: '🇰🇷', t: 1, sc: 'sea', color: '#2e7fa8', price: 1800000, toll: 360000, tip: '동해 일출이 아름다운 바위 언덕' },
+    jeju:       { nm: '일출봉', sub: '제주', full: '제주 성산일출봉', flag: '🇰🇷', t: 1, sc: 'hill', color: '#1e9e8a', price: 1900000, toll: 380000, tip: '바다 위로 솟은 제주 대표 일출 명소' },
+    chuncheon:  { nm: '남이섬', sub: '춘천', full: '춘천 남이섬', flag: '🇰🇷', t: 2, sc: 'field', color: '#4a9e5c', price: 2100000, toll: 420000, tip: '가로수길이 예쁜 섬 데이트 코스' },
+    jeonju:     { nm: '한옥마을', sub: '전주', full: '전주 한옥마을', flag: '🇰🇷', t: 2, sc: 'hanok', color: '#a4623a', price: 2200000, toll: 440000, tip: '한복 입고 걷기 좋은 한옥 골목' },
+    seoul:      { nm: '남산타워', sub: '서울', full: '서울 남산서울타워', flag: '🇰🇷', t: 2, sc: 'city', color: '#5c6bd6', price: 2400000, toll: 480000, tip: '남산 케이블카와 야경이 반짝이는 서울 대표 데이트 코스' },
+    pohang:     { nm: '호미곶', sub: '포항', full: '포항 호미곶', flag: '🇰🇷', t: 2, sc: 'sea', color: '#2f8fb0', price: 2500000, toll: 500000, tip: '한반도 첫 해가 뜨는 상생의 손과 등대' },
+    namhae:     { nm: '독일마을', sub: '남해', full: '남해 독일마을', flag: '🇰🇷', t: 2, sc: 'hill', color: '#3a9e78', price: 2600000, toll: 520000, tip: '초록 언덕 위 이국적인 집들과 남해 바다' },
+    damyang:    { nm: '죽녹원', sub: '담양', full: '담양 죽녹원', flag: '🇰🇷', t: 2, sc: 'field', color: '#5aa646', price: 2700000, toll: 540000, tip: '대나무 숲길을 걷는 초록 힐링 코스' },
+    pyeongchang:{ nm: '대관령', sub: '평창', full: '평창 대관령', flag: '🇰🇷', t: 2, sc: 'field', color: '#4f86c6', price: 2800000, toll: 560000, tip: '양떼목장과 구름 위 풍차 언덕' },
+    taean:      { nm: '안면도', sub: '태안', full: '태안 안면도', flag: '🇰🇷', t: 2, sc: 'sea', color: '#2a8fa8', price: 3000000, toll: 600000, tip: '소나무 숲과 서해 낙조가 어우러진 섬' },
+    tongyeong:  { nm: '동피랑', sub: '통영', full: '통영 동피랑', flag: '🇰🇷', t: 2, sc: 'hill', color: '#d47a4a', price: 4000000, toll: 800000, tip: '벽화 골목과 바다 전망이 포인트' },
+    gapyeong:   { nm: '자라섬', sub: '가평', full: '가평 자라섬', flag: '🇰🇷', t: 2, sc: 'field', color: '#3f9b62', price: 4200000, toll: 840000, tip: '캠핑·글램핑 성지, 강변 산책로' },
+    ulleung:    { nm: '울릉도', sub: '독도', full: '울릉도·독도', flag: '🇰🇷', t: 'g', sc: 'sea', color: '#d4a017', price: 2800000, toll: 980000, tip: '동해 끝 푸른 섬, 울릉도와 독도 — 땅만 매입하는 특수 관광지' },
+    seorak:     { nm: '공룡능선', sub: '설악산', full: '설악산 공룡능선', flag: '🇰🇷', t: 'g', sc: 'hill', color: '#c9a227', price: 3800000, toll: 1330000, tip: '구름 위로 이어진 국내 최고의 능선 — 땅만 매입하는 특수 관광지' }
   };
-  /* 28칸 배치 — 0 출발(bottom-right) → 7 기상 악화(bottom-left) → 14 KTX 환승역(top-left) → 21 적금(top-right) → 27 */
+  /* 28칸 배치 — 0 출발(bottom-right) → 7 기상 악화(bottom-left) → 14 KTX 환승역(top-left) → 21 적금(top-right) → 27
+     v67: 특수 관광지(🏝️)는 17번(울릉도·독도)과 25번(설악산 공룡능선) — 3라인과 4라인의 잭팟 칸. */
   var BM_DEF = [
     { t: 'start' },
     { t: 'p', s: 'busan' }, { t: 'p', s: 'daegu' }, { t: 'key' },
@@ -10244,11 +10383,11 @@
     { t: 'p', s: 'yeosu' }, { t: 'p', s: 'gyeongju' }, { t: 'p', s: 'gangneung' }, { t: 'key' },
     { t: 'p', s: 'sokcho' }, { t: 'p', s: 'jeju' },
     { t: 'transit' },
-    { t: 'p', s: 'chuncheon' }, { t: 'p', s: 'jeonju' }, { t: 'g', s: 'seorak' },
+    { t: 'p', s: 'chuncheon' }, { t: 'p', s: 'jeonju' }, { t: 'g', s: 'ulleung' },
     { t: 'p', s: 'seoul' }, { t: 'p', s: 'pohang' }, { t: 'p', s: 'namhae' },
     { t: 'savings' },
     { t: 'p', s: 'damyang' }, { t: 'p', s: 'pyeongchang' }, { t: 'p', s: 'taean' },
-    { t: 'g', s: 'ulleung' }, { t: 'p', s: 'tongyeong' }, { t: 'p', s: 'gapyeong' }
+    { t: 'g', s: 'seorak' }, { t: 'p', s: 'tongyeong' }, { t: 'p', s: 'gapyeong' }
   ];
   var BM_KEYS = [
     { t: '🗺️ 다음 여행지 공짜 뽑기!', d: '여행 경품에 당첨돼 <b>+80만원</b>을 받았어요.', amt: 800000 },
@@ -10319,21 +10458,67 @@
     if (d.t === 'savings') return { kind: 'savings', name: '여행 적금', short: '적금', full: '💰 여행 적금', em: '💰', color: '#ffb3a7' };
     return { kind: 'start', name: '여행 출발', short: '출발', full: '🧳 여행 출발', em: '🧳', color: '#7ee2a8' };
   }
+  function bmOwnerIdx(own) {
+    if (!own) return -1;
+    var v = own.p;
+    if (v === 'a') return 0;
+    if (v === 'b') return 1;
+    var n = Number(v);
+    return (n === 0 || n === 1) ? n : -1;
+  }
+  /* 소유자 표기 정규화 — 번호·문자열('0'/'1')·역할('a'/'b')이 섞여도 늘 {p:0|1, lv:0~3} 로 맞춘다.
+     v67: 내 땅인데 번호 비교가 어긋나 통행료·재매입처럼 동작하던 문제를 원천 차단한다. */
+  function bmNormOwners(o) {
+    var out = {};
+    if (!o || typeof o !== 'object') return out;
+    Object.keys(o).forEach(function (k) {
+      var ow = o[k];
+      if (!ow) return;
+      var cp = bmOwnerIdx(ow);
+      if (cp < 0) return;
+      var info = bmInfo(Number(k));
+      var lv = (info && info.kind === 'st') ? Math.max(0, Math.min(BM_MAX_LV, Number(ow.lv) || 0)) : 0;
+      out[String(k)] = { p: cp, lv: lv };
+    });
+    return out;
+  }
+  /* 🏝️ 특수 관광지 보유 수 — 한 사람이 2곳 보유하면 통행료 ×2, 3곳이면 ×3 */
+  function bmGoldCount(p) {
+    var n = 0, cp = Number(p);
+    for (var i = 0; i < BM_N; i++) {
+      var own = BM.owners[i];
+      if (own && bmInfo(i).kind === 'gold' && bmOwnerIdx(own) === cp) n++;
+    }
+    return n;
+  }
+  function bmOwnerGoldCount(p) { return Math.max(1, bmGoldCount(p)); }
+  function bmNickName(p) {
+    var em = BM.players[p] ? BM.players[p].em : '';
+    var nm = BM.players[p] ? BM.players[p].name : '';
+    return em + ' ' + nm;
+  }
   function bmBuildCost(i) {
     var info = bmInfo(i), own = BM.owners[i];
-    if (!own || info.kind !== 'st' || (own.lv || 0) >= BM_MAX_LV) return 0;
-    return Math.round(info.price * BM_UPG[(own.lv || 0) + 1].cost);
+    if (!own || info.kind !== 'st' || (Number(own.lv) || 0) >= BM_MAX_LV) return 0;
+    return Math.round(info.price * BM_UPG[(Number(own.lv) || 0) + 1].cost);
   }
   function bmTollOf(i) {
     var info = bmInfo(i), own = BM.owners[i];
     if (!own) return 0;
-    var lv = Math.max(0, Math.min(BM_MAX_LV, own.lv || 0));
+    if (info.kind === 'gold') {
+      /* 🏝️ 특수 관광지 — 증축 없음, 대신 한 사람이 모은 관광지 수만큼 통행료가 배로 (1곳 ×1 · 2곳 ×2) */
+      return Math.round(info.toll * bmOwnerGoldCount(bmOwnerIdx(own)));
+    }
+    var lv = Math.max(0, Math.min(BM_MAX_LV, Number(own.lv) || 0));
     return Math.round(info.toll * BM_UPG[lv].toll);
   }
   function bmUpgBadge(own, info) {
     if (!own) return '';
-    if (info && info.kind === 'gold') return '👑';
-    var lv = Math.max(0, Math.min(BM_MAX_LV, own.lv || 0));
+    if (info && info.kind === 'gold') {
+      var n = bmOwnerGoldCount(bmOwnerIdx(own));
+      return '🏝️' + (n > 1 ? '×' + n : '');
+    }
+    var lv = Math.max(0, Math.min(BM_MAX_LV, Number(own.lv) || 0));
     if (lv === 0) return '🚩';
     var s = '';
     for (var k = 1; k <= lv; k++) s += BM_UPG[k].icon;
@@ -10341,8 +10526,8 @@
   }
   function bmUpgLadder(info, cur) {
     if (info.kind === 'gold') {
-      return '<div class="bm-upg none"><span class="gonly">👑 <b>황금 여행지</b> — 처음부터 리조트까지 끝난 곳이라 업그레이드가 없어요 (통행료 '
-        + bmWon(info.toll) + '원 고정)</span></div>';
+      return '<div class="bm-upg none"><span class="gonly">🏝️ <b>특수 관광지</b> — 증축 불가 · 땅만 매입<br>보유 수 비례 통행료 (1곳 ×1 · 2곳 ×2 · 단독 통행료 '
+        + bmWon(info.toll) + '원)</span></div>';
     }
     var out = '<div class="bm-upg">';
     for (var k = 0; k <= BM_MAX_LV; k++) {
@@ -10373,6 +10558,7 @@
     if (!info || info.kind !== 'st') return fromLv;
     return bmUpgMax(info, fromLv, cash - BM_AI_RESERVE, base);
   }
+  /* 단계 사다리 카드 — owned=true 면 '증축' 맥락: 0단계(내 땅)에는 땅값·'인수' 같은 매입 문구를 쓰지 않는다 */
   function bmUpgPick(info, fromLv, maxLv, sel, owned) {
     var out = '<div class="bm-upg pick">';
     for (var k = 0; k <= BM_MAX_LV; k++) {
@@ -10383,11 +10569,17 @@
       else if (k <= sel) cls += ' sel';
       else cls += ' av';
       if (k > fromLv && k <= maxLv) attrs = ' data-bm-lv="' + k + '" role="button" aria-pressed="' + (k <= sel ? 'true' : 'false') + '"';
-      if (k === 0) ct = owned ? (fromLv > 0 ? '보유' : '인수 완료') : ('땅값 ' + bmWon(info.price) + '원');
-      else if (k < fromLv) ct = '완공';
-      else if (k === fromLv) ct = '지금';
+      var stepNm = u.name;
+      if (k === 0) {
+        if (owned) {
+          stepNm = '내 땅';
+          ct = (fromLv > 0) ? '완공' : '보유 중';
+        } else {
+          ct = '땅값 ' + bmWon(info.price) + '원';
+        }
+      } else if (k < fromLv) ct = '완공';
+      else if (k === fromLv) ct = '지금 단계';
       else ct = (k > maxLv ? '🔒 ' : '+') + bmWon(Math.round(info.price * u.cost)) + '원';
-      var stepNm = (k === 0 && owned) ? '내 여행지' : u.name;
       out += '<span class="' + cls + '"' + attrs + '>'
         + '<i>' + u.icon + '</i><b>' + bmEsc(stepNm) + '</b>'
         + '<em>' + bmWon(Math.round(info.toll * u.toll)) + '</em>'
@@ -10400,9 +10592,9 @@
     var t0 = Math.round(info.toll * BM_UPG[fromLv].toll);
     var t1 = Math.round(info.toll * BM_UPG[sel].toll);
     var html = '<div class="bm-buysum" id="bmBuySum">';
-    if (base && build) html += '<span class="frm">땅값 ' + bmWon(base) + '원 + 숙소 건설비 ' + bmWon(build) + '원</span><br>';
+    if (base && build) html += '<span class="frm">땅값 ' + bmWon(base) + '원 + 건설비 ' + bmWon(build) + '원</span><br>';
     else if (base) html += '<span class="frm">땅값 ' + bmWon(base) + '원</span><br>';
-    else if (build) html += '<span class="frm">숙소 건설비 ' + bmWon(build) + '원</span><br>';
+    else if (build) html += '<span class="frm">증축 차액 ' + bmWon(build) + '원</span><br>';
     html += '합계 <b class="tot">' + bmWon(tot) + '원</b> · 통행료 <b class="tl">' + bmWon(t0) + '원'
       + (sel > fromLv ? ' → ' + bmWon(t1) + '원' : '') + '</b>';
     return html + '</div>';
@@ -10414,12 +10606,13 @@
     }
     return null;
   }
-  /* 매입 · 증축 팝업 — 고른 목표 단계(0~3)를 돌려주고, 취소하면 -1 */
+  /* 매입 · 증축 팝업 — 고른 목표 단계(0~3)를 돌려주고, 취소하면 -1.
+     v67: 내 땅에 다시 도착하면 '내 땅 증축'으로 명확히 — 땅값은 이미 냈고 다음 단계 '차액'만 낸다. */
   function bmBuyDeal(p, i) {
     var el = bmModalEl();
     var pl = BM.players[p], info = bmInfo(i), own = BM.owners[i];
     var isBuy = !own;
-    var fromLv = isBuy ? 0 : Math.max(0, Math.min(BM_MAX_LV, own.lv || 0));
+    var fromLv = isBuy ? 0 : Math.max(0, Math.min(BM_MAX_LV, Number(own.lv) || 0));
     var base = isBuy ? info.price : 0;
     var maxLv = bmUpgMax(info, fromLv, pl.cash, base);
     var sel = isBuy ? 0 : Math.min(fromLv + 1, maxLv);
@@ -10434,31 +10627,31 @@
           + bmWon(base + bmUpgCum(info, fromLv, sel)) + '원';
       }
       if (sel <= fromLv) return '그냥 두기';
-      return BM_UPG[sel].icon + ' ' + bmEsc(BM_UPG[sel].name) + (sel - fromLv > 1 ? '까지' : '')
+      return BM_UPG[sel].icon + ' ' + bmEsc(BM_UPG[sel].name) + ' 증축' + (sel - fromLv > 1 ? '까지' : '')
         + ' +' + bmWon(bmUpgCum(info, fromLv, sel)) + '원';
     }
     function bodyHtml() {
       var head;
       if (isBuy) {
         head = '<p><b>' + bmEsc(info.flag + ' ' + info.full) + '</b><br>'
-          + (info.kind === 'gold' ? '👑 황금 여행지 · ' : (info.tier === 1 ? '국내 대표 여행지 · ' : '숨은 국내 여행지 · '))
+          + (info.kind === 'gold' ? '🏝️ 특수 관광지 · ' : (info.tier === 1 ? '국내 대표 여행지 · ' : '숨은 국내 알짜 여행지 · '))
           + '매입가 <b>' + bmWon(info.price) + '원</b> · 통행료 ' + bmWon(info.toll) + '원</p>'
           + '<p class="bm-tip">' + bmEsc(info.tip) + '</p>'
           + '<p class="bm-multihint">👇 원하는 단계까지 누르면 <b>땅값 + 숙소 건설비를 한 번에</b> 냅니다.</p>';
       } else {
-        head = '<p><b>' + bmEsc(info.name) + '</b>은(는) <b>이미 내 여행지</b>예요. 지금 <b>' + BM_UPG[fromLv].icon + ' '
-          + bmEsc(BM_UPG[fromLv].name) + '</b> · 통행료 <b>' + bmWon(bmTollOf(i)) + '원</b></p>'
-          + '<p class="bm-multihint">👇 다시 사는 게 아니라 <b>다음 단계 증축</b>이에요. 올리고 싶은 단계까지 누르면 <b>한 번에</b> 짓습니다.</p>';
+        head = '<p><b>' + bmEsc(info.name) + '</b>은(는) <b>이미 내 여행지</b>예요 · 지금 <b>' + BM_UPG[fromLv].icon + ' '
+          + bmEsc(BM_UPG[fromLv].name) + '</b> 단계 (통행료 <b>' + bmWon(bmTollOf(i)) + '원</b>)</p>'
+          + '<p class="bm-multihint">땅값은 <b>이미 냈어요</b>. 다시 사는 게 아니라 <b>다음 단계 증축 차액</b>만 냅니다. 올리고 싶은 단계까지 누르면 <b>한 번에</b> 지어요.</p>';
       }
       return head + bmUpgPick(info, fromLv, maxLv, sel, !isBuy) + bmBuySum(info, fromLv, sel, base);
     }
     function render() {
-      var ttl = (isBuy ? '🏷️ ' : '🏗️ ') + bmEsc(info.name) + (isBuy ? ' 매입' : ' 증축');
+      var ttl = isBuy ? ('🏷️ ' + bmEsc(info.name) + ' 매입') : ('🏗️ 내 땅 증축 · ' + bmEsc(info.name));
       bmModalOpen(ttl, bodyHtml(),
         [{ label: mainLabel(), cls: 'main' }, { label: isBuy ? '안 사기' : '나중에', cls: 'ghost' }], 'pick');
       /* 📱 2폰 대전 — 상대 폰에도 같은 매입·증축 안내를 띄운다 */
       bmOnlineMirrorModal(ttl, '<p><b>' + bmEsc(pl.em + ' ' + pl.name) + '</b>님이 <b>' + bmEsc(info.flag + ' ' + info.full) + '</b>'
-        + (isBuy ? '을(를) 매입' : '을(를) 증축') + '할 단계를 고르는 중이에요.</p>');
+        + (isBuy ? '을(를) 매입' : ' 내 땅을 증축') + '할 단계를 고르는 중이에요.</p>');
     }
     return new Promise(function (resolve) {
       el.onclick = function (ev) {
@@ -10609,7 +10802,8 @@
   function bmBlank() {
     return {
       phase: 'setup', mode: 'local', turn: 0, dice: [1, 1], dbl: 0, busy: false, over: false, winner: -1,
-      players: [], owners: {}, log: [], rageBonus: 0, forceDice: 0, gid: '', rev: 0, ts: 0
+      players: [], owners: {}, log: [], rageBonus: 0, forceDice: 0, gid: '', rev: 0, ts: 0,
+      mission: null   /* v67: 💞 애정 미션 — 마지막 미션을 보드 아래 카드에 계속 보여 준다 */
     };
   }
   var BM = bmBlank();
@@ -10664,7 +10858,7 @@
     if (ON.chan && ON.joined) return;
     if (ON.chan) { try { sb.removeChannel(ON.chan); } catch (e) {} ON.chan = null; ON.joined = false; }
     var ch = sb.channel(bmOnChanName(), { config: { broadcast: { self: false }, presence: { key: S.me } } });
-    ['hello', 'sync_request', 'sync_state', 'state', 'roll', 'fx', 'modal', 'bye'].forEach(function (ev) {
+    ['hello', 'sync_request', 'sync_state', 'state', 'roll', 'fx', 'modal', 'bye', 'mission'].forEach(function (ev) {
       ch.on('broadcast', { event: ev }, function (msg) { bmOnlineOnMsg(ev, msg); });
     });
     ch.on('presence', { event: 'sync' }, function () { bmOnlinePresence(ch); });
@@ -10717,18 +10911,25 @@
   }
   function bmSnap() {
     var p = (BM.players || []).map(function (pl) {
-      return { name: pl.name, em: pl.em, ai: !!pl.ai, cash: pl.cash, pos: pl.pos, skip: pl.skip || 0 };
+      return { name: pl.name, em: pl.em, ai: !!pl.ai, cash: pl.cash, pos: pl.pos, skip: pl.skip || 0, debt: Math.max(0, Math.round(Number(pl.debt) || 0)), loans: Math.max(0, Math.floor(Number(pl.loans) || 0)) };
     });
     return {
       v: 1, gid: BM.gid || '', rev: BM.rev || 0, ts: BM.ts || Date.now(),
       mode: 'online', phase: BM.phase, turn: BM.turn,
       dice: (BM.dice || [1, 1]).slice(), dbl: BM.dbl || 0,
       over: !!BM.over, winner: BM.winner == null ? -1 : BM.winner,
-      players: p, owners: JSON.parse(JSON.stringify(BM.owners || {})), log: (BM.log || []).slice(0, 40)
+      players: p, owners: bmNormOwners(BM.owners || {}), log: (BM.log || []).slice(0, 40),
+      mission: BM.mission ? { mid: BM.mission.mid || '', from: Number(BM.mission.from) || 0, to: Number(BM.mission.to) || 0,
+        text: BM.mission.text || '', place: BM.mission.place || '', done: !!BM.mission.done } : null
     };
   }
   function bmSnapOk(s) {
     return !!(s && s.v === 1 && s.mode === 'online' && Array.isArray(s.players) && s.players.length === 2 && (s.phase === 'play' || s.phase === 'lobby'));
+  }
+  function bmNormMission(m) {
+    if (!m || typeof m !== 'object' || !m.text) return null;
+    return { mid: String(m.mid || ''), from: m.from === 1 || m.from === '1' || m.from === 'b' ? 1 : 0,
+      to: m.to === 1 || m.to === '1' || m.to === 'b' ? 1 : 0, text: String(m.text), place: String(m.place || ''), done: !!m.done };
   }
   function bmSaveBackup(s) {
     try {
@@ -10756,8 +10957,12 @@
       BM.turn = s.turn === 1 ? 1 : 0; BM.dice = (s.dice || [1, 1]).slice(); BM.dbl = s.dbl || 0;
       BM.over = !!s.over; BM.winner = s.winner == null ? -1 : s.winner;
       BM.busy = false; BM.rageBonus = 0; BM.forceDice = 0;
-      BM.players = s.players.map(function (pl) { return { name: pl.name, em: pl.em, ai: !!pl.ai, cash: pl.cash, pos: pl.pos, skip: pl.skip || 0 }; });
-      BM.owners = JSON.parse(JSON.stringify(s.owners || {}));
+      BM.players = s.players.map(function (pl) {
+        return { name: pl.name, em: pl.em, ai: !!pl.ai, cash: pl.cash, pos: pl.pos, skip: pl.skip || 0,
+          debt: Math.max(0, Math.round(Number(pl.debt) || 0)), loans: Math.max(0, Math.floor(Number(pl.loans) || 0)) };
+      });
+      BM.owners = bmNormOwners(s.owners || {});
+      BM.mission = bmNormMission(s.mission);
       BM.log = (s.log || []).slice(0, 40);
       if (BM.over) bmClearBackup(); else bmSaveBackup(s);
     } finally { ON.applying = false; }
@@ -10805,6 +11010,7 @@
     if (ev === 'roll') { onBmRoll(p); return; }
     if (ev === 'fx') { onBmFx(p); return; }
     if (ev === 'modal') { onBmModal(p); return; }
+    if (ev === 'mission') { onBmMission(p); return; }
   }
   function bmOverlayOpen() { var ov = document.getElementById('bmOv'); return !!(ov && !ov.hidden); }
   function onBmSyncRequest(p) {
@@ -10913,6 +11119,25 @@
     if (ON.infoOpen) { bmModalClose(); ON.infoOpen = false; }
     if (BM.mode === 'online') toast('👋 ' + nameOf(p.from === 'b' ? 'b' : 'a') + '님이 부루마불을 나갔어요');
   }
+  /* 💞 애정 미션 카드 — '다 했어요' 완료 표시를 상대 폰과 맞춘다 */
+  function onBmMission(p) {
+    if (!BM.mission) return;
+    if (p.mid && BM.mission.mid && p.mid !== BM.mission.mid) return;
+    BM.mission.done = !!p.done;
+    bmRenderMission();
+    try { if (BM.mode === 'online' && !BM.over && BM.phase === 'play') bmSaveBackup(bmSnap()); } catch (e) {}
+  }
+  function bmMissionDone() {
+    if (!BM.mission || BM.mission.done) return;
+    BM.mission.done = true;
+    try { bmSfx('key'); } catch (e) {}
+    bmRenderMission();
+    if (BM.mode === 'online' && ON.active) {
+      /* 완료 표시는 가벼운 broadcast 로만 주고받는다 — 게임 상태 스냅샷(rev)은 건드리지 않는다 */
+      bmSend('mission', { from: S.me, mid: BM.mission.mid || '', done: true, gid: BM.gid || '' });
+      try { if (!BM.over && BM.phase === 'play') bmSaveBackup(bmSnap()); } catch (e) {}
+    }
+  }
   /* 온라인 모드로 들어가기 — 백업이 있으면 이어 열고, 없으면 로비(대기 화면) */
   function bmOnlineEnter() {
     if (isSolo()) { toast('🧪 혼자 테스트 모드에선 한 폰·AI 대결만 할 수 있어요'); return; }
@@ -10996,13 +11221,41 @@
     }).join('');
     return '<div class="bm-legend" aria-label="여행지 주인 안내">' + lg + '<span class="hint">테두리 색 = 주인</span></div>';
   }
+  /* 💞 애정 미션 카드 (v67) — 보드·로고 아래 빈 공간에 계속 보이는 전용 배너.
+     상대 여행지에 들어가 새 미션이 뜨기 전까지 남아 있고, '✓ 다 했어요' 로 완료 표시도 할 수 있다. */
+  function bmMissionHtml() {
+    var m = BM.mission;
+    if (!m) {
+      return '<div class="bm-mcard empty" id="bmMissionCard">'
+        + '<div class="mc-top"><b class="mc-ttl">💞 애정 미션</b></div>'
+        + '<p class="mc-none">상대 여행지에 들어가면 이곳에 미션이 떠서 계속 볼 수 있어요</p></div>';
+    }
+    var fp = BM.players[m.from], tp = BM.players[m.to];
+    var fromTxt = fp ? (fp.em + ' ' + fp.name) : '여행자';
+    var toTxt = tp ? (tp.em + ' ' + tp.name) : '여행자';
+    return '<div class="bm-mcard' + (m.done ? ' done' : '') + '" id="bmMissionCard" data-mid="' + bmEsc(m.mid) + '">'
+      + '<div class="mc-top"><b class="mc-ttl">💞 애정 미션</b>'
+      + '<span class="mc-route">' + bmEsc(fromTxt) + ' → ' + bmEsc(toTxt) + (m.place ? ' · ' + bmEsc(m.place) : '') + '</span></div>'
+      + '<p class="mc-text">' + bmEsc(m.text) + '</p>'
+      + (m.done
+        ? '<span class="mc-done on">✓ 완료!</span>'
+        : '<button type="button" class="mc-done" id="bmMissionDone">✓ 다 했어요</button>')
+      + '</div>';
+  }
+  function bmRenderMission() {
+    var host = document.getElementById('bmMissionSlot');
+    if (!host) return;
+    host.innerHTML = bmMissionHtml();
+  }
   function bmPlayHtml() {
     var p = BM.players || [];
     var me = BM.turn;
     var mine = bmIsMyTurn();
     var overTxt = bmEsc(bmTurnText());
     var wallets = p.map(function (pl, idx) {
-      return '<div class="bm-wal p' + (idx === 1 ? 1 : 0) + (idx === me ? ' on' : '') + '"><b>' + bmEsc(pl.em + ' ' + pl.name) + '</b><span>' + bmWon(pl.cash) + '</span></div>';
+      var debt = Math.max(0, Math.round(Number(pl.debt) || 0));
+      return '<div class="bm-wal p' + (idx === 1 ? 1 : 0) + (idx === me ? ' on' : '') + '"><b>' + bmEsc(pl.em + ' ' + pl.name) + '</b><span>' + bmWon(pl.cash) + '</span>'
+        + (debt > 0 ? '<i class="bm-wdebt">💳 -' + bmWon(debt) + '</i>' : '') + '</div>';
     }).join('');
     var logs = BM.log.slice(0, 3).map(function (t) { return '<p>' + bmEsc(t) + '</p>'; }).join('');
     var btnTxt = BM.over ? '게임 끝' : (mine ? '🎲 주사위 굴리기' : (BM.mode === 'online' && p[me] ? ('⏳ ' + p[me].em + ' ' + p[me].name + '님 차례...') : '⏳ 상대 차례'));
@@ -11031,6 +11284,7 @@
       + '<button type="button" class="danger" id="bmQuit">그만두기</button>'
       + '</div>'
       + '<p class="bm-note">' + note + '</p>'
+      + '<div class="bm-mission-slot" id="bmMissionSlot">' + bmMissionHtml() + '</div>'
       + '</div>';
   }
   function bmBoardHtml() {
@@ -11048,11 +11302,11 @@
         var subCls = 'pr' + (own ? (' p' + own.p + ' lv' + (info.kind === 'gold' ? ' gold' : '')) : '');
         var ownerNm = own && BM.players[own.p] ? (BM.players[own.p].em + ' ' + BM.players[own.p].name) : '';
         tip = own
-          ? (info.full + ' · ' + ownerNm + ' · ' + (info.kind === 'gold' ? '황금 여행지(업그레이드 없음)' : BM_UPG[Math.min(BM_MAX_LV, own.lv || 0)].name) + ' · 통행료 ' + bmWon(bmTollOf(i)) + '원')
-          : (info.full + ' · 매입가 ' + bmWon(info.price) + '원 · 통행료 ' + bmWon(info.toll) + '원');
+          ? (info.full + ' · ' + ownerNm + ' · ' + (info.kind === 'gold' ? ('🏝️ 특수 관광지 (증축 불가 · 보유 수 비례 통행료 ×' + bmOwnerGoldCount(bmOwnerIdx(own)) + ')') : BM_UPG[Math.min(BM_MAX_LV, Number(own.lv) || 0)].name) + ' · 통행료 ' + bmWon(bmTollOf(i)) + '원')
+          : (info.full + (info.kind === 'gold' ? ' · 🏝️ 특수 관광지(증축 불가 · 보유 수 비례 통행료)' : '') + ' · 매입가 ' + bmWon(info.price) + '원 · 통행료 ' + bmWon(info.toll) + '원');
         body = bmPicSvg(info)
           + '<span class="nm' + (info.name.length >= 4 ? ' long' : '') + '">' + bmEsc(info.name) + '</span>'
-          + (own ? '<span class="ot">' + bmEsc(bmOwnerTag(own.p)) + '</span>' : '<span class="pk">' + bmEsc(info.sub) + '</span>')
+          + (own ? '<span class="ot">' + bmEsc(bmOwnerTag(own.p)) + '</span>' : '<span class="pk">' + bmEsc(info.kind === 'gold' ? '🏝️' + info.sub : info.sub) + '</span>')
           + '<span class="' + subCls + '" title="' + bmEsc(tip) + '">' + sub + '</span>';
       } else {
         body = '<span class="em">' + info.em + '</span><span class="sp">' + bmEsc(info.short) + '</span>';
@@ -11113,7 +11367,7 @@
     var el2 = bmModalEl();
     if (!el2) return;
     var btns = (buttons || []).map(function (b, i) {
-      return '<button type="button" data-bm-pick="' + i + '" class="' + (b.cls || '') + '">' + b.label + '</button>';
+      return '<button type="button" data-bm-pick="' + i + '" class="' + (b.cls || '') + '"' + (b.dis ? ' disabled' : '') + '>' + b.label + '</button>';
     }).join('');
     el2.innerHTML = '<div class="bm-card"><h4>' + title + '</h4><div class="bm-mbody">' + body + '</div><div class="row' + (rowCls ? ' ' + rowCls : '') + '">' + btns + '</div></div>';
     el2.classList.add('on');
@@ -11186,10 +11440,7 @@
     } catch (e) {}
   }
   function bmUpdateSndBtn() {
-    var b = document.getElementById('bmSnd');
-    if (!b) return;
-    b.setAttribute('aria-pressed', SND.sfxOn ? 'true' : 'false');
-    b.textContent = SND.sfxOn ? '🔊 효과음' : '🔈 효과음';
+    updateSndBtns();
   }
 
   /* ── 주사위 굴림 연출 ── */
@@ -11559,6 +11810,7 @@
       bmLog('🎲 커플 부루마불 시작! 여행자금 ' + bmNum(BM_START_CASH) + '원');
       bmLog(again ? '🔄 새 게임! 판을 처음부터 다시 시작해요' : '📱 각자 폰 실시간 대전! 차례가 되면 주사위를 굴려요');
       try { sndUnlock(); } catch (e) {}
+      try { sndEnsureBgm(); } catch (e) {}
       bmSfx('start');
       ON.active = true; ON.lobbyHint = '';
       if (ON.infoOpen) { bmModalClose(); ON.infoOpen = false; }
@@ -11587,6 +11839,7 @@
     if (again) bmLog('🔄 새 게임! 판을 처음부터 다시 시작해요');
     else bmLog('💡 주사위 단추를 꾹 누르면 🔥 MAX RAGE 보너스 +2칸!');
     try { sndUnlock(); } catch (e) {}
+    try { sndEnsureBgm(); } catch (e) {}
     bmSfx('start');
     bmRender();
     bmMaybeAI();
@@ -11657,8 +11910,19 @@
       chain = chain.then(function () {
         pl.pos = (pl.pos + 1) % BM_N;
         if (pl.pos === 0) {
-          pl.cash += BM_PASS;
-          bmLog('🧳 ' + pl.name + ' 여행 출발 통과 · 여행자금 ' + bmWon(BM_PASS) + '원');
+          /* 🧳 출발 통과 — 대출 빚이 있으면 지원금에서 먼저 자동 상환한다 (v67) */
+          var due = Math.max(0, Math.round(Number(pl.debt) || 0));
+          if (due > 0) {
+            var repay = Math.min(due, BM_PASS);
+            pl.debt = due - repay;
+            var rest = BM_PASS - repay;
+            pl.cash += rest;
+            bmLog('🧳 ' + pl.name + ' 여행 출발 통과 · 💳 긴급 대출 ' + bmWon(repay) + '원 자동 상환'
+              + (pl.debt > 0 ? ' (남은 빚 ' + bmWon(pl.debt) + '원)' : ' — 빚 완료!') + (rest > 0 ? ' · 여행자금 +' + bmWon(rest) + '원' : ''));
+          } else {
+            pl.cash += BM_PASS;
+            bmLog('🧳 ' + pl.name + ' 여행 출발 통과 · 여행자금 ' + bmWon(BM_PASS) + '원');
+          }
         }
         bmPlaceTokens();
         bmPaintLog();
@@ -11671,37 +11935,191 @@
     }
     return chain;
   }
+  function bmToastFx(text) {
+    toast(text);
+    if (BM.mode === 'online' && ON.active) bmSend('fx', { from: S.me, kind: 'toast', text: text, gid: BM.gid || '' });
+  }
+  /* ── 🏠 매각 · 💳 커플 긴급 대출 (v67) ─────────────────────────────── */
+  function bmInvested(i) {
+    var info = bmInfo(i), own = BM.owners[i];
+    if (!info || !own || (info.kind !== 'st' && info.kind !== 'gold')) return 0;
+    return info.price + (info.kind === 'st' ? bmUpgCum(info, 0, Math.max(0, Math.min(BM_MAX_LV, Number(own.lv) || 0))) : 0);
+  }
+  function bmSellPrice(i) { return Math.round(bmInvested(i) * BM_SALE_RATE); }
+  function bmLoanLeft(pl) { return Math.max(0, BM_LOAN_MAX - Math.floor(Number(pl && pl.loans) || 0)); }
+  function bmRaiseMax(p) {
+    var sum = bmLoanLeft(BM.players[p]) * BM_LOAN_AMT;
+    for (var i = 0; i < BM_N; i++) {
+      var own = BM.owners[i];
+      if (own && bmOwnerIdx(own) === Number(p)) sum += bmSellPrice(i);
+    }
+    return sum;
+  }
+  function bmSellTile(p, i, quiet) {
+    var pl = BM.players[p], info = bmInfo(i), own = BM.owners[i];
+    if (!pl || !own || bmOwnerIdx(own) !== Number(p)) return 0;
+    var price = bmSellPrice(i);
+    if (price <= 0) return 0;
+    var lv = (info.kind === 'st') ? Math.max(0, Math.min(BM_MAX_LV, Number(own.lv) || 0)) : 0;
+    pl.cash += price;
+    delete BM.owners[i];
+    bmLog('🏠 ' + pl.name + ' ' + info.name + ' 매각 (+' + bmWon(price) + '원' + (lv >= 2 ? ' · ' + BM_UPG[lv].icon + BM_UPG[lv].name + ' 포함' : '') + ')');
+    if (!quiet) { try { bmSfx('pay'); } catch (e) {} }
+    return price;
+  }
+  function bmTakeLoan(p, quiet) {
+    var pl = BM.players[p];
+    if (!pl || bmLoanLeft(pl) <= 0) return false;
+    pl.loans = Math.floor(Number(pl.loans) || 0) + 1;
+    pl.debt = Math.max(0, Math.round(Number(pl.debt) || 0)) + BM_LOAN_DEBT;
+    pl.cash += BM_LOAN_AMT;
+    bmLog('💳 ' + pl.name + ' 긴급 여행 대출 +' + bmWon(BM_LOAN_AMT) + '원 (갚을 돈 ' + bmWon(BM_LOAN_DEBT) + ' ×' + pl.loans + ' · 출발 통과 시 자동 상환)');
+    if (!quiet) { try { bmSfx('salary'); } catch (e) {} }
+    return true;
+  }
+  /* 💸 통행료·자금 부족 구제 — 매각·대출로 채울 수 있으면 모달, 없으면 파산 (2폰은 상대 화면에도 안내) */
+  function bmRescueDeal(p, need, why, to) {
+    var el = bmModalEl();
+    var pl = BM.players[p];
+    if (!el || !pl) return Promise.resolve(pl ? pl.cash >= need : false);
+    var needAmt = Math.max(0, Math.round(need));
+    function render() {
+      var short = Math.max(0, needAmt - pl.cash);
+      var canRaise = pl.cash + bmRaiseMax(p) >= needAmt;
+      var tiles = [];
+      for (var k = 0; k < BM_N; k++) {
+        var ow = BM.owners[k];
+        if (!ow || bmOwnerIdx(ow) !== Number(p)) continue;
+        var inf = bmInfo(k);
+        if (inf.kind !== 'st' && inf.kind !== 'gold') continue;
+        tiles.push({ i: k, inf: inf, lv: Number(ow.lv) || 0, price: bmSellPrice(k) });
+      }
+      tiles.sort(function (a, b) { return a.price - b.price; });
+      var html = '<p><b>' + bmEsc(why || '통행료') + ' ' + bmWon(needAmt) + '원</b>이 필요한데 지금 여행자금은 <b>' + bmWon(pl.cash) + '원</b>이에요.</p>'
+        + '<p class="bm-multihint">부족액 <b>' + bmWon(short) + '원</b> — 🏠 내 땅·숙소를 팔거나(총 투자금의 70%) 💳 긴급 대출로 채워요. 채우면 통행료를 내고 게임을 계속해요!</p>';
+      html += '<div class="bm-rescue-sec"><b class="rs-ttl">💳 커플 긴급 대출</b>';
+      if (bmLoanLeft(pl) > 0) {
+        html += '<button type="button" class="bm-loanbtn" data-bm-loan="1">💳 긴급 대출 +' + bmWon(BM_LOAN_AMT) + '원 받기<em>남은 기회 ' + bmLoanLeft(pl) + '/' + BM_LOAN_MAX + ' · 갚을 돈 +' + bmWon(BM_LOAN_DEBT) + '원</em></button>';
+      } else {
+        html += '<span class="rs-none">대출 한도를 모두 썼어요 (' + BM_LOAN_MAX + '/' + BM_LOAN_MAX + ')</span>';
+      }
+      if ((Number(pl.debt) || 0) > 0) html += '<span class="rs-debt">지금 빚 ' + bmWon(pl.debt) + '원 · 출발 칸을 지날 때 지원금에서 자동 상환</span>';
+      html += '</div>';
+      html += '<div class="bm-rescue-sec"><b class="rs-ttl">🏠 내 땅·숙소 팔기 <small>총 투자금의 70%</small></b>';
+      if (!tiles.length) html += '<span class="rs-none">팔 수 있는 땅이 없어요</span>';
+      else {
+        html += '<div class="bm-selllist">';
+        tiles.forEach(function (t) {
+          var badge = t.inf.kind === 'gold' ? '🏝️' : (t.lv ? BM_UPG[t.lv].icon : '🚩');
+          html += '<button type="button" data-bm-sell="' + t.i + '"><b>' + bmEsc(t.inf.flag + ' ' + t.inf.name) + '</b>'
+            + '<i>' + badge + '</i><span>+' + bmWon(t.price) + '원</span></button>';
+        });
+        html += '</div>';
+      }
+      html += '</div>';
+      var btns;
+      if (pl.cash >= needAmt) {
+        btns = [{ label: '✅ ' + bmEsc(why || '통행료') + ' 내기 · ' + bmWon(needAmt) + '원', cls: 'main' }];
+      } else if (!canRaise) {
+        btns = [{ label: '🏳️ 파산하기 (더 모을 수 없어요)', cls: 'main' }];
+      } else {
+        btns = [{ label: '아직 ' + bmWon(short) + '원 부족해요', cls: 'main', dis: true }];
+      }
+      bmModalOpen('💸 여행 자금이 부족해요!', html, btns, 'pick');
+      bmOnlineMirrorModal('💸 여행 자금이 부족해요!', '<p><b>' + bmEsc(bmNickName(p)) + '</b>님이 <b>' + bmEsc(why || '통행료') + ' '
+        + bmWon(needAmt) + '원</b>을 마련하려고 내 땅을 팔거나 긴급 대출을 받는 중이에요.<br>지금 여행자금 <b>' + bmWon(pl.cash) + '원</b></p>');
+    }
+    function sync() {
+      try { bmRender(); } catch (e) {}
+      if (BM.mode === 'online' && ON.active) bmOnlineSync({ render: true });
+      render();
+    }
+    return new Promise(function (resolve) {
+      el.onclick = function (ev) {
+        var sell = bmUpAttr(ev.target, el, 'data-bm-sell');
+        if (sell !== null) {
+          var si = Number(sell);
+          if (!isNaN(si) && bmSellTile(p, si)) sync();
+          return;
+        }
+        if (bmUpAttr(ev.target, el, 'data-bm-loan') !== null) {
+          if (bmTakeLoan(p)) sync();
+          return;
+        }
+        var pickIdx = bmUpAttr(ev.target, el, 'data-bm-pick');
+        if (pickIdx === null) return;
+        el.onclick = null;
+        bmModalClose();
+        if (pl.cash >= needAmt) { resolve(true); return; }
+        resolve(false);   /* 더 모을 수 없음 → 파산 */
+      };
+      render();
+    });
+  }
+  function bmRaiseFor(p, need, why, to) {
+    var pl = BM.players[p];
+    if (!pl) return Promise.resolve(false);
+    if (pl.cash >= need) return Promise.resolve(true);
+    if (pl.ai) {
+      /* 🤖 AI 는 사람 없이 스스로: 싼 땅부터 팔고, 모자라면 긴급 대출 */
+      return bmSleep(420).then(function () {
+        var guard = 0;
+        while (pl.cash < need && guard++ < 40) {
+          var best = -1, bestPrice = Infinity;
+          for (var i = 0; i < BM_N; i++) {
+            var ow = BM.owners[i];
+            if (ow && bmOwnerIdx(ow) === Number(p)) {
+              var sp = bmSellPrice(i);
+              if (sp < bestPrice) { bestPrice = sp; best = i; }
+            }
+          }
+          if (best >= 0) { bmSellTile(p, best, true); continue; }
+          if (bmLoanLeft(pl) > 0) { bmTakeLoan(p, true); continue; }
+          break;
+        }
+        return pl.cash >= need;
+      });
+    }
+    return bmRescueDeal(p, need, why, to);
+  }
   function bmCharge(from, to, amount, why) {
     var a = BM.players[from];
     amount = Math.max(0, Math.round(amount));
     if (!a) return Promise.resolve();
-    bmPay(from, to, amount, why);
-    return Promise.resolve();
+    return bmPay(from, to, amount, why);
   }
   function bmPay(from, to, amount, why) {
     var a = BM.players[from], b = (to >= 0 ? BM.players[to] : null);
     amount = Math.max(0, Math.round(amount));
-    a.cash -= amount;
-    if (b) b.cash += amount;
-    bmLog('💸 ' + a.name + ' → ' + (b ? b.name : '은행') + ' ' + bmWon(amount) + '원' + (why ? ' (' + why + ')' : ''));
-    if (amount > 0) bmSfx('pay');
-    if (a.cash < 0) bmBankrupt(from);
-    if (BM.mode === 'online' && ON.active) bmOnlineSync({ render: true });
+    if (!a || amount <= 0) return Promise.resolve(true);
+    /* 자기 자신에게 내는 돈은 없다 (내 땅 통행료 방어) */
+    if (b && (b === a || Number(to) === Number(from))) return Promise.resolve(true);
+    return bmRaiseFor(from, amount, why, to).then(function (ok) {
+      if (!ok) { bmBankrupt(from); return false; }
+      a.cash -= amount;
+      if (b) b.cash += amount;
+      bmLog('💸 ' + a.name + ' → ' + (b ? b.name : '은행') + ' ' + bmWon(amount) + '원' + (why ? ' (' + why + ')' : ''));
+      bmSfx('pay');
+      if (BM.mode === 'online' && ON.active) bmOnlineSync({ render: true });
+      if (a.cash < 0) bmBankrupt(from);
+      return true;
+    });
   }
   function bmNetWorth(p) {
     var pl = BM.players[p];
     if (!pl) return 0;
-    var v = Math.max(0, Number(pl.cash) || 0);
+    var v = Math.max(0, Number(pl.cash) || 0) - Math.max(0, Math.round(Number(pl.debt) || 0));
     for (var i = 0; i < BM_N; i++) {
       var own = BM.owners[i];
-      if (!own || own.p !== p) continue;
+      if (!own || bmOwnerIdx(own) !== Number(p)) continue;
       var info = bmInfo(i);
       if (info.kind === 'gold') v += info.price;
-      else if (info.kind === 'st') v += info.price + bmUpgCum(info, 0, Math.max(0, Math.min(BM_MAX_LV, own.lv || 0)));
+      else if (info.kind === 'st') v += info.price + bmUpgCum(info, 0, Math.max(0, Math.min(BM_MAX_LV, Number(own.lv) || 0)));
     }
     return v;
   }
   function bmBankrupt(idx) {
+    if (BM.over) return;
     var other = 1 - idx;
     BM.over = true; BM.winner = other; BM.players[idx].cash = 0;
     bmLog('🏁 ' + BM.players[idx].name + ' 여행자금 소진! ' + BM.players[other].name + ' 우승');
@@ -11776,11 +12194,12 @@
       }
       return bmTransitPick(p);
     }
-    /* 여행지 · 황금 여행지 */
+    /* 여행지 · 특수 관광지(🏝️) */
     if (!own) {
       var canBuy = pl.cash >= info.price;
-      var buyNote = (info.kind === 'gold')
-        ? '<p>👑 <b>황금 여행지</b>는 처음부터 리조트까지 완성된 곳이라 업그레이드가 없어요. 대신 통행료가 <b>' + bmWon(info.toll) + '원</b>으로 가장 세요.</p>'
+      var isGold = info.kind === 'gold';
+      var goldNote = isGold
+        ? '<p>🏝️ <b>특수 관광지</b>는 건물 증축 없이 <b>땅만 매입</b>해요. 단독 통행료가 <b>' + bmWon(info.toll) + '원</b>으로 세고, 이 관광지를 <b>2곳 보유하면 통행료 2배</b>가 돼요!</p>'
         : '';
       if (pl.ai) {
         return bmSleep(420).then(function () {
@@ -11788,17 +12207,17 @@
             bmLog(pl.name + '은(는) ' + info.name + '을(를) 사지 않았어요');
             return Promise.resolve();
           }
-          return bmBuy(p, i, bmAiTarget(info, 0, pl.cash, info.price));
+          return bmBuy(p, i, isGold ? 0 : bmAiTarget(info, 0, pl.cash, info.price));
         });
       }
       if (!canBuy) {
         bmLog(pl.name + '은(는) 잔액이 모자라 ' + info.name + ' 매입을 못 했어요 (' + bmWon(pl.cash) + ')');
         return bmAsk('🏷️ 잔액 부족', '<p><b>' + bmEsc(info.flag + ' ' + info.full) + '</b> 매입가가 <b>' + bmWon(info.price) + '원</b>인데 지금 여행자금은 <b>' + bmWon(pl.cash) + '원</b>이에요.<br>다음에 여유가 생기면 사요.</p>', [{ label: '확인', cls: 'main' }]);
       }
-      if (info.kind === 'gold') {
-        var gbody = '<p><b>' + bmEsc(info.flag + ' ' + info.full) + '</b><br>👑 황금 여행지 · 매입가 <b>' + bmWon(info.price) + '원</b> · 통행료 ' + bmWon(info.toll) + '원</p>'
-          + '<p class="bm-tip">' + bmEsc(info.tip) + '</p>' + buyNote;
-        return bmAsk('👑 ' + bmEsc(info.name), gbody,
+      if (isGold) {
+        var gbody = '<p><b>' + bmEsc(info.flag + ' ' + info.full) + '</b><br>🏝️ 특수 관광지 · 매입가 <b>' + bmWon(info.price) + '원</b> · 통행료 <b>' + bmWon(info.toll) + '원</b></p>'
+          + '<p class="bm-tip">' + bmEsc(info.tip) + '</p>' + goldNote;
+        return bmAsk('🏝️ ' + bmEsc(info.name), gbody,
           [{ label: '매입하기 · ' + bmWon(info.price) + '원', cls: 'main' }, { label: '안 사기', cls: 'ghost' }]).then(function (pick) {
             if (pick === 0) return bmBuy(p, i, 0);
             bmLog(pl.name + '은(는) ' + info.name + '을(를) 사지 않았어요');
@@ -11810,17 +12229,20 @@
         return bmBuy(p, i, target);
       });
     }
-    if (own.p === p) {
-      var curLv = Math.max(0, Math.min(BM_MAX_LV, own.lv || 0));
+    /* 내 땅인지 정규화해서 먼저 판단 — 내 땅이면 절대 통행료·애정 미션이 뜨지 않는다 (v67) */
+    var ownP = bmOwnerIdx(own);
+    var curP = Number(p);
+    if (ownP === curP) {
+      var curLv = (info.kind === 'st') ? Math.max(0, Math.min(BM_MAX_LV, Number(own.lv) || 0)) : 0;
       if (info.kind !== 'st' || curLv >= BM_MAX_LV) {
-        if (info.kind === 'gold') {
-          bmLog('👑 ' + pl.name + ' 내 황금 여행지 ' + info.name + ' 도착 — 완성된 곳이라 업그레이드가 없어요 (통행료 ' + bmWon(bmTollOf(i)) + '원)');
-          if (pl.ai) return Promise.resolve();
-          return bmAsk('👑 ' + bmEsc(info.name), '<p>황금 여행지는 처음부터 <b>리조트까지 끝난</b> 여행지예요.<br>업그레이드 없이 통행료 <b>' + bmWon(bmTollOf(i)) + '원</b>을 그대로 받아요.</p>' + bmUpgLadder(info, curLv), [{ label: '확인', cls: 'main' }]);
-        }
-        bmLog('🏨 ' + pl.name + ' 내 여행지 ' + info.name + ' 도착 — ' + BM_UPG[BM_MAX_LV].name + ' 완성 (통행료 ' + bmWon(bmTollOf(i)) + '원)');
-        if (pl.ai) return Promise.resolve();
-        return bmAsk('🏨 ' + bmEsc(info.name), '<p><b>' + bmEsc(info.name) + '</b>은(는) <b>내 여행지</b>예요.<br>이미 <b>' + BM_UPG[BM_MAX_LV].icon + ' ' + bmEsc(BM_UPG[BM_MAX_LV].name) + '</b>까지 끝난 <b>최고 단계</b>라 더 지을 게 없어요.<br>통행료 <b>' + bmWon(bmTollOf(i)) + '원</b>을 그대로 받아요.</p>', [{ label: '확인', cls: 'main' }]);
+        /* 최고 단계(리조트 · 특수 관광지)는 매입/증축 팝업 없이 완성 안내만 남기고 바로 다음 턴 */
+        var doneToast = (info.kind === 'gold') ? '🏝️ 이미 보유한 내 관광지! (증축 불가)' : '🏨 내 최고급 리조트! (완성)';
+        bmLog((info.kind === 'gold')
+          ? ('🏝️ ' + pl.name + ' 내 특수 관광지 ' + info.name + ' 도착 — 이미 보유한 내 관광지! (증축 불가 · 통행료 ' + bmWon(bmTollOf(i)) + '원)')
+          : ('🏨 ' + pl.name + ' 내 최고급 리조트! ' + info.name + ' (완성 · 통행료 ' + bmWon(bmTollOf(i)) + '원)'));
+        if (pl.ai) return bmSleep(260);
+        bmToastFx(doneToast);
+        return Promise.resolve();
       }
       var nextU = BM_UPG[curLv + 1];
       var nextCost = bmUpgCum(info, curLv, curLv + 1);
@@ -11834,28 +12256,36 @@
       }
       if (pl.cash < nextCost) {
         bmLog(pl.name + '은(는) 잔액 부족으로 ' + nextU.name + '을 못 지었어요 (' + bmWon(nextCost) + '원 필요)');
-        return bmAsk('🪙 잔액 부족', '<p><b>' + bmEsc(info.name) + '</b>은(는) <b>내 여행지</b>예요. ' + nextU.icon + ' ' + bmEsc(nextU.name) + '에는 <b>' + bmWon(nextCost) + '원</b>이 필요한데 지금 여행자금은 <b>' + bmWon(pl.cash) + '원</b>이에요.<br>다음에 여유가 생기면 지어요.</p>' + bmUpgPick(info, curLv, curLv, curLv, true), [{ label: '확인', cls: 'main' }]);
+        return bmAsk('🪙 잔액 부족', '<p><b>' + bmEsc(info.name) + '</b>은(는) <b>이미 내 여행지</b>예요. ' + nextU.icon + ' ' + bmEsc(nextU.name) + '에는 <b>' + bmWon(nextCost) + '원</b>이 필요한데 지금 여행자금은 <b>' + bmWon(pl.cash) + '원</b>이에요.<br>다음에 여유가 생기면 지어요.</p>' + bmUpgPick(info, curLv, curLv, curLv, true), [{ label: '확인', cls: 'main' }]);
       }
       return bmBuyDeal(p, i).then(function (target) {
         if (target < 0) { bmLog(pl.name + '은(는) ' + info.name + ' 건설을 다음 기회로 미뤘어요'); return Promise.resolve(); }
         return bmBuy(p, i, target);
       });
     }
-    /* 상대 여행지 — 통행료 + 💞 애정 미션 */
+    /* 상대 여행지(ownP !== curP) — 통행료 + 💞 애정 미션 */
     var toll = bmTollOf(i);
-    var ownLv = Math.max(0, Math.min(BM_MAX_LV, own.lv || 0));
-    var stageTxt = (info.kind === 'gold') ? ' (👑 황금 여행지)' : (ownLv ? ' (' + BM_UPG[ownLv].icon + ' ' + bmEsc(BM_UPG[ownLv].name) + ')' : '');
+    var ownLv = (info.kind === 'st') ? Math.max(0, Math.min(BM_MAX_LV, Number(own.lv) || 0)) : 0;
+    var gcnt = (info.kind === 'gold') ? bmOwnerGoldCount(ownP) : 1;
+    var stageTxt = (info.kind === 'gold')
+      ? ' (🏝️ 특수 관광지' + (gcnt > 1 ? ' ×' + gcnt : '') + ')'
+      : (ownLv ? ' (' + BM_UPG[ownLv].icon + ' ' + bmEsc(BM_UPG[ownLv].name) + ')' : '');
     var mission = BM_MISSIONS[Math.floor(Math.random() * BM_MISSIONS.length)];
-    var tbody = '<p><b>' + bmEsc(info.flag + ' ' + info.full) + '</b>은(는) <b>' + bmEsc(BM.players[own.p].em + ' ' + BM.players[own.p].name) + '</b>의 여행지예요.'
+    /* 💞 애정 미션은 상대 땅에 들어갔을 때만 — 보드 아래 카드에 다음 미션까지 계속 보인다 */
+    if (!pl.ai) {
+      BM.mission = { mid: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+        from: curP, to: ownP, text: mission, place: info.name, done: false };
+    }
+    var tbody = '<p><b>' + bmEsc(info.flag + ' ' + info.full) + '</b>은(는) <b>' + bmEsc(BM.players[ownP].em + ' ' + BM.players[ownP].name) + '</b>의 여행지예요.'
       + stageTxt + '<br>통행료 <b>' + bmWon(toll) + '원</b>을 냅니다.</p>'
       + '<div class="bm-mission"><b>💞 애정 미션</b>' + bmEsc(mission) + '</div>';
     if (pl.ai) {
       bmLog('💸 ' + pl.name + ' ' + info.name + ' 통행료 ' + bmWon(toll) + '원 (통행료 대신 💞 ' + mission + ')');
-      return bmSleep(380).then(function () { return bmCharge(p, own.p, toll, info.name + ' 통행료'); });
+      return bmSleep(380).then(function () { return bmCharge(p, ownP, toll, info.name + ' 통행료'); });
     }
     return bmAsk('💸 통행료', tbody, [{ label: '통행료 내기 · ' + bmWon(toll) + '원', cls: 'main' }]).then(function () {
       bmLog('💞 ' + pl.name + ' 애정 미션: ' + mission);
-      return bmCharge(p, own.p, toll, info.name + ' 통행료');
+      return bmCharge(p, ownP, toll, info.name + ' 통행료');
     });
   }
   function bmCardModal(p, title, card) {
@@ -11875,17 +12305,24 @@
     return bmCharge(p, -1, -amt, why);
   }
   function bmBuy(p, i, toLv) {
+    p = Number(p);
     var info = bmInfo(i), own = BM.owners[i], pl = BM.players[p];
     if (!info || !pl || (info.kind !== 'st' && info.kind !== 'gold')) return Promise.resolve();
     var want = (toLv === undefined || toLv === null) ? null : Math.max(0, Math.min(BM_MAX_LV, Number(toLv) || 0));
+    var ownP = bmOwnerIdx(own);
     if (!own) {
+      /* 빈 땅 — 땅값(+ 고른 단계 건설비)을 한 번만 낸다. 특수 관광지(🏝️)는 땅만 매입(lv 0 고정) */
       var lv0 = (info.kind === 'st' && want) ? want : 0;
       var build0 = bmUpgCum(info, 0, lv0);
       var total0 = info.price + build0;
       pl.cash -= total0;
       BM.owners[i] = { p: p, lv: lv0 };
       bmSfx('buy');
-      if (lv0 > 0) {
+      if (info.kind === 'gold') {
+        var gc = bmGoldCount(p);
+        bmLog('🏝️ ' + pl.name + ' ' + info.name + ' 특수 관광지 매입 (' + bmWon(info.price) + '원 · 증축 불가'
+          + (gc > 1 ? ' · 관광지 ' + gc + '곳 보유 → 통행료 ×' + gc : '') + ')');
+      } else if (lv0 > 0) {
         var ic0 = '';
         for (var a = 1; a <= lv0; a++) ic0 += BM_UPG[a].icon;
         bmLog(ic0 + ' ' + pl.name + ' ' + info.name + ' 인수+' + lv0 + '단계 건설! (' + bmWon(total0) + '원 · 통행료 ' + bmWon(bmTollOf(i)) + '원)');
@@ -11893,8 +12330,9 @@
         bmLog('🏷️ ' + pl.name + ' ' + info.name + ' 매입 (' + bmWon(info.price) + '원)');
       }
       if (pl.cash < 0) bmBankrupt(p);
-    } else if (own.p === p && info.kind === 'st' && (own.lv || 0) < BM_MAX_LV) {
-      var from = Math.max(0, Math.min(BM_MAX_LV, own.lv || 0));
+    } else if (ownP === p && info.kind === 'st' && (Number(own.lv) || 0) < BM_MAX_LV) {
+      /* 내 땅 증축 — 땅값은 절대 다시 받지 않고 '다음 단계 차액'만 낸다 */
+      var from = Math.max(0, Math.min(BM_MAX_LV, Number(own.lv) || 0));
       var lv = (want === null) ? from + 1 : want;
       if (lv > BM_MAX_LV) lv = BM_MAX_LV;
       if (lv > from) {
@@ -11902,15 +12340,16 @@
         var ic = '';
         for (var k2 = from + 1; k2 <= lv; k2++) ic += BM_UPG[k2].icon;
         pl.cash -= cost;
-        own.lv = lv;
+        own.lv = lv; own.p = p;
         bmSfx('buy');
-        if (lv - from === 1) bmLog(ic + ' ' + pl.name + ' ' + info.name + ' ' + BM_UPG[lv].name + '! (' + bmWon(cost) + '원 · 통행료 ' + bmWon(bmTollOf(i)) + '원)');
-        else bmLog(ic + ' ' + pl.name + ' ' + info.name + ' ' + (from >= 1 ? from + '→' + lv : '1~' + lv) + '단계 건설! (' + bmWon(cost) + '원 · 통행료 ' + bmWon(bmTollOf(i)) + '원)');
+        if (lv - from === 1) bmLog(ic + ' ' + pl.name + ' ' + info.name + ' ' + BM_UPG[lv].name + ' 증축! (차액 ' + bmWon(cost) + '원 · 통행료 ' + bmWon(bmTollOf(i)) + '원)');
+        else bmLog(ic + ' ' + pl.name + ' ' + info.name + ' ' + (from >= 1 ? from + '→' + lv : '1~' + lv) + '단계 증축! (차액 ' + bmWon(cost) + '원 · 통행료 ' + bmWon(bmTollOf(i)) + '원)');
         if (pl.cash < 0) bmBankrupt(p);
       }
-    } else if (own.p !== p) {
-      bmLog('🚫 ' + pl.name + ' ' + info.name + '은(는) ' + ((BM.players[own.p] && BM.players[own.p].name) || '상대') + '의 여행지라 살 수 없어요');
+    } else if (ownP !== p) {
+      bmLog('🚫 ' + pl.name + ' ' + info.name + '은(는) ' + ((BM.players[ownP] && BM.players[ownP].name) || '상대') + '의 여행지라 살 수 없어요');
     }
+    /* ownP === p 이고 이미 최고 단계(리조트·특수 관광지)면 아무 일도 없다 — 다시 사기 없음 */
     try { bmRender(); } catch (e) {}
     if (BM.mode === 'online' && ON.active) {
       bmOnlineSync({ render: true });
@@ -11920,16 +12359,44 @@
   }
   function bmTransitPick(p) {
     var el2 = bmModalEl();
+    var pl = BM.players[p], curP = Number(p);
     var btns = '';
     for (var i = 0; i < BM_N; i++) {
       var info = bmInfo(i);
       if (info.kind !== 'st' && info.kind !== 'gold') continue;
-      btns += '<button type="button" data-bm-transit="' + i + '"><b>' + bmEsc(info.flag + ' ' + info.name) + '</b>'
-        + '<em>' + (BM.owners[i] ? '통행료 ' + bmWon(bmTollOf(i)) : bmWon(info.price)) + '</em></button>';
+      var own = BM.owners[i], ownP = bmOwnerIdx(own);
+      var em = '', cls = '', mark = '';
+      if (!own) {
+        var can = pl.cash >= info.price;
+        em = (can ? '💰 매입 ' : '🔒 잔액부족 · 매입 ') + bmWon(info.price) + '원';
+        if (info.kind === 'gold') mark = ' 🏝️';
+        if (!can) cls = ' class="off"';
+      } else if (ownP === curP) {
+        if (info.kind === 'gold') { em = '🏝️ 내 관광지 · 이미 보유'; mark = ' 🏝️'; }
+        else {
+          var lv = Math.max(0, Math.min(BM_MAX_LV, Number(own.lv) || 0));
+          if (lv >= BM_MAX_LV) em = '🏨 내 리조트 · 완성';
+          else {
+            var diff = bmUpgCum(info, lv, lv + 1);
+            em = '🏗️ 증축 ' + (pl.cash >= diff ? '+' : '🔒 +') + bmWon(diff) + '원 · ' + BM_UPG[lv + 1].name;
+            if (pl.cash < diff) cls = ' class="off"';
+          }
+        }
+      } else {
+        var gcnt = (info.kind === 'gold') ? bmOwnerGoldCount(ownP) : 1;
+        em = '💸 ' + bmEsc(bmOwnerTag(ownP)) + ' 통행료 ' + bmWon(bmTollOf(i)) + '원' + (gcnt > 1 ? ' ×' + gcnt : '');
+        mark = info.kind === 'gold' ? ' 🏝️' : '';
+        cls = ' class="opp p' + ownP + '"';
+      }
+      btns += '<button type="button" data-bm-transit="' + i + '"' + cls + '><b>' + bmEsc(info.flag + ' ' + info.name) + mark + '</b>'
+        + '<em>' + em + '</em></button>';
     }
-    bmModalOpen('🚄 KTX 환승역', '<p>KTX를 갈아타 어디든! 원하는 여행지로 바로 이동해요.<br>이동한 칸의 규칙(매입·통행료)이 바로 적용돼요.</p><div class="bm-chips">' + btns + '</div>',
-      [{ label: '취소', cls: 'ghost' }]);
-    bmOnlineMirrorModal('🚄 KTX 환승역', '<p><b>' + bmEsc(BM.players[p].em + ' ' + BM.players[p].name) + '</b>님이 KTX 환승역에서 이동할 여행지를 고르는 중이에요.</p>');
+    var body = '<div class="bm-trcash" id="bmTransitCash"><span>💰 내 보유 자금</span><b>' + bmWon(pl.cash) + '원</b>'
+      + ((Number(pl.debt) || 0) > 0 ? '<small>💳 빚 ' + bmWon(pl.debt) + '원</small>' : '') + '</div>'
+      + '<p class="bm-trhint">어디든 골라 바로 이동해요 — 💰 빈 땅은 매입가, 🏗️ 내 땅은 증축 차액, 💸 상대 땅은 통행료!</p>'
+      + '<div class="bm-chips">' + btns + '</div>';
+    bmModalOpen('🚄 KTX 환승역', body, [{ label: '취소', cls: 'ghost' }]);
+    bmOnlineMirrorModal('🚄 KTX 환승역', '<p><b>' + bmEsc(bmNickName(p)) + '</b>님이 KTX 환승역에서 이동할 여행지를 고르는 중이에요.<br>보유 자금 <b>' + bmWon(pl.cash) + '원</b></p>');
     return new Promise(function (resolve) {
       if (!el2) { resolve(); return; }
       el2.onclick = function (ev) {
@@ -12036,6 +12503,7 @@
     ON.infoOpen = false; ON.mirrorDice = false; ON.pending = null;
     bmOnlineDisconnect();
     bmFrom = '';
+    try { sndEnsureBgm(); } catch (e) {}   /* v67: 부루마불 BGM 정지 */
   }
   function bmOpen(from) {
     var ov = document.getElementById('bmOv');
@@ -12043,10 +12511,12 @@
     bmFrom = from || '';
     if (from === 'game') { if (G && G.on) { if (G.started) pauseGame(); else closeGame(); } }
     else if (from === 'lot') { closeLot(); }
+    try { sndUnlock(); } catch (e) {}     /* v67: 재입장 제스처에서 AudioContext 를 확실히 깨운다 */
     bmRender();
     ov.hidden = false;
     ov.setAttribute('aria-hidden', 'false');
     bmFit();
+    try { sndEnsureBgm(); } catch (e) {} /* v67: 부루마불 BGM 시작 (설정이 켜져 있으면) */
     if (!isSolo()) bmOnlineConnect();
     if (ON.active && BM.mode === 'online' && BM.phase === 'play' && !BM.over) {
       setTimeout(function () { if (ON.joined && bmOverlayOpen()) bmSend('sync_request', { from: S.me }); }, 450);
@@ -12065,6 +12535,7 @@
     bmFrom = '';
     if (was === 'lot') { openLot(); }
     else if (was === 'game') { if (G && G.on) reopenGame(); else openGame(); }
+    try { sndEnsureBgm(); } catch (e) {}  /* v67: 부루마불 BGM 을 깔끔히 멈춘다 (흑곰팡으로 돌아가면 그 BGM) */
   }
   /* 화면 연결 — 한 번만 문서에 위임한다(다시 그려도 단추가 살아 있게) */
   function bmBind() {
@@ -12074,9 +12545,19 @@
     if (snd) snd.addEventListener('click', function () {
       SND.sfxOn = !SND.sfxOn;
       try { sndSavePrefs(); } catch (e) {}
-      bmUpdateSndBtn(); try { sndUnlock(); } catch (e) {}
+      updateSndBtns(); try { sndUnlock(); } catch (e) {}
       if (SND.sfxOn) bmSfx('buy');
       toast(SND.sfxOn ? '🔊 효과음 켜짐' : '🔈 효과음 꺼짐');
+    });
+    /* v67 — 🎵 BGM 버튼: 부루마불만의 여행 보드 BGM 을 켜고 끈다 (설정은 흑곰팡과 공유 · localStorage 유지) */
+    var bgmb = document.getElementById('bmBgm');
+    if (bgmb) bgmb.addEventListener('click', function () {
+      SND.bgmOn = !SND.bgmOn;
+      try { sndSavePrefs(); } catch (e) {}
+      try { sndUnlock(); } catch (e) {}
+      try { sndEnsureBgm(); } catch (e) {}
+      updateSndBtns();
+      toast(SND.bgmOn ? '🎵 부루마불 BGM 켜짐' : '🔇 BGM 꺼짐');
     });
     Array.prototype.forEach.call(document.querySelectorAll('#gameSwitch button[data-gm], #lotSwitch button[data-gm]'), function (b) {
       b.addEventListener('click', function () {
@@ -12089,7 +12570,7 @@
     if (body) body.addEventListener('click', function (ev) {
       var t = ev.target;
       while (t && t !== body && !(t.getAttribute && (t.getAttribute('data-bm-mode') || t.id === 'bmRestart' || t.id === 'bmQuit' || t.id === 'bmShare'
-        || t.id === 'bmOnlineStart' || t.id === 'bmOnlineRefresh' || t.id === 'bmOnlineBack'))) t = t.parentNode;
+        || t.id === 'bmOnlineStart' || t.id === 'bmOnlineRefresh' || t.id === 'bmOnlineBack' || t.id === 'bmMissionDone'))) t = t.parentNode;
       if (!t || t === body) return;
       var mode = t.getAttribute && t.getAttribute('data-bm-mode');
       if (mode === 'online') { bmOnlineEnter(); return; }
@@ -12100,6 +12581,7 @@
       if (t.id === 'bmRestart') { bmRestartAsk(); return; }
       if (t.id === 'bmQuit') { bmQuitAsk(); return; }
       if (t.id === 'bmShare') { bmShareToChat(); return; }
+      if (t.id === 'bmMissionDone') { bmMissionDone(); return; }
     });
     var modal = document.getElementById('bmModal');
     if (modal) modal.addEventListener('click', function (ev) { if (ev.target === modal) { /* 바깥을 눌러도 닫지 않는다 — 실수 방지 */ } });
@@ -12118,12 +12600,28 @@
     var x = Math.max(1, Math.min(6, Number(a) || 1)), y = Math.max(1, Math.min(6, Number(b) || 1));
     if (BM && BM.phase === 'play') BM.forceDice = [x, y];
   };
+  /* 점검용(v67) — 자금 부족·매각·대출 시나리오를 만들기 위해 지갑·소유·위치를 지정한다(테스트에서만 호출) */
+  if (typeof window !== 'undefined') window.__bmSet = function (patch) {
+    if (!BM || BM.phase !== 'play' || !patch) return false;
+    if (Array.isArray(patch.cash)) patch.cash.forEach(function (v, i) { if (BM.players[i] && v != null) BM.players[i].cash = Number(v) || 0; });
+    if (Array.isArray(patch.pos)) patch.pos.forEach(function (v, i) { if (BM.players[i] && v != null) BM.players[i].pos = Number(v) || 0; });
+    if (Array.isArray(patch.debt)) patch.debt.forEach(function (v, i) { if (BM.players[i] && v != null) BM.players[i].debt = Number(v) || 0; });
+    if (Array.isArray(patch.loans)) patch.loans.forEach(function (v, i) { if (BM.players[i] && v != null) BM.players[i].loans = Number(v) || 0; });
+    if (patch.owners) BM.owners = bmNormOwners(patch.owners);
+    if (patch.turn != null) BM.turn = Number(patch.turn) === 1 ? 1 : 0;
+    if (patch.debt && !Array.isArray(patch.debt)) BM.players.forEach(function (pl) { pl.debt = Number(patch.debt) || 0; });
+    if (patch.loans && !Array.isArray(patch.loans)) BM.players.forEach(function (pl) { pl.loans = Number(patch.loans) || 0; });
+    try { bmRender(); } catch (e) {}
+    if (BM.mode === 'online' && ON.active) { try { bmOnlineSync({ render: true }); } catch (e) {} }
+    return true;
+  };
   if (typeof window !== 'undefined') window.__bmState = function () {
     return {
       phase: BM.phase, mode: BM.mode, turn: BM.turn, busy: !!BM.busy, over: !!BM.over, winner: BM.winner,
       dice: BM.dice.slice(), gid: BM.gid || '', rev: BM.rev || 0,
-      players: (BM.players || []).map(function (p) { return { name: p.name, em: p.em, ai: !!p.ai, cash: p.cash, pos: p.pos, skip: p.skip }; }),
+      players: (BM.players || []).map(function (p) { return { name: p.name, em: p.em, ai: !!p.ai, cash: p.cash, pos: p.pos, skip: p.skip, debt: p.debt || 0, loans: p.loans || 0 }; }),
       owners: BM.owners, log: BM.log.slice(0, 8),
+      mission: BM.mission ? { mid: BM.mission.mid, from: BM.mission.from, to: BM.mission.to, text: BM.mission.text, place: BM.mission.place, done: !!BM.mission.done } : null,
       rage: { on: !!bmRage.on, hold: !!bmRage.hold, p: bmRage.p, maxed: !!bmRage.maxed },
       on: { joined: !!ON.joined, peerOnline: !!ON.peerOnline, active: !!ON.active, infoOpen: !!ON.infoOpen,
         resultOpen: !!ON.resultOpen, mirrorDice: !!ON.mirrorDice, myTurn: bmIsMyTurn(),

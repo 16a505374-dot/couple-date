@@ -2044,3 +2044,55 @@ body.kb-open .spell-chip{margin-bottom:5px}
   .bm-card h4{font-size:14.5px}
   .bm-card .row button{font-size:12px;padding:10px 6px}
 }
+
+/* ══════════ v67 — 부루마불: 🎵 BGM 버튼 · 💞 애정 미션 고정 카드 · KTX 보유자금 · 매각/긴급 대출 · 특수 관광지 ══════════ */
+.bm-ov .game-top .gt-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bm-ov .game-top .gt-snd{flex:none}
+.bm-wdebt{display:block;font-style:normal;font-size:calc(var(--cs) * .16);font-weight:800;color:#ffb5a6;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bm-mission-slot{width:100%;min-width:0}
+.bm-mcard{width:100%;box-sizing:border-box;min-width:0;padding:9px 11px 10px;border-radius:14px;background:linear-gradient(170deg,rgba(255,244,250,.97),rgba(255,230,240,.94));border:1.5px dashed #ffb6cd;box-shadow:0 10px 22px -16px rgba(0,0,0,.8);color:#4a1d33;display:flex;flex-direction:column;gap:5px}
+.bm-mcard.empty{background:rgba(255,255,255,.06);border:1.5px dashed rgba(255,255,255,.22);box-shadow:none}
+.bm-mcard .mc-top{display:flex;align-items:center;flex-wrap:wrap;gap:3px 6px;min-width:0}
+.bm-mcard .mc-ttl{font-size:11.5px;font-weight:900;color:#c2185b;letter-spacing:-.2px;white-space:nowrap}
+.bm-mcard.empty .mc-ttl{color:#ffd0e0}
+.bm-mcard .mc-route{font-size:10.5px;font-weight:800;color:#8a5a74;letter-spacing:-.2px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 auto}
+.bm-mcard .mc-text{margin:0;font-size:13px;font-weight:900;line-height:1.45;color:#7a1d46;word-break:keep-all;letter-spacing:-.2px}
+.bm-mcard .mc-none{margin:0;font-size:11.5px;font-weight:700;line-height:1.45;color:rgba(255,255,255,.62);word-break:keep-all}
+.bm-mcard .mc-done{align-self:flex-start;flex:none;padding:6px 11px;border-radius:999px;font-size:11px;font-weight:900;letter-spacing:-.2px;color:#fff;background:linear-gradient(135deg,#ff6b9a,#e2295d);border:0;white-space:nowrap}
+.bm-mcard .mc-done:active{transform:scale(.96)}
+.bm-mcard .mc-done.on{align-self:flex-start;color:#10a165;background:#dff5e9;border:1px solid #7dd3a8}
+.bm-mcard.done{opacity:.85}
+.bm-mcard.done .mc-text{text-decoration:line-through;color:#8a5a74}
+/* 🚄 KTX 환승역 — 보유 자금 헤더 · 여행지 상태 칩 */
+.bm-card .bm-trcash{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 7px;margin:0 0 7px;padding:8px 11px;border-radius:12px;background:linear-gradient(135deg,#2a2354,#45327a);color:#fff;min-width:0}
+.bm-card .bm-trcash span{font-size:11px;font-weight:800;color:rgba(255,255,255,.78);white-space:nowrap}
+.bm-card .bm-trcash b{font-size:18px;font-weight:900;color:#ffe4a8;letter-spacing:-.4px;white-space:nowrap}
+.bm-card .bm-trcash small{margin-left:auto;font-size:10px;font-weight:800;color:#ffc3b9;white-space:nowrap}
+.bm-card .bm-trhint{margin:0 0 8px;font-size:11px;line-height:1.5;color:#8a5a74;word-break:keep-all}
+.bm-chips button.opp{border-style:solid;border-color:#ffc4d6;background:#fff5f8}
+.bm-chips button.opp em{color:#c2185b}
+.bm-chips button.off{opacity:.62;border-color:#e3c6d2;background:#fff;color:#8a7a86}
+.bm-chips button.off em{color:#c07070}
+.bm-chips button b{display:block;max-width:100%}
+/* 💸 자금 부족 구제 모달 — 매각 목록 · 긴급 대출 */
+.bm-card .bm-rescue-sec{margin:0 0 8px;padding:8px 9px;border-radius:12px;background:#fff;border:1px solid #f3dbe5;min-width:0}
+.bm-card .bm-rescue-sec .rs-ttl{display:block;font-size:11.5px;font-weight:900;color:#9d1f4b;margin-bottom:5px;letter-spacing:-.2px}
+.bm-card .bm-rescue-sec .rs-ttl small{font-weight:700;color:#a08f9a;font-size:10px;margin-left:3px}
+.bm-card .bm-rescue-sec .rs-none{display:block;font-size:11px;font-weight:700;color:#a08f9a;padding:2px 0}
+.bm-card .bm-rescue-sec .rs-debt{display:block;margin-top:4px;font-size:10.5px;font-weight:800;color:#c2185b}
+.bm-card .bm-loanbtn{display:flex;flex-direction:column;align-items:flex-start;gap:1px;width:100%;box-sizing:border-box;min-width:0;padding:8px 10px;border-radius:11px;border:1.5px solid #7dd3a8;background:#effaf3;color:#0d5a3a;text-align:left;font-size:12px;font-weight:900;letter-spacing:-.2px;line-height:1.3}
+.bm-card .bm-loanbtn em{font-style:normal;font-size:10px;font-weight:800;color:#3d8a6a;line-height:1.35}
+.bm-card .bm-loanbtn:active{transform:scale(.985)}
+.bm-card .bm-selllist{display:flex;flex-direction:column;gap:4px;min-width:0}
+.bm-card .bm-selllist button{display:flex;align-items:center;gap:6px;width:100%;box-sizing:border-box;min-width:0;padding:7px 9px;border-radius:10px;border:1px dashed #f0a8c0;background:#fff7fa;color:#5a1d3d;text-align:left}
+.bm-card .bm-selllist button:active{background:#ffe8f0}
+.bm-card .bm-selllist button b{flex:1 1 auto;min-width:0;font-size:12px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bm-card .bm-selllist button i{font-style:normal;font-size:13px;line-height:1;flex:none}
+.bm-card .bm-selllist button span{flex:none;font-size:12px;font-weight:900;color:#c2185b;white-space:nowrap}
+.bm-card .row button[disabled]{opacity:.5;box-shadow:none;pointer-events:none}
+@media (max-width:360px){
+  .bm-ov .gt-snd{gap:3px}
+  .bm-ov .gt-snd .snd-btn{font-size:9.5px;padding:5px 6px}
+  .bm-mcard{padding:8px 9px 9px}
+  .bm-mcard .mc-text{font-size:12.5px}
+}
