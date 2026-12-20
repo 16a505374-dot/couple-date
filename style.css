@@ -2096,3 +2096,37 @@ body.kb-open .spell-chip{margin-bottom:5px}
   .bm-mcard{padding:8px 9px 9px}
   .bm-mcard .mc-text{font-size:12.5px}
 }
+
+/* ══════════ v68 — 땅값 30% 인하 · 🚄 KTX 환승역 🗺️ 지도에서 바로 고르기 ══════════ */
+.bm-card .bm-trcash{align-items:center}
+.bm-card .bm-trcash .bm-trmapbtn{margin-left:auto;flex:none;padding:6px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.4);background:rgba(255,255,255,.16);color:#fff;font-size:11px;font-weight:900;letter-spacing:-.2px;line-height:1.2;white-space:nowrap;cursor:pointer;touch-action:manipulation}
+.bm-card .bm-trcash .bm-trmapbtn:active{transform:scale(.96);background:rgba(255,255,255,.26)}
+.bm-card .bm-trhint.bm-trmaphint{margin:0 0 8px}
+.bm-card .bm-trhint.bm-trmaphint b{color:#9d1f4b}
+/* 지도 보기 — 팝업을 아래쪽 컴팩트 바로 접어 보드를 가리지 않는다 (바깥 클릭은 보드로 통과) */
+.bm-modal.bm-mapmode{align-items:flex-end;padding:8px 10px calc(10px + env(safe-area-inset-bottom));pointer-events:none}
+.bm-modal.bm-mapmode::before{display:none}
+.bm-modal.bm-mapmode .bm-card{pointer-events:auto;max-width:440px;max-height:none;overflow:visible;padding:11px 12px 10px;border-radius:16px}
+.bm-modal.bm-mapmode .bm-card h4{margin:0 0 6px;font-size:14px}
+.bm-modal.bm-mapmode .bm-card .bm-trcash{margin:0 0 6px;padding:6px 10px}
+.bm-modal.bm-mapmode .bm-card .bm-trcash b{font-size:16px}
+.bm-modal.bm-mapmode .bm-card .bm-trhint{margin:0 0 8px;font-size:11px;line-height:1.45}
+.bm-modal.bm-mapmode .bm-card .row{margin-top:0}
+.bm-modal.bm-mapmode .bm-card .row button{padding:9px 12px}
+/* 보드 위 여행지 칸 강조 — 탭해서 바로 환승 */
+.bm-board.bm-picking{box-shadow:0 0 0 2px rgba(125,211,168,.9),0 16px 34px -26px #000,inset 0 1px 0 rgba(255,255,255,.06)}
+.bm-board.bm-picking .bm-cell:not(.pickable){opacity:.42}
+.bm-board.bm-picking .bm-cell.pickable{cursor:pointer;outline:2px solid #7dd3a8;outline-offset:-2px;animation:bmPickPulse 1.3s ease-in-out infinite;-webkit-tap-highlight-color:transparent}
+.bm-board.bm-picking .bm-cell.pickable:active{filter:brightness(1.4)}
+@keyframes bmPickPulse{0%,100%{outline-color:#7dd3a8}50%{outline-color:#f2fff7}}
+@media (max-width:360px){
+  .bm-modal.bm-mapmode{padding:6px 8px calc(8px + env(safe-area-inset-bottom))}
+  .bm-modal.bm-mapmode .bm-card{padding:9px 10px 8px}
+  .bm-modal.bm-mapmode .bm-card h4{font-size:13px;margin-bottom:5px}
+  .bm-modal.bm-mapmode .bm-card .bm-trcash b{font-size:15px}
+  .bm-modal.bm-mapmode .bm-card .bm-trhint{font-size:10.5px}
+  .bm-card .bm-trcash .bm-trmapbtn{padding:5px 8px;font-size:10.5px}
+}
+@media (prefers-reduced-motion:reduce){
+  .bm-board.bm-picking .bm-cell.pickable{animation:none;outline-color:#7dd3a8}
+}

@@ -10338,40 +10338,44 @@
   var BM_AI_RESERVE = 1500000;
   /* v67 — 자금 부족 구제: 땅·숙소 매각(총 투자금의 70%) + 커플 긴급 대출(1회 300만원 · 최대 2회 · 10% 이자) */
   var BM_SALE_RATE = 0.7;
+  /* v68 — 땅값 30% 인하: 통행료는 새 매입가에 맞춰 자동 계산 (일반 20% · 🏝️ 특수 관광지 35%) */
+  var BM_TOLL_RATE = 0.2;
+  var BM_GOLD_TOLL_RATE = 0.35;
   var BM_LOAN_AMT = 3000000;
   var BM_LOAN_MAX = 2;
   var BM_LOAN_DEBT = 3300000;
   function bmLoanDebt() { return BM_LOAN_DEBT; }
-  /* v67 — 100% 국내 여행지 22곳, 진짜 부루마블처럼 출발(0번)부터 시계방향 4개 라인을 따라
-     갈수록 비싸지는 오름차순 가격표로 다시 정렬 (매입가 = 기본 통행료의 5배, 황금 관광지 35%).
-     · 1라인 1~6번   근교·소도시 60 → 80 → 90 → 100 → 120만원
-     · 2라인 8~13번  인기 여행지 140 → 150 → 160 → 180 → 190만원
-     · 3라인 15~20번 대표 명소 210 → 220 → 🏝️ 280(울릉도·독도) → 240 → 250 → 260만원
-     · 4라인 22~27번 프리미엄 270 → 280 → 300 → 🏝️ 380(설악산 공룡능선) → 400 → 420만원
-     🏝️ 특수 관광지(구 황금 여행지)는 건물 증축 없이 땅만 매입하고, 한 사람이 2곳 보유하면 통행료 2배. */
+  /* v68 — 땅값 30% 인하: 100% 국내 여행지 22곳, 출발(0번)부터 시계방향 4개 라인을 따라
+     갈수록 비싸지는 오름차순 가격표 (매입가 = 기본 통행료의 5배 → 일반 20%, 🏝️ 특수 관광지 35%).
+     · 1라인 1~6번   근교·소도시 40 → 55 → 65 → 70 → 85만원
+     · 2라인 8~13번  인기 여행지 100 → 105 → 110 → 125 → 135만원
+     · 3라인 15~20번 대표 명소 145 → 155 → 🏝️ 195(울릉도·독도) → 170 → 175 → 180만원
+     · 4라인 22~27번 프리미엄 190 → 195 → 210 → 🏝️ 265(설악산 공룡능선) → 280 → 295만원
+     🏝️ 특수 관광지(구 황금 여행지)는 건물 증축 없이 땅만 매입하고, 한 사람이 2곳 보유하면 통행료 2배.
+     통행료는 price 에서 자동 계산하므로(toll 필드 없음) 땅값을 바꾸면 통행료·증축비·매각가가 함께 움직인다. */
   var BM_PLACES = {
-    busan:      { nm: '해운대', sub: '부산', full: '부산 해운대', flag: '🇰🇷', t: 1, sc: 'sea', color: '#2f7fd4', price: 600000, toll: 120000, tip: '밤바다와 해변이 반짝이는 부산 대표 여행지' },
-    daegu:      { nm: '동성로', sub: '대구', full: '대구 동성로', flag: '🇰🇷', t: 1, sc: 'city', color: '#e0693a', price: 800000, toll: 160000, tip: '쇼핑·카페·맛집이 모인 대구 한복판' },
-    andong:     { nm: '하회마을', sub: '안동', full: '안동 하회마을', flag: '🇰🇷', t: 1, sc: 'hanok', color: '#b8862f', price: 900000, toll: 180000, tip: '강이 감싸 도는 고즈넉한 한옥마을' },
-    jinju:      { nm: '진주 남강', sub: '진주', full: '진주 남강', flag: '🇰🇷', t: 1, sc: 'river', color: '#3f8f7a', price: 1200000, toll: 240000, tip: '남강 유등과 성곽이 어우러진 야경 명소' },
-    geoje:      { nm: '거제', sub: '바람의언덕', full: '거제 바람의언덕', flag: '🇰🇷', t: 1, sc: 'hill', color: '#2a9d8f', price: 1000000, toll: 200000, tip: '풍차와 바다가 내려다보이는 언덕' },
-    yeosu:      { nm: '여수', sub: '밤바다', full: '여수 밤바다', flag: '🇰🇷', t: 1, sc: 'sea', color: '#1f6fa8', price: 1400000, toll: 280000, tip: '케이블카와 밤바다가 낭만가득' },
-    gyeongju:   { nm: '한옥마을', sub: '경주', full: '경주 한옥마을', flag: '🇰🇷', t: 1, sc: 'hanok', color: '#c26a3d', price: 1500000, toll: 300000, tip: '첨성대와 한옥이 있는 천년 고도' },
-    gangneung:  { nm: '안목해변', sub: '강릉', full: '강릉 안목해변', flag: '🇰🇷', t: 1, sc: 'sea', color: '#2b8fb8', price: 1600000, toll: 320000, tip: '커피거리와 동해 바다' },
-    sokcho:     { nm: '영금정', sub: '속초', full: '속초 영금정', flag: '🇰🇷', t: 1, sc: 'sea', color: '#2e7fa8', price: 1800000, toll: 360000, tip: '동해 일출이 아름다운 바위 언덕' },
-    jeju:       { nm: '일출봉', sub: '제주', full: '제주 성산일출봉', flag: '🇰🇷', t: 1, sc: 'hill', color: '#1e9e8a', price: 1900000, toll: 380000, tip: '바다 위로 솟은 제주 대표 일출 명소' },
-    chuncheon:  { nm: '남이섬', sub: '춘천', full: '춘천 남이섬', flag: '🇰🇷', t: 2, sc: 'field', color: '#4a9e5c', price: 2100000, toll: 420000, tip: '가로수길이 예쁜 섬 데이트 코스' },
-    jeonju:     { nm: '한옥마을', sub: '전주', full: '전주 한옥마을', flag: '🇰🇷', t: 2, sc: 'hanok', color: '#a4623a', price: 2200000, toll: 440000, tip: '한복 입고 걷기 좋은 한옥 골목' },
-    seoul:      { nm: '남산타워', sub: '서울', full: '서울 남산서울타워', flag: '🇰🇷', t: 2, sc: 'city', color: '#5c6bd6', price: 2400000, toll: 480000, tip: '남산 케이블카와 야경이 반짝이는 서울 대표 데이트 코스' },
-    pohang:     { nm: '호미곶', sub: '포항', full: '포항 호미곶', flag: '🇰🇷', t: 2, sc: 'sea', color: '#2f8fb0', price: 2500000, toll: 500000, tip: '한반도 첫 해가 뜨는 상생의 손과 등대' },
-    namhae:     { nm: '독일마을', sub: '남해', full: '남해 독일마을', flag: '🇰🇷', t: 2, sc: 'hill', color: '#3a9e78', price: 2600000, toll: 520000, tip: '초록 언덕 위 이국적인 집들과 남해 바다' },
-    damyang:    { nm: '죽녹원', sub: '담양', full: '담양 죽녹원', flag: '🇰🇷', t: 2, sc: 'field', color: '#5aa646', price: 2700000, toll: 540000, tip: '대나무 숲길을 걷는 초록 힐링 코스' },
-    pyeongchang:{ nm: '대관령', sub: '평창', full: '평창 대관령', flag: '🇰🇷', t: 2, sc: 'field', color: '#4f86c6', price: 2800000, toll: 560000, tip: '양떼목장과 구름 위 풍차 언덕' },
-    taean:      { nm: '안면도', sub: '태안', full: '태안 안면도', flag: '🇰🇷', t: 2, sc: 'sea', color: '#2a8fa8', price: 3000000, toll: 600000, tip: '소나무 숲과 서해 낙조가 어우러진 섬' },
-    tongyeong:  { nm: '동피랑', sub: '통영', full: '통영 동피랑', flag: '🇰🇷', t: 2, sc: 'hill', color: '#d47a4a', price: 4000000, toll: 800000, tip: '벽화 골목과 바다 전망이 포인트' },
-    gapyeong:   { nm: '자라섬', sub: '가평', full: '가평 자라섬', flag: '🇰🇷', t: 2, sc: 'field', color: '#3f9b62', price: 4200000, toll: 840000, tip: '캠핑·글램핑 성지, 강변 산책로' },
-    ulleung:    { nm: '울릉도', sub: '독도', full: '울릉도·독도', flag: '🇰🇷', t: 'g', sc: 'sea', color: '#d4a017', price: 2800000, toll: 980000, tip: '동해 끝 푸른 섬, 울릉도와 독도 — 땅만 매입하는 특수 관광지' },
-    seorak:     { nm: '공룡능선', sub: '설악산', full: '설악산 공룡능선', flag: '🇰🇷', t: 'g', sc: 'hill', color: '#c9a227', price: 3800000, toll: 1330000, tip: '구름 위로 이어진 국내 최고의 능선 — 땅만 매입하는 특수 관광지' }
+    busan:      { nm: '해운대', sub: '부산', full: '부산 해운대', flag: '🇰🇷', t: 1, sc: 'sea', color: '#2f7fd4', price: 400000, tip: '밤바다와 해변이 반짝이는 부산 대표 여행지' },
+    daegu:      { nm: '동성로', sub: '대구', full: '대구 동성로', flag: '🇰🇷', t: 1, sc: 'city', color: '#e0693a', price: 550000, tip: '쇼핑·카페·맛집이 모인 대구 한복판' },
+    andong:     { nm: '하회마을', sub: '안동', full: '안동 하회마을', flag: '🇰🇷', t: 1, sc: 'hanok', color: '#b8862f', price: 650000, tip: '강이 감싸 도는 고즈넉한 한옥마을' },
+    jinju:      { nm: '진주 남강', sub: '진주', full: '진주 남강', flag: '🇰🇷', t: 1, sc: 'river', color: '#3f8f7a', price: 850000, tip: '남강 유등과 성곽이 어우러진 야경 명소' },
+    geoje:      { nm: '거제', sub: '바람의언덕', full: '거제 바람의언덕', flag: '🇰🇷', t: 1, sc: 'hill', color: '#2a9d8f', price: 700000, tip: '풍차와 바다가 내려다보이는 언덕' },
+    yeosu:      { nm: '여수', sub: '밤바다', full: '여수 밤바다', flag: '🇰🇷', t: 1, sc: 'sea', color: '#1f6fa8', price: 1000000, tip: '케이블카와 밤바다가 낭만가득' },
+    gyeongju:   { nm: '한옥마을', sub: '경주', full: '경주 한옥마을', flag: '🇰🇷', t: 1, sc: 'hanok', color: '#c26a3d', price: 1050000, tip: '첨성대와 한옥이 있는 천년 고도' },
+    gangneung:  { nm: '안목해변', sub: '강릉', full: '강릉 안목해변', flag: '🇰🇷', t: 1, sc: 'sea', color: '#2b8fb8', price: 1100000, tip: '커피거리와 동해 바다' },
+    sokcho:     { nm: '영금정', sub: '속초', full: '속초 영금정', flag: '🇰🇷', t: 1, sc: 'sea', color: '#2e7fa8', price: 1250000, tip: '동해 일출이 아름다운 바위 언덕' },
+    jeju:       { nm: '일출봉', sub: '제주', full: '제주 성산일출봉', flag: '🇰🇷', t: 1, sc: 'hill', color: '#1e9e8a', price: 1350000, tip: '바다 위로 솟은 제주 대표 일출 명소' },
+    chuncheon:  { nm: '남이섬', sub: '춘천', full: '춘천 남이섬', flag: '🇰🇷', t: 2, sc: 'field', color: '#4a9e5c', price: 1450000, tip: '가로수길이 예쁜 섬 데이트 코스' },
+    jeonju:     { nm: '한옥마을', sub: '전주', full: '전주 한옥마을', flag: '🇰🇷', t: 2, sc: 'hanok', color: '#a4623a', price: 1550000, tip: '한복 입고 걷기 좋은 한옥 골목' },
+    seoul:      { nm: '남산타워', sub: '서울', full: '서울 남산서울타워', flag: '🇰🇷', t: 2, sc: 'city', color: '#5c6bd6', price: 1700000, tip: '남산 케이블카와 야경이 반짝이는 서울 대표 데이트 코스' },
+    pohang:     { nm: '호미곶', sub: '포항', full: '포항 호미곶', flag: '🇰🇷', t: 2, sc: 'sea', color: '#2f8fb0', price: 1750000, tip: '한반도 첫 해가 뜨는 상생의 손과 등대' },
+    namhae:     { nm: '독일마을', sub: '남해', full: '남해 독일마을', flag: '🇰🇷', t: 2, sc: 'hill', color: '#3a9e78', price: 1800000, tip: '초록 언덕 위 이국적인 집들과 남해 바다' },
+    damyang:    { nm: '죽녹원', sub: '담양', full: '담양 죽녹원', flag: '🇰🇷', t: 2, sc: 'field', color: '#5aa646', price: 1900000, tip: '대나무 숲길을 걷는 초록 힐링 코스' },
+    pyeongchang:{ nm: '대관령', sub: '평창', full: '평창 대관령', flag: '🇰🇷', t: 2, sc: 'field', color: '#4f86c6', price: 1950000, tip: '양떼목장과 구름 위 풍차 언덕' },
+    taean:      { nm: '안면도', sub: '태안', full: '태안 안면도', flag: '🇰🇷', t: 2, sc: 'sea', color: '#2a8fa8', price: 2100000, tip: '소나무 숲과 서해 낙조가 어우러진 섬' },
+    tongyeong:  { nm: '동피랑', sub: '통영', full: '통영 동피랑', flag: '🇰🇷', t: 2, sc: 'hill', color: '#d47a4a', price: 2800000, tip: '벽화 골목과 바다 전망이 포인트' },
+    gapyeong:   { nm: '자라섬', sub: '가평', full: '가평 자라섬', flag: '🇰🇷', t: 2, sc: 'field', color: '#3f9b62', price: 2950000, tip: '캠핑·글램핑 성지, 강변 산책로' },
+    ulleung:    { nm: '울릉도', sub: '독도', full: '울릉도·독도', flag: '🇰🇷', t: 'g', sc: 'sea', color: '#d4a017', price: 1950000, tip: '동해 끝 푸른 섬, 울릉도와 독도 — 땅만 매입하는 특수 관광지' },
+    seorak:     { nm: '공룡능선', sub: '설악산', full: '설악산 공룡능선', flag: '🇰🇷', t: 'g', sc: 'hill', color: '#c9a227', price: 2650000, tip: '구름 위로 이어진 국내 최고의 능선 — 땅만 매입하는 특수 관광지' }
   };
   /* 28칸 배치 — 0 출발(bottom-right) → 7 기상 악화(bottom-left) → 14 KTX 환승역(top-left) → 21 적금(top-right) → 27
      v67: 특수 관광지(🏝️)는 17번(울릉도·독도)과 25번(설악산 공룡능선) — 3라인과 4라인의 잭팟 칸. */
@@ -10448,9 +10452,10 @@
   function bmInfo(i) {
     var d = BM_DEF[i];
     if (d.t === 'p' || d.t === 'g') {
-      var pl = BM_PLACES[d.s];
-      return { kind: d.t === 'g' ? 'gold' : 'st', tier: pl.t, id: d.s, name: pl.nm, sub: pl.sub, full: pl.full,
-        flag: pl.flag, sc: pl.sc, color: pl.color, price: pl.price, toll: pl.toll, tip: pl.tip };
+      var pl = BM_PLACES[d.s], gold = d.t === 'g';
+      return { kind: gold ? 'gold' : 'st', tier: pl.t, id: d.s, name: pl.nm, sub: pl.sub, full: pl.full,
+        flag: pl.flag, sc: pl.sc, color: pl.color, price: pl.price,
+        toll: Math.round(pl.price * (gold ? BM_GOLD_TOLL_RATE : BM_TOLL_RATE)), tip: pl.tip };
     }
     if (d.t === 'key') return { kind: 'key', name: '여행 황금열쇠', short: '황금열쇠', full: '🗝️ 여행 황금열쇠', em: '🗝️', color: '#ffd282' };
     if (d.t === 'cancel') return { kind: 'cancel', name: '기상 악화', short: '기상', full: '⛈️ 기상 악화', em: '⛈️', color: '#7fb8ff' };
@@ -11202,10 +11207,10 @@
       + '<button type="button" class="bm-mode" data-bm-mode="ai"><span class="me" aria-hidden="true">🤖</span>'
       + '<span class="mt">AI 짝꿍과 대결 <em>1인</em></span><span class="md">' + bmEsc(meN) + ' vs ' + bmEsc(palN) + ' AI — 혼자서도 바로!</span></button>'
       + '<div class="bm-rules"><b>📜 놀이 방법</b><ul>'
-      + '<li>🧳 출발을 지날 때마다 여행자금 <b>100만원</b>! 시작 자금은 1,000만원.</li>'
+      + '<li>🧳 출발을 지날 때마다 여행자금 <b>150만원</b>! 시작 자금은 1,000만원.</li>'
       + '<li>🏷️ 여행지에 도착하면 땅을 사고, 🏕️ 글램핑장 → 🏠 여행 숙소 → 🏨 리조트(3단계)까지 지어요. 통행료가 쑥쑥!</li>'
       + '<li>💞 상대 여행지에 들어가면 통행료를 내고 애정 미션 하나를 해요.</li>'
-      + '<li>🇰🇷 100% 국내 여행지 — 국내 대표 10곳 · 숨은 알짜 10곳 · 👑 황금 여행지 2곳(설악산 공룡능선 · 울릉도·독도).</li>'
+      + '<li>🇰🇷 100% 국내 여행지 — 국내 대표 10곳 · 숨은 알짜 10곳 · 🏝️ 특수 관광지 2곳(설악산 공룡능선 · 울릉도·독도).</li>'
       + '<li>🗝️ 여행 황금열쇠 · 💰 여행 적금 · ⛈️ 기상 악화(2턴 쉬기) · 🚄 KTX 환승역(원하는 여행지로 이동).</li>'
       + '<li>🔥 주사위 단추를 <b>꾹 눌러</b> 게이지 100% <b>MAX RAGE!</b> → 불꽃·하트 폭발 + <b>보너스 +2칸</b>. 짧게 탭하면 가볍게 굴러가요.</li>'
       + '<li>📱 각자 폰으로 실시간 같이 하기 — 한쪽이 새 게임을 시작하면 상대 폰에도 같은 판이 바로 열려요.</li>'
@@ -11374,7 +11379,13 @@
   }
   function bmModalClose() {
     var el2 = bmModalEl();
-    if (el2) { el2.onclick = null; el2.classList.remove('on'); el2.innerHTML = ''; }
+    if (el2) { el2.onclick = null; el2.classList.remove('on'); el2.classList.remove('bm-mapmode'); el2.innerHTML = ''; }
+    var board = document.getElementById('bmBoard');
+    if (board) {
+      board.classList.remove('bm-picking');
+      var ps = board.querySelectorAll('.bm-cell.pickable');
+      for (var c = 0; c < ps.length; c++) ps[c].classList.remove('pickable');
+    }
   }
   function bmAsk(title, body, buttons) {
     /* 📱 2폰 대전 — 내 화면에 뜺는 안내·선택 팝업을 상대 폰에도 같은 내용으로 보낸다 */
@@ -12360,62 +12371,129 @@
   function bmTransitPick(p) {
     var el2 = bmModalEl();
     var pl = BM.players[p], curP = Number(p);
-    var btns = '';
-    for (var i = 0; i < BM_N; i++) {
-      var info = bmInfo(i);
-      if (info.kind !== 'st' && info.kind !== 'gold') continue;
-      var own = BM.owners[i], ownP = bmOwnerIdx(own);
-      var em = '', cls = '', mark = '';
-      if (!own) {
-        var can = pl.cash >= info.price;
-        em = (can ? '💰 매입 ' : '🔒 잔액부족 · 매입 ') + bmWon(info.price) + '원';
-        if (info.kind === 'gold') mark = ' 🏝️';
-        if (!can) cls = ' class="off"';
-      } else if (ownP === curP) {
-        if (info.kind === 'gold') { em = '🏝️ 내 관광지 · 이미 보유'; mark = ' 🏝️'; }
-        else {
-          var lv = Math.max(0, Math.min(BM_MAX_LV, Number(own.lv) || 0));
-          if (lv >= BM_MAX_LV) em = '🏨 내 리조트 · 완성';
-          else {
-            var diff = bmUpgCum(info, lv, lv + 1);
-            em = '🏗️ 증축 ' + (pl.cash >= diff ? '+' : '🔒 +') + bmWon(diff) + '원 · ' + BM_UPG[lv + 1].name;
-            if (pl.cash < diff) cls = ' class="off"';
-          }
-        }
+    var view = 'list';   /* v68: 'list' 목록 보기 · 'map' 🗺️ 보드 지도에서 직접 탭해 선택 */
+    var done = false;
+
+    /* v68 — 지도 보기: 보드를 가리지 않도록 팝업을 아래쪽 컴팩트 바(bm-mapmode)로 접고,
+       보드의 여행지 칸(일반 20 + 🏝️ 특수 관광지 2 = 22곳)에 초록 테두리(pickable)를 켜서 직접 탭하게 한다.
+       탭한 칸은 목록에서 고른 것과 똑같이 환승 → 그 칸의 매입·증축·통행료 흐름으로 이어진다. */
+    function renderView() {
+      if (!el2) return;
+      var onMap = (view === 'map');
+      var cash = '<div class="bm-trcash" id="bmTransitCash"><span>💰 내 보유 자금</span><b>' + bmWon(pl.cash) + '원</b>'
+        + ((Number(pl.debt) || 0) > 0 ? '<small>💳 빚 ' + bmWon(pl.debt) + '원</small>' : '')
+        + '<button type="button" class="bm-trmapbtn" data-bm-trmap="' + (onMap ? 'list' : 'map') + '">'
+        + (onMap ? '📋 목록 보기' : '🗺️ 지도 보기') + '</button></div>';
+      var body;
+      if (onMap) {
+        body = cash
+          + '<p class="bm-trhint bm-trmaphint">🗺️ <b>보드에서 가고 싶은 여행지 칸을 직접 탭</b>하세요 — 초록 테두리 칸으로 바로 환승!<br>빈 땅 💰 매입 · 내 땅 🏗️ 증축 · 상대 땅 💸 통행료</p>';
       } else {
-        var gcnt = (info.kind === 'gold') ? bmOwnerGoldCount(ownP) : 1;
-        em = '💸 ' + bmEsc(bmOwnerTag(ownP)) + ' 통행료 ' + bmWon(bmTollOf(i)) + '원' + (gcnt > 1 ? ' ×' + gcnt : '');
-        mark = info.kind === 'gold' ? ' 🏝️' : '';
-        cls = ' class="opp p' + ownP + '"';
-      }
-      btns += '<button type="button" data-bm-transit="' + i + '"' + cls + '><b>' + bmEsc(info.flag + ' ' + info.name) + mark + '</b>'
-        + '<em>' + em + '</em></button>';
-    }
-    var body = '<div class="bm-trcash" id="bmTransitCash"><span>💰 내 보유 자금</span><b>' + bmWon(pl.cash) + '원</b>'
-      + ((Number(pl.debt) || 0) > 0 ? '<small>💳 빚 ' + bmWon(pl.debt) + '원</small>' : '') + '</div>'
-      + '<p class="bm-trhint">어디든 골라 바로 이동해요 — 💰 빈 땅은 매입가, 🏗️ 내 땅은 증축 차액, 💸 상대 땅은 통행료!</p>'
-      + '<div class="bm-chips">' + btns + '</div>';
-    bmModalOpen('🚄 KTX 환승역', body, [{ label: '취소', cls: 'ghost' }]);
-    bmOnlineMirrorModal('🚄 KTX 환승역', '<p><b>' + bmEsc(bmNickName(p)) + '</b>님이 KTX 환승역에서 이동할 여행지를 고르는 중이에요.<br>보유 자금 <b>' + bmWon(pl.cash) + '원</b></p>');
-    return new Promise(function (resolve) {
-      if (!el2) { resolve(); return; }
-      el2.onclick = function (ev) {
-        var tr = bmUpAttr(ev.target, el2, 'data-bm-transit');
-        if (tr === null) {
-          if (bmUpAttr(ev.target, el2, 'data-bm-pick') !== null) {
-            el2.onclick = null; bmModalClose(); bmLog('🚄 ' + BM.players[p].name + ' 환승을 취소했어요'); resolve();
+        var btns = '';
+        for (var i = 0; i < BM_N; i++) {
+          var info = bmInfo(i);
+          if (info.kind !== 'st' && info.kind !== 'gold') continue;
+          var own = BM.owners[i], ownP = bmOwnerIdx(own);
+          var em = '', cls = '', mark = '';
+          if (!own) {
+            var can = pl.cash >= info.price;
+            em = (can ? '💰 매입 ' : '🔒 잔액부족 · 매입 ') + bmWon(info.price) + '원';
+            if (info.kind === 'gold') mark = ' 🏝️';
+            if (!can) cls = ' class="off"';
+          } else if (ownP === curP) {
+            if (info.kind === 'gold') { em = '🏝️ 내 관광지 · 이미 보유'; mark = ' 🏝️'; }
+            else {
+              var lv = Math.max(0, Math.min(BM_MAX_LV, Number(own.lv) || 0));
+              if (lv >= BM_MAX_LV) em = '🏨 내 리조트 · 완성';
+              else {
+                var diff = bmUpgCum(info, lv, lv + 1);
+                em = '🏗️ 증축 ' + (pl.cash >= diff ? '+' : '🔒 +') + bmWon(diff) + '원 · ' + BM_UPG[lv + 1].name;
+                if (pl.cash < diff) cls = ' class="off"';
+              }
+            }
+          } else {
+            var gcnt = (info.kind === 'gold') ? bmOwnerGoldCount(ownP) : 1;
+            em = '💸 ' + bmEsc(bmOwnerTag(ownP)) + ' 통행료 ' + bmWon(bmTollOf(i)) + '원' + (gcnt > 1 ? ' ×' + gcnt : '');
+            mark = info.kind === 'gold' ? ' 🏝️' : '';
+            cls = ' class="opp p' + ownP + '"';
           }
+          btns += '<button type="button" data-bm-transit="' + i + '"' + cls + '><b>' + bmEsc(info.flag + ' ' + info.name) + mark + '</b>'
+            + '<em>' + em + '</em></button>';
+        }
+        body = cash
+          + '<p class="bm-trhint">어디든 골라 바로 이동해요 — 💰 빈 땅은 매입가, 🏗️ 내 땅은 증축 차액, 💸 상대 땅은 통행료!</p>'
+          + '<div class="bm-chips">' + btns + '</div>';
+      }
+      bmModalOpen(onMap ? '🚄 KTX 환승역 · 🗺️ 지도에서 선택' : '🚄 KTX 환승역', body, [{ label: '취소', cls: 'ghost' }]);
+      el2.classList.toggle('bm-mapmode', onMap);
+      var board = document.getElementById('bmBoard');
+      if (board) {
+        board.classList.toggle('bm-picking', onMap);
+        var cs = board.querySelectorAll('[data-bm-cell]');
+        for (var c = 0; c < cs.length; c++) {
+          var ci = Number(cs[c].getAttribute('data-bm-cell'));
+          var inf = bmInfo(ci);
+          cs[c].classList.toggle('pickable', onMap && (inf.kind === 'st' || inf.kind === 'gold'));
+        }
+      }
+      if (onMap) { var bb = document.getElementById('bmBody'); if (bb) bb.scrollTop = 0; }
+      bmOnlineMirrorModal('🚄 KTX 환승역', '<p><b>' + bmEsc(bmNickName(p)) + '</b>님이 '
+        + (onMap ? '🗺️ 보드 지도에서 ' : 'KTX 환승역에서 ') + '이동할 여행지를 고르는 중이에요.<br>보유 자금 <b>' + bmWon(pl.cash) + '원</b></p>');
+    }
+
+    return new Promise(function (resolve) {
+      function cleanup() {
+        document.removeEventListener('click', onDocClick);
+        if (el2) { el2.classList.remove('bm-mapmode'); el2.onclick = null; }
+        var board = document.getElementById('bmBoard');
+        if (board) {
+          board.classList.remove('bm-picking');
+          var ps = board.querySelectorAll('.bm-cell.pickable');
+          for (var c = 0; c < ps.length; c++) ps[c].classList.remove('pickable');
+        }
+      }
+      function finish(pick) {
+        if (done) return;
+        done = true;
+        cleanup();
+        bmModalClose();
+        if (pick === null) {
+          bmLog('🚄 ' + BM.players[p].name + ' 환승을 취소했어요');
+          resolve();
           return;
         }
-        el2.onclick = null;
-        bmModalClose();
-        var pick = Number(tr);
-        if (isNaN(pick)) { resolve(); return; }
-        BM.players[p].pos = pick;
+        var pk = Number(pick);
+        if (isNaN(pk)) { resolve(); return; }
+        BM.players[p].pos = pk;
         bmPlaceTokens();
-        bmLog('🚄 ' + BM.players[p].name + ' ' + bmInfo(pick).name + '으로 이동');
+        bmLog('🚄 ' + BM.players[p].name + ' ' + bmInfo(pk).name + '으로 이동');
         bmLand(p).then(function () { resolve(); });
+      }
+      /* 🗺️ 지도 보기 — 보드의 여행지 칸을 직접 탭하면 그 칸으로 환승 (칸은 탭해도 아래 보드가 그대로 보인다) */
+      function onDocClick(ev) {
+        if (done) return;
+        if (!el2 || !el2.classList.contains('on')) { done = true; cleanup(); return; }
+        if (view !== 'map') return;
+        var t = ev.target;
+        while (t && t !== document && t !== el2) {
+          if (t.getAttribute && t.getAttribute('data-bm-cell') !== null) {
+            if (t.classList && t.classList.contains('pickable')) finish(Number(t.getAttribute('data-bm-cell')));
+            return;
+          }
+          t = t.parentNode;
+        }
+      }
+      document.addEventListener('click', onDocClick);
+      if (!el2) { done = true; document.removeEventListener('click', onDocClick); resolve(); return; }
+      el2.onclick = function (ev) {
+        if (done) return;
+        var mp = bmUpAttr(ev.target, el2, 'data-bm-trmap');
+        if (mp !== null) { view = (mp === 'map') ? 'map' : 'list'; renderView(); return; }
+        var tr = bmUpAttr(ev.target, el2, 'data-bm-transit');
+        if (tr !== null) { finish(tr); return; }
+        if (bmUpAttr(ev.target, el2, 'data-bm-pick') !== null) finish(null);
       };
+      renderView();
     });
   }
   function bmNextTurn() {
