@@ -1762,6 +1762,16 @@ body.kb-open .spell-chip{margin-bottom:5px}
 .bm-mode.main{border-color:#ffd282;background:linear-gradient(180deg,#fff6e0,#ffe2ec 62%,#ffe9f6)}
 .bm-mode.main .mt{color:#8a2b13}
 .bm-mode.main .mt em{background:linear-gradient(135deg,#ff8a3c,#ff4d79)}
+/* v66 — 📱 각자 폰 실시간 대전: 모드 카드·로비 */
+.bm-mode.off{opacity:.55;filter:saturate(.55)}
+.bm-mode .md[data-bm-presence]{color:#2c7a4b;font-weight:800}
+.bm-oncard{display:flex;flex-direction:column;gap:3px;padding:10px 12px;border-radius:14px;background:rgba(0,0,0,.26);border:1px solid rgba(255,255,255,.12);min-width:0}
+.bm-oncard b{font-size:13px;font-weight:900;color:#c9f5d6;letter-spacing:-.2px}
+.bm-oncard span{font-size:11px;font-weight:700;color:rgba(255,255,255,.72);letter-spacing:-.2px}
+.bm-oncard em{font-style:normal;font-size:11px;font-weight:800;color:#ffe1a8;line-height:1.4;word-break:keep-all}
+.bm-oncard em:empty{display:none}
+.bm-note [data-bm-presence]{color:#c9f5d6;font-weight:900}
+.bm-lobby .bm-hero-art span{font-size:30px}
 .bm-rules{padding:10px 12px;border-radius:14px;background:rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.1)}
 .bm-rules b{display:block;font-size:12px;font-weight:900;color:#ffe6a8;margin-bottom:3px}
 .bm-rules ul{margin:0;padding-left:14px}

@@ -1034,6 +1034,7 @@
       pollNewMsgs();
       subscribe();
       subscribeCall();
+      if (ON.active && !isSolo()) { bmOnlineConnect(); if (bmOverlayOpen()) bmSend('sync_request', { from: S.me }); }
       if (call.state === 'active' || call.state === 'connecting') playRemoteAudio(0);
       if (S.tab === 'home') wxSync(false);   /* 돌아왔을 때 15분이 지났으면 날씨도 새로 */
       /* v54 — 홈 화면 아이콘 숫자를 실제 안 읽은 개수로 다시 맞춘다 */
@@ -1041,10 +1042,10 @@
     }
   });
   window.addEventListener('pageshow', function () {
-    if (S.code) { pollNewMsgs(); subscribe(); subscribeCall(); syncAppBadge(true); }
+    if (S.code) { pollNewMsgs(); subscribe(); subscribeCall(); if (ON.active && !isSolo() && bmOverlayOpen()) bmOnlineConnect(); syncAppBadge(true); }
   });
   window.addEventListener('online', function () {
-    if (S.code) { pollNewMsgs(); subscribe(); subscribeCall(); syncAppBadge(true); }
+    if (S.code) { pollNewMsgs(); subscribe(); subscribeCall(); if (ON.active && !isSolo() && bmOverlayOpen()) bmOnlineConnect(); syncAppBadge(true); }
   });
   window.addEventListener('focus', function () {
     if (S.code && !document.hidden) syncAppBadge(true);
@@ -10185,16 +10186,17 @@
     });
   }
 
-  /* ══════════════ 🎲 커플 부루마불 — 우리 둘 여행 보드 (v65) ══════════════
+  /* ══════════════ 🎲 커플 부루마불 — 우리 둘 여행 보드 (v65 · 100% 국내 여행지 테마 v66) ══════════════
      「뚜벅이 야구장」 부루마불의 🔥 레이지 충전 주사위를 커플 앱의 여행 테마로 새로 담았다.
-     · 28칸 여행 보드: 🧳 여행 출발(출발) · 국내 대표 여행지 10 · 근교·해외 알짜 여행지 10 ·
-       👑 황금 여행지 2(파리·뉴욕) · 🗝️ 여행 황금열쇠×2 · 🛑 비행기 결항(2턴 쉬기) ·
-       ✈️ 환승 라운지(원하는 여행지로 이동) · 💰 여행 적금.
+     · 28칸 여행 보드: 🧳 여행 출발(출발) · 국내 대표 여행지 10 · 숨은 국내 알짜 여행지 10 ·
+       👑 국내 황금 여행지 2(설악산 공룡능선·울릉도·독도) · 🗝️ 여행 황금열쇠×2 · ⛈️ 기상 악화(2턴 쉬기) ·
+       🚄 KTX 환승역(원하는 여행지로 이동) · 💰 여행 적금. (v66 — 해외 도시를 모두 빼고 100% 국내 22곳)
      · 땅을 사면 🏕️ 글램핑장 → 🏠 여행 숙소 → 🏨 리조트(3단계)까지 짓고 통행료가 오른다.
      · 상대 여행지에 들어가면 통행료를 내고 💞 애정 미션을 하나 해요.
      · 주사위 단추를 꾹 눌러 100% 차오르면 🔥 MAX RAGE! 불꽃·하트 폭발 + 보너스 +2칸.
        짧게 탭하면 누른 만큼(15~35%)만 차오르고 가볍게 굴러간다.
-     · 모드: 🐻🐰 같이 하기(2인 한 폰 번갈아) · 🤖 AI 짝꿍과 대결(1인). 혼자 테스트 방에서도 그대로.
+     · 모드: 🐻🐰 같이 하기(2인 한 폰 번갈아) · 📱 각자 폰으로 실시간 같이 하기(2폰 Online · v66) ·
+       🤖 AI 짝꿍과 대결(1인). 혼자 테스트 방에서는 한 폰·AI 대결만.
      · 게임 중 Supabase 에는 아무것도 쓰지 않는다. 「💬 톡에 공유」를 누를 때만 지금 방 톡으로
        결과 한 줄을 보낸다(기존 sendMessage 그대로). 하트 코인은 승자 +30 · 패자 +10. */
   var BM_N = 28;
@@ -10208,7 +10210,7 @@
     { lv: 3, icon: '🏨', name: '리조트', toll: 3.0, cost: 1.0 }
   ];
   var BM_AI_RESERVE = 1000000;
-  /* 여행지 22곳 — t:1 국내 대표 여행지(10) · t:2 근교·해외 알짜 여행지(10) · g: 황금 여행지(2) */
+  /* 국내 여행지 22곳 — t:1 국내 대표 여행지(10) · t:2 숨은 국내 알짜 여행지(10) · g: 국내 황금 여행지(2) */
   var BM_PLACES = {
     busan:      { nm: '해운대', sub: '부산', full: '부산 해운대', flag: '🇰🇷', t: 1, sc: 'sea', color: '#2f7fd4', price: 1200000, toll: 240000, tip: '밤바다와 해변이 반짝이는 부산 대표 여행지' },
     daegu:      { nm: '동성로', sub: '대구', full: '대구 동성로', flag: '🇰🇷', t: 1, sc: 'city', color: '#e0693a', price: 1000000, toll: 200000, tip: '쇼핑·카페·맛집이 모인 대구 한복판' },
@@ -10224,16 +10226,16 @@
     jeonju:     { nm: '한옥마을', sub: '전주', full: '전주 한옥마을', flag: '🇰🇷', t: 2, sc: 'hanok', color: '#a4623a', price: 260000, toll: 40000, tip: '한복 입고 걷기 좋은 한옥 골목' },
     tongyeong:  { nm: '동피랑', sub: '통영', full: '통영 동피랑', flag: '🇰🇷', t: 2, sc: 'hill', color: '#d47a4a', price: 240000, toll: 36000, tip: '벽화 골목과 바다 전망이 포인트' },
     gapyeong:   { nm: '자라섬', sub: '가평', full: '가평 자라섬', flag: '🇰🇷', t: 2, sc: 'field', color: '#3f9b62', price: 250000, toll: 38000, tip: '캠핑·글램핑 성지, 강변 산책로' },
-    fukuoka:    { nm: '후쿠오카', sub: '일본', full: '후쿠오카', flag: '🇯🇵', t: 2, sc: 'city', color: '#e05a5a', price: 320000, toll: 48000, tip: '라멘·포장마차와 가까운 첫 해외여행' },
-    osaka:      { nm: '오사카', sub: '일본', full: '오사카 도톤보리', flag: '🇯🇵', t: 2, sc: 'city', color: '#d94b6a', price: 330000, toll: 50000, tip: '먹거리 천국, 도톤보리 네온 거리' },
-    tokyo:      { nm: '도쿄', sub: '일본', full: '도쿄 시부야', flag: '🇯🇵', t: 2, sc: 'city', color: '#7a5ad9', price: 340000, toll: 52000, tip: '시부야 스카이와 쇼핑의 도시' },
-    sapporo:    { nm: '삿포로', sub: '일본', full: '삿포로 오도리', flag: '🇯🇵', t: 2, sc: 'snow', color: '#5b8fd9', price: 300000, toll: 45000, tip: '겨울 눈축제와 따뜻한 라멘' },
-    danang:     { nm: '다낭', sub: '베트남', full: '다낭 미케비치', flag: '🇻🇳', t: 2, sc: 'sea', color: '#2aa7a0', price: 280000, toll: 42000, tip: '미케비치 해변에서 한 달 살기 꿈' },
-    taipei:     { nm: '타이베이', sub: '대만', full: '타이베이 시먼딩', flag: '🇹🇼', t: 2, sc: 'city', color: '#3f8f6a', price: 290000, toll: 44000, tip: '야시장 먹방과 온천 여행' },
-    paris:      { nm: '파리', sub: '프랑스', full: '파리 에펠탑', flag: '🇫🇷', t: 'g', sc: 'tower', color: '#c9a227', price: 3200000, toll: 1200000, tip: '허니문의 성지, 에펠탑과 센강' },
-    newyork:    { nm: '뉴욕', sub: '미국', full: '뉴욕 맨해튼', flag: '🇺🇸', t: 'g', sc: 'city', color: '#d4a017', price: 2400000, toll: 850000, tip: '자유의 여신상과 센트럴파크' }
+    seoul:      { nm: '남산타워', sub: '서울', full: '서울 남산서울타워', flag: '🇰🇷', t: 2, sc: 'city', color: '#5c6bd6', price: 340000, toll: 52000, tip: '남산 케이블카와 야경이 반짝이는 서울 대표 데이트 코스' },
+    pohang:     { nm: '호미곶', sub: '포항', full: '포항 호미곶', flag: '🇰🇷', t: 2, sc: 'sea', color: '#2f8fb0', price: 300000, toll: 45000, tip: '한반도 첫 해가 뜨는 상생의 손과 등대' },
+    namhae:     { nm: '독일마을', sub: '남해', full: '남해 독일마을', flag: '🇰🇷', t: 2, sc: 'hill', color: '#3a9e78', price: 280000, toll: 42000, tip: '초록 언덕 위 이국적인 집들과 남해 바다' },
+    damyang:    { nm: '죽녹원', sub: '담양', full: '담양 죽녹원', flag: '🇰🇷', t: 2, sc: 'field', color: '#5aa646', price: 290000, toll: 44000, tip: '대나무 숲길을 걷는 초록 힐링 코스' },
+    pyeongchang:{ nm: '대관령', sub: '평창', full: '평창 대관령', flag: '🇰🇷', t: 2, sc: 'field', color: '#4f86c6', price: 320000, toll: 48000, tip: '양떼목장과 구름 위 풍차 언덕' },
+    taean:      { nm: '안면도', sub: '태안', full: '태안 안면도', flag: '🇰🇷', t: 2, sc: 'sea', color: '#2a8fa8', price: 300000, toll: 45000, tip: '소나무 숲과 서해 낙조가 어우러진 섬' },
+    seorak:     { nm: '공룡능선', sub: '설악산', full: '설악산 공룡능선', flag: '🇰🇷', t: 'g', sc: 'hill', color: '#c9a227', price: 3200000, toll: 1200000, tip: '구름 위로 이어진 국내 최고의 능선 코스' },
+    ulleung:    { nm: '울릉도', sub: '독도', full: '울릉도·독도', flag: '🇰🇷', t: 'g', sc: 'sea', color: '#d4a017', price: 2400000, toll: 850000, tip: '동해 끝 푸른 섬, 울릉도와 독도' }
   };
-  /* 28칸 배치 — 0 출발(bottom-right) → 7 결항(bottom-left) → 14 환승(top-left) → 21 적금(top-right) → 27 */
+  /* 28칸 배치 — 0 출발(bottom-right) → 7 기상 악화(bottom-left) → 14 KTX 환승역(top-left) → 21 적금(top-right) → 27 */
   var BM_DEF = [
     { t: 'start' },
     { t: 'p', s: 'busan' }, { t: 'p', s: 'daegu' }, { t: 'key' },
@@ -10242,11 +10244,11 @@
     { t: 'p', s: 'yeosu' }, { t: 'p', s: 'gyeongju' }, { t: 'p', s: 'gangneung' }, { t: 'key' },
     { t: 'p', s: 'sokcho' }, { t: 'p', s: 'jeju' },
     { t: 'transit' },
-    { t: 'p', s: 'chuncheon' }, { t: 'p', s: 'jeonju' }, { t: 'g', s: 'paris' },
-    { t: 'p', s: 'fukuoka' }, { t: 'p', s: 'osaka' }, { t: 'p', s: 'tokyo' },
+    { t: 'p', s: 'chuncheon' }, { t: 'p', s: 'jeonju' }, { t: 'g', s: 'seorak' },
+    { t: 'p', s: 'seoul' }, { t: 'p', s: 'pohang' }, { t: 'p', s: 'namhae' },
     { t: 'savings' },
-    { t: 'p', s: 'sapporo' }, { t: 'p', s: 'danang' }, { t: 'p', s: 'taipei' },
-    { t: 'g', s: 'newyork' }, { t: 'p', s: 'tongyeong' }, { t: 'p', s: 'gapyeong' }
+    { t: 'p', s: 'damyang' }, { t: 'p', s: 'pyeongchang' }, { t: 'p', s: 'taean' },
+    { t: 'g', s: 'ulleung' }, { t: 'p', s: 'tongyeong' }, { t: 'p', s: 'gapyeong' }
   ];
   var BM_KEYS = [
     { t: '🗺️ 다음 여행지 공짜 뽑기!', d: '여행 경품에 당첨돼 <b>+80만원</b>을 받았어요.', amt: 800000 },
@@ -10254,14 +10256,14 @@
     { t: '📸 인생샷 건졌어요', d: '둘 다 마음에 드는 사진 성공! <b>+40만원</b>.', amt: 400000 },
     { t: '🎡 놀이공원 자유이용권', d: '퍼레이드가 최고였어요! 추억 보너스 <b>+36만원</b>.', amt: 360000 },
     { t: '🍜 현지 맛집 발견', d: '줄 서서 먹은 국수 한 그릇! 맛집 보너스 <b>+30만원</b>.', amt: 300000 },
-    { t: '🎫 액티비티 후기 당첨', d: '스노클링 후기 공모에 당첨돼 <b>+24만원</b>.', amt: 240000 },
+    { t: '🎫 액티비티 후기 당첨', d: '래프팅 후기 공모에 당첨돼 <b>+24만원</b>.', amt: 240000 },
     { t: '💞 어깨 주물러 주기 미션', d: '상대 어깨 주물러 주기 성공! <b>+20만원</b>.', amt: 200000 },
     { t: '🛍️ 기념품 쇼핑', d: '선물 사느라 <b>-24만원</b>을 썼어요.', amt: -240000 },
-    { t: '🏨 호텔 조식 업그레이드', d: '조식 뷔페로 업그레이드! <b>-20만원</b>.', amt: -200000 },
-    { t: '🚕 공항 택시비', d: '공항까지 택시를 탔어요 <b>-16만원</b>.', amt: -160000 },
+    { t: '🏨 숙소 조식 업그레이드', d: '조식 뷔페로 업그레이드! <b>-20만원</b>.', amt: -200000 },
+    { t: '🚕 기차역 택시비', d: '기차역까지 택시를 탔어요 <b>-16만원</b>.', amt: -160000 },
     { t: '☔ 여행지 소나기', d: '우산 사느라 <b>-10만원</b>.', amt: -100000 },
     { t: '🍦 길거리 간식', d: '아이스크림 하나 나눠 먹고 <b>-4만원</b>.', amt: -40000 },
-    { t: '💌 호텔 깜짝 이벤트', d: '투숙객 이벤트에 당첨돼 <b>+60만원</b>!', amt: 600000 },
+    { t: '💌 숙소 깜짝 이벤트', d: '투숙객 이벤트에 당첨돼 <b>+60만원</b>!', amt: 600000 },
     { t: '🧳 캐리어 파손', d: '캐리어 수리비 <b>-30만원</b>.', amt: -300000 }
   ];
   var BM_SAVINGS = [
@@ -10312,8 +10314,8 @@
         flag: pl.flag, sc: pl.sc, color: pl.color, price: pl.price, toll: pl.toll, tip: pl.tip };
     }
     if (d.t === 'key') return { kind: 'key', name: '여행 황금열쇠', short: '황금열쇠', full: '🗝️ 여행 황금열쇠', em: '🗝️', color: '#ffd282' };
-    if (d.t === 'cancel') return { kind: 'cancel', name: '비행기 결항', short: '결항', full: '🛑 비행기 결항', em: '🛑', color: '#7fb8ff' };
-    if (d.t === 'transit') return { kind: 'transit', name: '환승 라운지', short: '환승', full: '✈️ 환승 라운지', em: '✈️', color: '#c7a6ff' };
+    if (d.t === 'cancel') return { kind: 'cancel', name: '기상 악화', short: '기상', full: '⛈️ 기상 악화', em: '⛈️', color: '#7fb8ff' };
+    if (d.t === 'transit') return { kind: 'transit', name: 'KTX 환승역', short: '환승', full: '🚄 KTX 환승역', em: '🚄', color: '#c7a6ff' };
     if (d.t === 'savings') return { kind: 'savings', name: '여행 적금', short: '적금', full: '💰 여행 적금', em: '💰', color: '#ffb3a7' };
     return { kind: 'start', name: '여행 출발', short: '출발', full: '🧳 여행 출발', em: '🧳', color: '#7ee2a8' };
   }
@@ -10439,7 +10441,7 @@
       var head;
       if (isBuy) {
         head = '<p><b>' + bmEsc(info.flag + ' ' + info.full) + '</b><br>'
-          + (info.kind === 'gold' ? '👑 황금 여행지 · ' : (info.tier === 1 ? '국내 대표 여행지 · ' : '알짜 여행지 · '))
+          + (info.kind === 'gold' ? '👑 황금 여행지 · ' : (info.tier === 1 ? '국내 대표 여행지 · ' : '숨은 국내 여행지 · '))
           + '매입가 <b>' + bmWon(info.price) + '원</b> · 통행료 ' + bmWon(info.toll) + '원</p>'
           + '<p class="bm-tip">' + bmEsc(info.tip) + '</p>'
           + '<p class="bm-multihint">👇 원하는 단계까지 누르면 <b>땅값 + 숙소 건설비를 한 번에</b> 냅니다.</p>';
@@ -10451,8 +10453,12 @@
       return head + bmUpgPick(info, fromLv, maxLv, sel, !isBuy) + bmBuySum(info, fromLv, sel, base);
     }
     function render() {
-      bmModalOpen((isBuy ? '🏷️ ' : '🏗️ ') + bmEsc(info.name) + (isBuy ? ' 매입' : ' 증축'), bodyHtml(),
+      var ttl = (isBuy ? '🏷️ ' : '🏗️ ') + bmEsc(info.name) + (isBuy ? ' 매입' : ' 증축');
+      bmModalOpen(ttl, bodyHtml(),
         [{ label: mainLabel(), cls: 'main' }, { label: isBuy ? '안 사기' : '나중에', cls: 'ghost' }], 'pick');
+      /* 📱 2폰 대전 — 상대 폰에도 같은 매입·증축 안내를 띄운다 */
+      bmOnlineMirrorModal(ttl, '<p><b>' + bmEsc(pl.em + ' ' + pl.name) + '</b>님이 <b>' + bmEsc(info.flag + ' ' + info.full) + '</b>'
+        + (isBuy ? '을(를) 매입' : '을(를) 증축') + '할 단계를 고르는 중이에요.</p>');
     }
     return new Promise(function (resolve) {
       el.onclick = function (ev) {
@@ -10603,32 +10609,381 @@
   function bmBlank() {
     return {
       phase: 'setup', mode: 'local', turn: 0, dice: [1, 1], dbl: 0, busy: false, over: false, winner: -1,
-      players: [], owners: {}, log: [], rageBonus: 0, forceDice: 0
+      players: [], owners: {}, log: [], rageBonus: 0, forceDice: 0, gid: '', rev: 0, ts: 0
     };
   }
   var BM = bmBlank();
   var bmFrom = '';                 /* 어디서 열었나 — 'game' | 'lot' | '' */
 
+  /* ══════════════ 📱 각자 폰으로 실시간 같이 하기 (v66) — Supabase Realtime Broadcast + Presence ══════════════
+     · 채널 `bluemarble:${S.code}` 하나로만 주고받는다. DB 마이그레이션 없음 · 게임 중 DB 쓰기 없음.
+     · 지금 차례인 사람(actor)의 폰이 규칙을 진행하며 매 동작마다 전체 스냅샷(state)·주사위(roll)·
+       연출(fx)·안내 팝업(modal)을 브로드캐스트한다. 상대 폰은 스냅샷을 그대로 적용해 같은 보드·
+       지갑·로그·연출을 보여 주고, 자기 차례가 될 때까지 주사위 단추를 잠근다.
+     · 새로고침·재입장: localStorage 백업(cd_bm_on_v1_<방>)으로 바로 이어 열고,
+       sync_request → sync_state 로 상대의 최신 스냅샷을 받아 맞춘다(rev·ts 비교).
+     · 혼자 테스트 방(solo-)에서는 채널을 열지 않고 온라인 모드를 잠근다. */
+  function bmOnKey() { return 'cd_bm_on_v1_' + (S.code || ''); }
+  var ON = {
+    chan: null, joined: false, active: false, peerOnline: false, applying: false, mirroring: false,
+    quiet: false, infoOpen: false, resultOpen: false, mirrorDice: false, pending: null,
+    retryT: 0, lastPeerAt: 0, lobbyHint: ''
+  };
+  function bmMyIdx() { return S.me === 'b' ? 1 : 0; }
+  function bmIsMyTurn() {
+    if (BM.mode === 'online') return BM.turn === bmMyIdx();
+    if (BM.mode === 'ai') return !(BM.players[BM.turn] && BM.players[BM.turn].ai);
+    return true;
+  }
+  function bmTurnText() {
+    var p = BM.players || [];
+    if (BM.over) return '🏆 ' + ((p[BM.winner] && p[BM.winner].name) || '') + ' 우승!';
+    if (!p[BM.turn]) return '';
+    var cur = p[BM.turn];
+    if (BM.mode === 'online') {
+      if (BM.turn === bmMyIdx()) return '🎲 ' + cur.em + ' ' + cur.name + '님 차례예요!';
+      return cur.em + ' ' + cur.name + '님 차례예요...';
+    }
+    return cur.em + ' ' + cur.name + ' 차례';
+  }
+  function bmOnChanName() { return 'bluemarble:' + (S.code || ''); }
+  function bmPresenceText() {
+    if (!ON.joined) return '🟡 연결 중…';
+    if (ON.peerOnline) return '🟢 ' + nameOf(partnerSide()) + '님 접속 중';
+    return '⏳ 상대방 대기 중';
+  }
+  function bmUpdatePresenceUi() {
+    var t = bmPresenceText();
+    var els = document.querySelectorAll('[data-bm-presence]');
+    for (var i = 0; i < els.length; i++) if (els[i].textContent !== t) els[i].textContent = t;
+    var hint = document.getElementById('bmLobbyHint');
+    if (hint) hint.textContent = ON.lobbyHint || '';
+  }
+  function bmOnlineConnect() {
+    if (!sb || !S.code || isSolo()) return;
+    if (ON.chan && ON.joined) return;
+    if (ON.chan) { try { sb.removeChannel(ON.chan); } catch (e) {} ON.chan = null; ON.joined = false; }
+    var ch = sb.channel(bmOnChanName(), { config: { broadcast: { self: false }, presence: { key: S.me } } });
+    ['hello', 'sync_request', 'sync_state', 'state', 'roll', 'fx', 'modal', 'bye'].forEach(function (ev) {
+      ch.on('broadcast', { event: ev }, function (msg) { bmOnlineOnMsg(ev, msg); });
+    });
+    ch.on('presence', { event: 'sync' }, function () { bmOnlinePresence(ch); });
+    ch.subscribe(function (status) {
+      if (status === 'SUBSCRIBED') {
+        ON.joined = true;
+        try { var tr = ch.track({ side: S.me, name: nameOf(S.me), at: Date.now() }); if (tr && tr.catch) tr.catch(function () {}); } catch (e) {}
+        bmUpdatePresenceUi();
+        if (ON.active) {
+          bmSend('hello', { from: S.me, gid: BM.gid || '', playing: BM.mode === 'online' && BM.phase === 'play' });
+          setTimeout(function () { if (ON.active) bmSend('sync_request', { from: S.me }); }, 350);
+        }
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        ON.joined = false; ON.peerOnline = false;
+        bmUpdatePresenceUi();
+        clearTimeout(ON.retryT);
+        ON.retryT = setTimeout(function () {
+          var ov = document.getElementById('bmOv');
+          if (ov && !ov.hidden && !isSolo() && S.code) bmOnlineConnect();
+        }, 3500);
+      }
+    });
+    ON.chan = ch;
+  }
+  function bmOnlineDisconnect() {
+    clearTimeout(ON.retryT);
+    if (ON.chan) { try { sb.removeChannel(ON.chan); } catch (e) {} }
+    ON.chan = null; ON.joined = false; ON.peerOnline = false;
+    bmUpdatePresenceUi();
+  }
+  function bmOnlinePresence(ch) {
+    try {
+      var st = (ch && ch.presenceState) ? ch.presenceState() : {};
+      var want = partnerSide(), found = false;
+      Object.keys(st || {}).forEach(function (k) {
+        (st[k] || []).forEach(function (m) { if (m && m.side === want) found = true; });
+      });
+      ON.peerOnline = found;
+    } catch (e) { ON.peerOnline = false; }
+    if (ON.peerOnline) ON.lastPeerAt = Date.now();
+    bmUpdatePresenceUi();
+  }
+  function bmSend(ev, payload) {
+    if (!ON.chan) return false;
+    try {
+      var pr = ON.chan.send({ type: 'broadcast', event: ev, payload: payload || {} });
+      if (pr && pr.catch) pr.catch(function () {});
+      return true;
+    } catch (e) { return false; }
+  }
+  function bmSnap() {
+    var p = (BM.players || []).map(function (pl) {
+      return { name: pl.name, em: pl.em, ai: !!pl.ai, cash: pl.cash, pos: pl.pos, skip: pl.skip || 0 };
+    });
+    return {
+      v: 1, gid: BM.gid || '', rev: BM.rev || 0, ts: BM.ts || Date.now(),
+      mode: 'online', phase: BM.phase, turn: BM.turn,
+      dice: (BM.dice || [1, 1]).slice(), dbl: BM.dbl || 0,
+      over: !!BM.over, winner: BM.winner == null ? -1 : BM.winner,
+      players: p, owners: JSON.parse(JSON.stringify(BM.owners || {})), log: (BM.log || []).slice(0, 40)
+    };
+  }
+  function bmSnapOk(s) {
+    return !!(s && s.v === 1 && s.mode === 'online' && Array.isArray(s.players) && s.players.length === 2 && (s.phase === 'play' || s.phase === 'lobby'));
+  }
+  function bmSaveBackup(s) {
+    try {
+      if (!s || s.over || s.phase !== 'play') return;
+      localStorage.setItem(bmOnKey(), JSON.stringify(s));
+    } catch (e) {}
+  }
+  function bmClearBackup() { try { localStorage.removeItem(bmOnKey()); } catch (e) {} }
+  function bmLoadBackup() {
+    try {
+      var raw = localStorage.getItem(bmOnKey());
+      if (!raw) return null;
+      var s = JSON.parse(raw);
+      return (bmSnapOk(s) && s.phase === 'play' && !s.over) ? s : null;
+    } catch (e) { return null; }
+  }
+  function bmApplySnap(s, render) {
+    if (!bmSnapOk(s)) return false;
+    ON.applying = true;
+    var wasOver = !!BM.over, prevGid = BM.gid || '', prevPos = [];
+    try {
+      for (var q = 0; q < (BM.players || []).length; q++) prevPos.push(BM.players[q].pos);
+      BM.mode = 'online'; BM.phase = s.phase === 'lobby' ? 'lobby' : 'play';
+      BM.gid = s.gid || ''; BM.rev = s.rev || 0; BM.ts = s.ts || 0;
+      BM.turn = s.turn === 1 ? 1 : 0; BM.dice = (s.dice || [1, 1]).slice(); BM.dbl = s.dbl || 0;
+      BM.over = !!s.over; BM.winner = s.winner == null ? -1 : s.winner;
+      BM.busy = false; BM.rageBonus = 0; BM.forceDice = 0;
+      BM.players = s.players.map(function (pl) { return { name: pl.name, em: pl.em, ai: !!pl.ai, cash: pl.cash, pos: pl.pos, skip: pl.skip || 0 }; });
+      BM.owners = JSON.parse(JSON.stringify(s.owners || {}));
+      BM.log = (s.log || []).slice(0, 40);
+      if (BM.over) bmClearBackup(); else bmSaveBackup(s);
+    } finally { ON.applying = false; }
+    if (ON.resultOpen && (BM.gid !== prevGid || !BM.over)) { try { bmModalClose(); } catch (e) {} ON.resultOpen = false; }
+    if (render === false) {
+      bmPlaceTokens(); bmPaintLog();
+      try {
+        for (var i = 0; i < BM.players.length; i++) {
+          if (prevPos[i] !== BM.players[i].pos) { bmTokHop(i); if (i === BM.turn) bmCellHit(BM.players[i].pos); }
+        }
+        if (BM.players[BM.turn]) bmSfx(BM.players[BM.turn].pos === 0 ? 'salary' : 'step');
+      } catch (e) {}
+    } else {
+      bmRender();
+      if (BM.over && !wasOver && ON.active) {
+        setTimeout(function () { if (BM.over) bmResultModal(); }, 320);
+      }
+    }
+    return true;
+  }
+  /* 내 쪽에서 상태가 바뀔 때마다 스냅샷을 만들어 보낸다 (차례인 사람의 폰에서만 불린다) */
+  function bmOnlineSync(opts) {
+    if (!ON.active || ON.applying || ON.mirroring) return;
+    if (BM.mode !== 'online' || BM.phase !== 'play') return;
+    opts = opts || {};
+    BM.rev = (BM.rev || 0) + 1;
+    BM.ts = Date.now();
+    var snap = bmSnap();
+    if (!BM.over) bmSaveBackup(snap); else bmClearBackup();
+    bmSend('state', { from: S.me, snap: snap, render: opts.render !== false, walk: opts.walk == null ? null : opts.walk, reset: !!opts.reset });
+  }
+  function bmOnlineMirrorModal(title, body) {
+    if (BM.mode !== 'online' || !ON.active || ON.applying || ON.mirroring) return;
+    bmSend('modal', { from: S.me, title: title, body: body, gid: BM.gid || '' });
+  }
+  function bmOnlineOnMsg(ev, msg) {
+    var p = (msg && msg.payload) || {};
+    if (p.from && p.from === S.me) return;
+    if (p.to && p.to !== S.me) return;
+    if (ev === 'hello') { bmOnlinePresence(ON.chan); return; }
+    if (ev === 'bye') { onBmBye(p); return; }
+    if (ev === 'sync_request') { onBmSyncRequest(p); return; }
+    if (ev === 'sync_state') { onBmSyncState(p); return; }
+    if (ev === 'state') { onBmState(p); return; }
+    if (ev === 'roll') { onBmRoll(p); return; }
+    if (ev === 'fx') { onBmFx(p); return; }
+    if (ev === 'modal') { onBmModal(p); return; }
+  }
+  function bmOverlayOpen() { var ov = document.getElementById('bmOv'); return !!(ov && !ov.hidden); }
+  function onBmSyncRequest(p) {
+    if (!bmOverlayOpen()) return;
+    if (BM.mode === 'online' && BM.phase === 'play' && ON.active) {
+      bmSend('sync_state', { from: S.me, to: p.from, snap: bmSnap() });
+    } else if (BM.mode === 'online' && BM.phase === 'lobby') {
+      bmSend('sync_state', { from: S.me, to: p.from, snap: null });
+    }
+  }
+  function onBmSyncState(p) {
+    if (!bmOverlayOpen()) return;
+    if (BM.mode === 'local' || BM.mode === 'ai') return;   /* 개인 대결 중엔 방해하지 않는다 */
+    var s = p.snap;
+    if (!s) {
+      if (ON.active && BM.mode === 'online' && BM.phase === 'play' && !BM.over) {
+        bmSend('state', { from: S.me, snap: bmSnap(), render: true, reset: false });
+      } else if (BM.mode === 'online' && BM.phase === 'lobby') {
+        ON.lobbyHint = '⏳ ' + nameOf(partnerSide()) + '님은 아직 시작한 판이 없어요 — 「🎲 새 게임 시작」을 눌러 보세요';
+        bmUpdatePresenceUi();
+      }
+      return;
+    }
+    if (!bmSnapOk(s) || s.phase !== 'play') return;
+    var haveGame = (ON.active && BM.mode === 'online' && BM.phase === 'play' && BM.gid);
+    if (!haveGame) {
+      ON.active = true; ON.lobbyHint = '';
+      bmApplySnap(s, true);
+      toast('📱 ' + nameOf(partnerSide()) + '님의 판에 합류했어요');
+      return;
+    }
+    var mine = bmSnap();
+    if (s.gid === mine.gid) {
+      if (s.rev >= mine.rev) bmApplySnap(s, true);
+      else bmSend('state', { from: S.me, to: p.from, snap: mine, render: true, reset: false });
+      return;
+    }
+    if (s.over) { bmSend('state', { from: S.me, to: p.from, snap: mine, render: true, reset: false }); return; }
+    if ((s.ts || 0) > (mine.ts || 0)) {
+      ON.active = true;
+      bmApplySnap(s, true);
+      toast('📱 ' + nameOf(partnerSide()) + '님의 판에 합류했어요');
+    } else {
+      bmSend('state', { from: S.me, to: p.from, snap: mine, render: true, reset: false });
+    }
+  }
+  function onBmState(p) {
+    if (!bmOverlayOpen()) return;
+    if (BM.mode === 'local' || BM.mode === 'ai') return;
+    var s = p.snap;
+    if (!bmSnapOk(s) || s.phase !== 'play') return;
+    var haveGame = (ON.active && BM.mode === 'online' && BM.phase === 'play' && BM.gid);
+    if (haveGame && !p.reset) {
+      if (s.gid === BM.gid && s.rev <= (BM.rev || 0)) return;            /* 이미 아는 상태 */
+      if (s.gid !== BM.gid && (s.ts || 0) < (BM.ts || 0)) return;        /* 내 판이 더 최신 */
+    }
+    if (ON.mirrorDice && p.render !== false) { ON.pending = p; return; }
+    var wasMenu = !haveGame;
+    ON.active = true;
+    if (ON.infoOpen) { bmModalClose(); ON.infoOpen = false; }
+    if (!bmApplySnap(s, p.render !== false)) return;
+    if (wasMenu) toast('📱 ' + nameOf(partnerSide()) + '님이 시작한 부루마불 판에 합류했어요');
+  }
+  function onBmRoll(p) {
+    if (!ON.active || BM.mode !== 'online' || BM.phase !== 'play') return;
+    if (p.gid && BM.gid && p.gid !== BM.gid) return;
+    if (ON.infoOpen) { bmModalClose(); ON.infoOpen = false; }
+    try { bmRageCancel(); } catch (e) {}
+    bmSfx('roll');
+    ON.mirrorDice = true;
+    bmDiceShow(p.d1, p.d2, p.bonus || 0).then(function () {
+      ON.mirrorDice = false;
+      var pend = ON.pending; ON.pending = null;
+      if (pend) onBmState(pend);
+    });
+  }
+  function onBmFx(p) {
+    if (!ON.active) return;
+    if (p.gid && BM.gid && p.gid !== BM.gid) return;
+    if (p.kind === 'rage') {
+      ON.mirroring = true;
+      try { bmRageBlast(p.p, !!p.full); } finally { ON.mirroring = false; }
+      return;
+    }
+    if (p.kind === 'buy' || p.kind === 'toast') {
+      if (ON.infoOpen) { bmModalClose(); ON.infoOpen = false; }
+      if (p.text) toast(p.text);
+      if (p.cell != null) bmCellHit(p.cell);
+    }
+  }
+  function onBmModal(p) {
+    if (!ON.active || BM.mode !== 'online' || BM.phase !== 'play') return;
+    if (BM.turn === bmMyIdx()) return;           /* 이미 내 차례로 넘어왔으면 지난 안내는 띄우지 않는다 */
+    var el2 = bmModalEl();
+    if (!el2) return;
+    bmModalOpen(p.title || '', p.body || '', [{ label: '확인', cls: 'main' }]);
+    ON.infoOpen = true;
+    el2.onclick = function (ev) {
+      var pick = bmUpAttr(ev.target, el2, 'data-bm-pick');
+      if (pick === null) return;
+      el2.onclick = null; bmModalClose(); ON.infoOpen = false;
+    };
+  }
+  function onBmBye(p) {
+    if (!ON.active) return;
+    if (ON.infoOpen) { bmModalClose(); ON.infoOpen = false; }
+    if (BM.mode === 'online') toast('👋 ' + nameOf(p.from === 'b' ? 'b' : 'a') + '님이 부루마불을 나갔어요');
+  }
+  /* 온라인 모드로 들어가기 — 백업이 있으면 이어 열고, 없으면 로비(대기 화면) */
+  function bmOnlineEnter() {
+    if (isSolo()) { toast('🧪 혼자 테스트 모드에선 한 폰·AI 대결만 할 수 있어요'); return; }
+    if (!ON.joined) bmOnlineConnect();
+    ON.active = true; ON.lobbyHint = '';
+    if (BM.mode === 'online' && BM.phase === 'play' && BM.gid && !BM.over) {
+      bmRender(); bmSend('sync_request', { from: S.me }); return;
+    }
+    var b = bmLoadBackup();
+    if (b) {
+      bmApplySnap(b, true);
+      toast('📱 지난 판을 이어서 열었어요 — 상대 상태를 확인하는 중…');
+      bmSend('sync_request', { from: S.me });
+      return;
+    }
+    BM = bmBlank(); BM.mode = 'online'; BM.phase = 'lobby';
+    var emA = emojiOf('a') || '🐻', emB = emojiOf('b') || '🐰';
+    if (emA === emB) { emA = '🐻'; emB = '🐰'; }
+    BM.players = [
+      { name: nameOf('a'), em: emA, ai: false, cash: BM_START_CASH, pos: 0, skip: 0 },
+      { name: nameOf('b'), em: emB, ai: false, cash: BM_START_CASH, pos: 0, skip: 0 }
+    ];
+    bmRender();
+    bmSend('sync_request', { from: S.me });
+  }
+  function bmOnlineLeave() { ON.active = false; ON.lobbyHint = ''; ON.mirrorDice = false; ON.pending = null; }
+  function bmLobbyHtml() {
+    var na = nameOf('a'), nb = nameOf('b');
+    return '<div class="bm-menu bm-lobby">'
+      + '<div class="bm-hero">'
+      + '<div class="bm-hero-art" aria-hidden="true"><span>📱</span><i>🎲</i></div>'
+      + '<h3>각자 폰으로 실시간 같이 하기</h3>'
+      + '<p class="bm-hero-sub">두 사람이 각자 자기 휴대폰으로 이 화면을 열고 같은 방에 있으면, 같은 보드를 보며 차례대로 주사위를 굴려요.</p>'
+      + '</div>'
+      + '<div class="bm-oncard"><b data-bm-presence>' + bmEsc(bmPresenceText()) + '</b>'
+      + '<span>' + bmEsc(na) + ' vs ' + bmEsc(nb) + ' · ' + bmEsc(na) + '님이 먼저 굴려요</span>'
+      + '<em id="bmLobbyHint">' + bmEsc(ON.lobbyHint || '') + '</em></div>'
+      + '<button type="button" class="bm-mode main" id="bmOnlineStart"><span class="me" aria-hidden="true">🎲</span>'
+      + '<span class="mt">새 게임 시작</span><span class="md">누르는 순간 상대 폰에도 같은 판이 열려요</span></button>'
+      + '<button type="button" class="bm-mode" id="bmOnlineRefresh"><span class="me" aria-hidden="true">🔄</span>'
+      + '<span class="mt">상대 판 확인</span><span class="md">상대가 이미 시작한 판이 있으면 그 판에 합류해요</span></button>'
+      + '<button type="button" class="bm-mode" id="bmOnlineBack"><span class="me" aria-hidden="true">⬅</span>'
+      + '<span class="mt">모드 선택으로</span><span class="md">한 폰 같이 하기 · AI 대결</span></button>'
+      + '</div>';
+  }
+
   /* ── 화면 ── */
   function bmMenuHtml() {
     var na = nameOf('a'), nb = nameOf('b');
     var meN = nameOf(S.me), palN = nameOf(partnerSide());
+    var solo = isSolo();
     return '<div class="bm-menu">'
       + '<div class="bm-hero">'
-      + '<div class="bm-hero-art" aria-hidden="true"><span>🎲</span><i>✈️</i></div>'
+      + '<div class="bm-hero-art" aria-hidden="true"><span>🎲</span><i>🇰🇷</i></div>'
       + '<h3>커플 부루마불</h3>'
-      + '<p class="bm-hero-sub">우리 둘 여행 보드 · 🐻 흑곰과 🐰 토끼가 국내·해외 여행지를 사 모아요</p>'
+      + '<p class="bm-hero-sub">우리 둘 여행 보드 · 🐻 흑곰과 🐰 토끼가 🇰🇷 국내 여행지 22곳을 사 모아요</p>'
       + '</div>'
       + '<button type="button" class="bm-mode main" data-bm-mode="local"><span class="me" aria-hidden="true">' + bmEsc(emojiOf('a')) + bmEsc(emojiOf('b')) + '</span>'
       + '<span class="mt">같이 하기 <em>2인 한 폰</em></span><span class="md">' + bmEsc(na) + ' · ' + bmEsc(nb) + ' 번갈아 주사위 굴리기</span></button>'
+      + '<button type="button" class="bm-mode' + (solo ? ' off' : '') + '" data-bm-mode="online"' + (solo ? ' aria-disabled="true"' : '') + '><span class="me" aria-hidden="true">📱</span>'
+      + '<span class="mt">각자 폰으로 실시간 같이 하기 <em>2폰</em></span><span class="md"' + (solo ? '' : ' data-bm-presence') + '>' + bmEsc(solo ? '🧪 혼자 테스트 모드에선 한 폰·AI 대결만 할 수 있어요' : bmPresenceText()) + '</span></button>'
       + '<button type="button" class="bm-mode" data-bm-mode="ai"><span class="me" aria-hidden="true">🤖</span>'
       + '<span class="mt">AI 짝꿍과 대결 <em>1인</em></span><span class="md">' + bmEsc(meN) + ' vs ' + bmEsc(palN) + ' AI — 혼자서도 바로!</span></button>'
       + '<div class="bm-rules"><b>📜 놀이 방법</b><ul>'
       + '<li>🧳 출발을 지날 때마다 여행자금 <b>100만원</b>! 시작 자금은 1,000만원.</li>'
       + '<li>🏷️ 여행지에 도착하면 땅을 사고, 🏕️ 글램핑장 → 🏠 여행 숙소 → 🏨 리조트(3단계)까지 지어요. 통행료가 쑥쑥!</li>'
       + '<li>💞 상대 여행지에 들어가면 통행료를 내고 애정 미션 하나를 해요.</li>'
-      + '<li>🗝️ 여행 황금열쇠 · 💰 여행 적금 · 🛑 비행기 결항(2턴 쉬기) · ✈️ 환승 라운지(원하는 여행지로 이동).</li>'
+      + '<li>🇰🇷 100% 국내 여행지 — 국내 대표 10곳 · 숨은 알짜 10곳 · 👑 황금 여행지 2곳(설악산 공룡능선 · 울릉도·독도).</li>'
+      + '<li>🗝️ 여행 황금열쇠 · 💰 여행 적금 · ⛈️ 기상 악화(2턴 쉬기) · 🚄 KTX 환승역(원하는 여행지로 이동).</li>'
       + '<li>🔥 주사위 단추를 <b>꾹 눌러</b> 게이지 100% <b>MAX RAGE!</b> → 불꽃·하트 폭발 + <b>보너스 +2칸</b>. 짧게 탭하면 가볍게 굴러가요.</li>'
+      + '<li>📱 각자 폰으로 실시간 같이 하기 — 한쪽이 새 게임을 시작하면 상대 폰에도 같은 판이 바로 열려요.</li>'
       + '</ul></div>'
       + '</div>';
   }
@@ -10644,14 +10999,13 @@
   function bmPlayHtml() {
     var p = BM.players || [];
     var me = BM.turn;
-    var mine = (BM.mode !== 'ai') || !(p[me] && p[me].ai);
-    var overTxt = BM.over ? ('🏆 ' + bmEsc(p[BM.winner] ? p[BM.winner].name : '') + ' 우승!')
-      : (bmEsc(p[me] ? (p[me].em + ' ' + p[me].name) : '') + ' 차례');
+    var mine = bmIsMyTurn();
+    var overTxt = bmEsc(bmTurnText());
     var wallets = p.map(function (pl, idx) {
       return '<div class="bm-wal p' + (idx === 1 ? 1 : 0) + (idx === me ? ' on' : '') + '"><b>' + bmEsc(pl.em + ' ' + pl.name) + '</b><span>' + bmWon(pl.cash) + '</span></div>';
     }).join('');
     var logs = BM.log.slice(0, 3).map(function (t) { return '<p>' + bmEsc(t) + '</p>'; }).join('');
-    var btnTxt = BM.over ? '게임 끝' : (mine ? '🎲 주사위 굴리기' : '⏳ 상대 차례');
+    var btnTxt = BM.over ? '게임 끝' : (mine ? '🎲 주사위 굴리기' : (BM.mode === 'online' && p[me] ? ('⏳ ' + p[me].em + ' ' + p[me].name + '님 차례...') : '⏳ 상대 차례'));
     var dis = (BM.busy || BM.over || !mine) ? ' disabled' : '';
     var center = '<div class="bm-center">'
       + bmCenterArt()
@@ -10666,7 +11020,8 @@
       + '<div class="bm-logbox" id="bmLogBox">' + logs + '</div>'
       + '</div>';
     var note = (BM.mode === 'ai') ? '🤖 AI 짝꿍과 대결 중 · 내 차례에만 주사위를 굴려요'
-      : '👥 2인 한 폰 · 차례가 되면 폰을 넘겨 주세요';
+      : (BM.mode === 'online' ? ('📱 각자 폰 실시간 대전 · <span data-bm-presence>' + bmEsc(bmPresenceText()) + '</span> · 내 차례에만 굴려요')
+        : '👥 2인 한 폰 · 차례가 되면 폰을 넘겨 주세요');
     return '<div class="bm-play">'
       + bmOwnLegendHtml()
       + '<div class="bm-board" id="bmBoard">' + bmBoardHtml() + center + '</div>'
@@ -10739,12 +11094,13 @@
     var body = document.getElementById('bmBody');
     if (!body) return;
     try { bmRageCancel(); } catch (e) {}
-    body.innerHTML = BM.phase === 'play' ? bmPlayHtml() : bmMenuHtml();
+    body.innerHTML = BM.phase === 'play' ? bmPlayHtml() : (BM.phase === 'lobby' ? bmLobbyHtml() : bmMenuHtml());
     var roll = document.getElementById('bmRoll');
     if (roll) bindBmRageBtn(roll);
     bmPlaceTokens();
     bmFit();
     bmUpdateSndBtn();
+    bmUpdatePresenceUi();
   }
   function bmSync() { bmRender(); }
 
@@ -10767,6 +11123,10 @@
     if (el2) { el2.onclick = null; el2.classList.remove('on'); el2.innerHTML = ''; }
   }
   function bmAsk(title, body, buttons) {
+    /* 📱 2폰 대전 — 내 화면에 뜺는 안내·선택 팝업을 상대 폰에도 같은 내용으로 보낸다 */
+    if (BM.mode === 'online' && ON.active && !ON.applying && !ON.mirroring && !ON.quiet) {
+      bmSend('modal', { from: S.me, title: title, body: body, gid: BM.gid || '' });
+    }
     return new Promise(function (resolve) {
       var el2 = bmModalEl();
       if (!el2) { resolve(0); return; }
@@ -10926,7 +11286,7 @@
         setTimeout(function () {
           if (e0) e0.classList.remove('land');
           if (e1) e1.classList.remove('land');
-          if (btn) { btn.classList.remove('rolling'); btn.textContent = '✈️ 이동 중…'; }
+          if (btn) { btn.classList.remove('rolling'); btn.textContent = '🚄 이동 중…'; }
           resolve();
         }, dbl ? 430 : 380);
       }, 780);
@@ -11071,8 +11431,9 @@
     bmRageClearVisual();
     var btn = document.getElementById('bmRoll');
     if (btn && BM.phase === 'play' && !BM.over && !BM.busy && !btn.classList.contains('rolling')) {
-      var mine = (BM.mode !== 'ai') || !(BM.players[BM.turn] && BM.players[BM.turn].ai);
-      btn.textContent = mine ? '🎲 주사위 굴리기' : '⏳ 상대 차례';
+      var mine = bmIsMyTurn();
+      btn.textContent = mine ? '🎲 주사위 굴리기'
+        : (BM.mode === 'online' && BM.players[BM.turn] ? ('⏳ ' + BM.players[BM.turn].em + ' ' + BM.players[BM.turn].name + '님 차례...') : '⏳ 상대 차례');
     }
   }
   function bmRageFire(p, full) {
@@ -11093,6 +11454,10 @@
     p = Math.max(0.15, Math.min(1, p || 1));
     var board = document.getElementById('bmBoard');
     if (!board) return;
+    /* 📱 2폰 대전 — 상대 폰에서도 같은 🔥 MAX RAGE 폭발 연출 */
+    if (BM.mode === 'online' && ON.active && !ON.mirroring && !ON.applying) {
+      bmSend('fx', { from: S.me, kind: 'rage', full: !!full, p: p, gid: BM.gid || '' });
+    }
     var old = board.querySelector('.bm-rage-fx');
     if (old && old.parentNode) old.parentNode.removeChild(old);
     var fx = document.createElement('div');
@@ -11176,11 +11541,32 @@
 
   /* ── 게임 시작 ── */
   function bmStart(mode, again) {
+    if (mode === 'online' && isSolo()) { toast('🧪 혼자 테스트 모드에선 한 폰·AI 대결만 할 수 있어요'); return; }
     BM = bmBlank();
-    BM.mode = mode === 'ai' ? 'ai' : 'local';
+    BM.mode = mode === 'ai' ? 'ai' : (mode === 'online' ? 'online' : 'local');
     BM.phase = 'play';
     var emA = emojiOf('a') || '🐻', emB = emojiOf('b') || '🐰';
     if (emA === emB) { emA = '🐻'; emB = '🐰'; }
+    if (BM.mode === 'online') {
+      /* 📱 2폰 대전 새 판 — 새 gid를 만들고 상대 폰에도 같은 판을 연다 */
+      BM.gid = 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+      BM.rev = 0; BM.ts = Date.now();
+      BM.players = [
+        { name: nameOf('a'), em: emA, ai: false, cash: BM_START_CASH, pos: 0, skip: 0 },
+        { name: nameOf('b'), em: emB, ai: false, cash: BM_START_CASH, pos: 0, skip: 0 }
+      ];
+      BM.turn = 0; BM.log = [];
+      bmLog('🎲 커플 부루마불 시작! 여행자금 ' + bmNum(BM_START_CASH) + '원');
+      bmLog(again ? '🔄 새 게임! 판을 처음부터 다시 시작해요' : '📱 각자 폰 실시간 대전! 차례가 되면 주사위를 굴려요');
+      try { sndUnlock(); } catch (e) {}
+      bmSfx('start');
+      ON.active = true; ON.lobbyHint = '';
+      if (ON.infoOpen) { bmModalClose(); ON.infoOpen = false; }
+      if (!ON.joined) bmOnlineConnect();
+      bmRender();
+      bmOnlineSync({ render: true, reset: true });
+      return;
+    }
     if (BM.mode === 'ai') {
       var mySide = S.me === 'b' ? 'b' : 'a', pal = mySide === 'a' ? 'b' : 'a';
       var myEm = emojiOf(mySide) || '🐻', palEm = emojiOf(pal) || '🐰';
@@ -11208,12 +11594,13 @@
 
   function bmRoll() {
     if (BM.phase !== 'play' || BM.busy || BM.over) return;
+    if (BM.mode === 'online' && !bmIsMyTurn()) return;     /* 상대 차례에는 굴릴 수 없다 */
     var p = BM.turn, pl = BM.players[p];
     if (!pl) return;
     if (pl.skip > 0) {
       BM.rageBonus = 0;
       pl.skip--;
-      bmLog('🛑 ' + pl.name + ' 비행기 결항으로 쉬어가요 (' + pl.skip + '턴 남음)');
+      bmLog('⛈️ ' + pl.name + ' 기상 악화로 쉬어가요 (' + pl.skip + '턴 남음)');
       bmNextTurn();
       return;
     }
@@ -11227,6 +11614,9 @@
     bmLog('🎲 ' + pl.name + ' ' + d1 + ' + ' + d2 + ' = ' + (d1 + d2) + (bonus ? ' (🔥 MAX 보너스 +' + bonus + ')' : ''));
     bmPaintLog();
     bmSfx('roll');
+    if (BM.mode === 'online' && ON.active) {
+      bmSend('roll', { from: S.me, p: p, d1: d1, d2: d2, bonus: bonus, dbl: (d1 === d2), total: total, gid: BM.gid || '' });
+    }
     var again = (d1 === d2);
     bmDiceShow(d1, d2, bonus).then(function () {
       return bmWalk(p, total);
@@ -11237,7 +11627,7 @@
       if (again) {
         BM.dbl++;
         if (BM.dbl >= 3) { bmLog('더블 3번! 이번 턴은 여기까지'); BM.dbl = 0; bmNextTurn(); return; }
-        bmLog('더블! 한 번 더 굴려요'); BM.busy = false; bmRender(); bmMaybeAI(); return;
+        bmLog('더블! 한 번 더 굴려요'); BM.busy = false; bmRender(); bmOnlineSync({ render: true }); bmMaybeAI(); return;
       }
       BM.dbl = 0;
       bmNextTurn();
@@ -11252,7 +11642,7 @@
     if (!box) return;
     box.innerHTML = BM.log.slice(0, 3).map(function (t) { return '<p>' + bmEsc(t) + '</p>'; }).join('');
     var txt = document.getElementById('bmTurnTxt');
-    if (txt && BM.players[BM.turn]) txt.textContent = BM.over ? ('🏆 ' + BM.players[BM.winner].name + ' 우승!') : (BM.players[BM.turn].em + ' ' + BM.players[BM.turn].name + ' 차례');
+    if (txt && BM.players[BM.turn]) txt.textContent = bmTurnText();
     var wals = document.querySelectorAll('.bm-wal');
     for (var i = 0; i < wals.length; i++) {
       var sp = wals[i].querySelector('span');
@@ -11275,6 +11665,7 @@
         bmTokHop(p);
         bmCellHit(pl.pos);
         bmSfx(pl.pos === 0 ? 'salary' : 'step');
+        if (BM.mode === 'online' && ON.active) bmOnlineSync({ render: false, walk: p });
         return bmSleep(165);
       });
     }
@@ -11295,6 +11686,7 @@
     bmLog('💸 ' + a.name + ' → ' + (b ? b.name : '은행') + ' ' + bmWon(amount) + '원' + (why ? ' (' + why + ')' : ''));
     if (amount > 0) bmSfx('pay');
     if (a.cash < 0) bmBankrupt(from);
+    if (BM.mode === 'online' && ON.active) bmOnlineSync({ render: true });
   }
   function bmNetWorth(p) {
     var pl = BM.players[p];
@@ -11317,6 +11709,7 @@
     bmSfx('win');
     BM.busy = false;
     try { bmRender(); } catch (e) {}
+    if (BM.mode === 'online' && ON.active) bmOnlineSync({ render: true });
     setTimeout(function () { bmResultModal(); }, 320);
   }
   function bmResultModal() {
@@ -11325,11 +11718,17 @@
       var val = bmNetWorth(k);
       return '<div class="bm-nwrow' + (k === w ? ' win' : '') + '"><b>' + bmEsc(pl.em + ' ' + pl.name) + '</b><span>' + (val < 0 ? '-' : '') + bmWon(val) + '원</span></div>';
     }).join('');
-    bmAsk('🏆 ' + bmEsc(BM.players[w].name) + ' 우승!',
+    /* 결과 팝업은 양쪽 폰이 각자 띄우므로 브로드캐스트하지 않는다 */
+    ON.quiet = true;
+    var pr = bmAsk('🏆 ' + bmEsc(BM.players[w].name) + ' 우승!',
       '<p>' + bmEsc(BM.players[w].em + ' ' + BM.players[w].name) + '이(가) 여행지 쟁탈전에서 이겼어요.<br>🪙 하트 코인 <b>30개</b>를 받았습니다!</p>'
       + '<p class="bm-nwcap">최종 순자산 (여행자금 + 여행지·숙소 가치)</p>' + rows,
       [{ label: '한 번 더', cls: 'main' }, { label: '💬 톡에 공유', cls: 'share' }, { label: '그만두기', cls: 'ghost' }]
-    ).then(function (i) {
+    );
+    ON.quiet = false;
+    ON.resultOpen = true;
+    pr.then(function (i) {
+      ON.resultOpen = false;
       if (i === 0) bmStart(BM.mode);
       else if (i === 1) bmShareToChat();
       else bmQuit();
@@ -11351,9 +11750,9 @@
     }
     if (info.kind === 'cancel') {
       pl.skip = 2;
-      bmLog('🛑 ' + pl.name + ' 비행기 결항! 다음 2턴은 쉬어가요');
+      bmLog('⛈️ ' + pl.name + ' 기상 악화! 다음 2턴은 쉬어가요');
       if (pl.ai) return bmSleep(360);
-      return bmAsk('🛑 비행기 결항', '<p>갑자기 비행기가 결항됐어요.<br><b>' + bmEsc(pl.name) + '</b>은(는) <b>2턴</b>을 쉬어가요. 공항 카페에서 잠깐 쉬고 다시 출발!</p>', [{ label: '확인', cls: 'main' }]);
+      return bmAsk('⛈️ 기상 악화', '<p>갑자기 폭설·기상 악화로 길이 막혔어요.<br><b>' + bmEsc(pl.name) + '</b>은(는) <b>2턴</b>을 쉬어가요. 따뜻한 국밥 한 그릇 먹고 다시 출발!</p>', [{ label: '확인', cls: 'main' }]);
     }
     if (info.kind === 'transit') {
       if (pl.ai) {
@@ -11372,7 +11771,7 @@
         if (pick === undefined) return Promise.resolve();
         pl.pos = pick;
         bmPlaceTokens();
-        bmLog('✈️ ' + pl.name + ' 환승 라운지로 ' + bmInfo(pick).name + ' 이동');
+        bmLog('🚄 ' + pl.name + ' KTX 환승역에서 ' + bmInfo(pick).name + ' 이동');
         return bmLand(p);
       }
       return bmTransitPick(p);
@@ -11468,7 +11867,11 @@
     return bmAsk(title, '<p><b>' + bmEsc(card.t) + '</b><br>' + card.d + '</p>', [{ label: '확인', cls: 'main' }]);
   }
   function bmSettle(p, amt, why) {
-    if (amt >= 0) { BM.players[p].cash += amt; bmLog('💰 ' + BM.players[p].name + ' +' + bmWon(amt) + ' (' + why + ')'); return Promise.resolve(); }
+    if (amt >= 0) {
+      BM.players[p].cash += amt; bmLog('💰 ' + BM.players[p].name + ' +' + bmWon(amt) + ' (' + why + ')');
+      if (BM.mode === 'online' && ON.active) bmOnlineSync({ render: true });
+      return Promise.resolve();
+    }
     return bmCharge(p, -1, -amt, why);
   }
   function bmBuy(p, i, toLv) {
@@ -11509,6 +11912,10 @@
       bmLog('🚫 ' + pl.name + ' ' + info.name + '은(는) ' + ((BM.players[own.p] && BM.players[own.p].name) || '상대') + '의 여행지라 살 수 없어요');
     }
     try { bmRender(); } catch (e) {}
+    if (BM.mode === 'online' && ON.active) {
+      bmOnlineSync({ render: true });
+      if (!BM.over) bmSend('fx', { from: S.me, kind: 'buy', cell: i, text: BM.log[0] || '', gid: BM.gid || '' });
+    }
     return Promise.resolve();
   }
   function bmTransitPick(p) {
@@ -11520,15 +11927,16 @@
       btns += '<button type="button" data-bm-transit="' + i + '"><b>' + bmEsc(info.flag + ' ' + info.name) + '</b>'
         + '<em>' + (BM.owners[i] ? '통행료 ' + bmWon(bmTollOf(i)) : bmWon(info.price)) + '</em></button>';
     }
-    bmModalOpen('✈️ 환승 라운지', '<p>KTX·항공으로 어디든! 원하는 여행지로 바로 이동해요.<br>이동한 칸의 규칙(매입·통행료)이 바로 적용돼요.</p><div class="bm-chips">' + btns + '</div>',
+    bmModalOpen('🚄 KTX 환승역', '<p>KTX를 갈아타 어디든! 원하는 여행지로 바로 이동해요.<br>이동한 칸의 규칙(매입·통행료)이 바로 적용돼요.</p><div class="bm-chips">' + btns + '</div>',
       [{ label: '취소', cls: 'ghost' }]);
+    bmOnlineMirrorModal('🚄 KTX 환승역', '<p><b>' + bmEsc(BM.players[p].em + ' ' + BM.players[p].name) + '</b>님이 KTX 환승역에서 이동할 여행지를 고르는 중이에요.</p>');
     return new Promise(function (resolve) {
       if (!el2) { resolve(); return; }
       el2.onclick = function (ev) {
         var tr = bmUpAttr(ev.target, el2, 'data-bm-transit');
         if (tr === null) {
           if (bmUpAttr(ev.target, el2, 'data-bm-pick') !== null) {
-            el2.onclick = null; bmModalClose(); bmLog('✈️ ' + BM.players[p].name + ' 환승을 취소했어요'); resolve();
+            el2.onclick = null; bmModalClose(); bmLog('🚄 ' + BM.players[p].name + ' 환승을 취소했어요'); resolve();
           }
           return;
         }
@@ -11538,7 +11946,7 @@
         if (isNaN(pick)) { resolve(); return; }
         BM.players[p].pos = pick;
         bmPlaceTokens();
-        bmLog('✈️ ' + BM.players[p].name + ' ' + bmInfo(pick).name + '으로 이동');
+        bmLog('🚄 ' + BM.players[p].name + ' ' + bmInfo(pick).name + '으로 이동');
         bmLand(p).then(function () { resolve(); });
       };
     });
@@ -11548,6 +11956,7 @@
     BM.turn = (BM.turn + 1) % 2;
     BM.dbl = 0;
     bmRender();
+    if (BM.mode === 'online' && ON.active) bmOnlineSync({ render: true });
     bmMaybeAI();
   }
   function bmMaybeAI() {
@@ -11559,21 +11968,32 @@
   }
   function bmQuit() {
     bmRageCancel();
+    if (BM.mode === 'online' && ON.active) {
+      bmClearBackup();
+      bmSend('bye', { from: S.me });
+      bmOnlineLeave();
+    }
     BM = bmBlank();
     bmRender();
   }
   function bmRestartAsk() {
-    bmAsk('새 게임', '<p>지금 판을 접고 처음부터 다시 시작할까요?</p>',
-      [{ label: '다시 시작', cls: 'main' }, { label: '취소', cls: 'ghost' }]).then(function (pick) {
-        if (pick !== 0) return;
-        bmStart(BM.mode, true);
-      });
+    ON.quiet = true;
+    var pr = bmAsk('새 게임', '<p>지금 판을 접고 처음부터 다시 시작할까요?</p>',
+      [{ label: '다시 시작', cls: 'main' }, { label: '취소', cls: 'ghost' }]);
+    ON.quiet = false;
+    pr.then(function (pick) {
+      if (pick !== 0) return;
+      bmStart(BM.mode, true);
+    });
   }
   function bmQuitAsk() {
-    bmAsk('그만두기', '<p>게임을 끝내고 모드 선택으로 돌아갑니다.</p>',
-      [{ label: '그만두기', cls: 'main' }, { label: '계속', cls: 'ghost' }]).then(function (pick) {
-        if (pick === 0) bmQuit();
-      });
+    ON.quiet = true;
+    var pr = bmAsk('그만두기', '<p>게임을 끝내고 모드 선택으로 돌아갑니다.</p>',
+      [{ label: '그만두기', cls: 'main' }, { label: '계속', cls: 'ghost' }]);
+    ON.quiet = false;
+    pr.then(function (pick) {
+      if (pick === 0) bmQuit();
+    });
   }
   function bmShareText() {
     var p = BM.players;
@@ -11613,6 +12033,8 @@
   function bmHide() {
     var ov = document.getElementById('bmOv');
     if (ov) { ov.hidden = true; ov.setAttribute('aria-hidden', 'true'); }
+    ON.infoOpen = false; ON.mirrorDice = false; ON.pending = null;
+    bmOnlineDisconnect();
     bmFrom = '';
   }
   function bmOpen(from) {
@@ -11625,12 +12047,19 @@
     ov.hidden = false;
     ov.setAttribute('aria-hidden', 'false');
     bmFit();
+    if (!isSolo()) bmOnlineConnect();
+    if (ON.active && BM.mode === 'online' && BM.phase === 'play' && !BM.over) {
+      setTimeout(function () { if (ON.joined && bmOverlayOpen()) bmSend('sync_request', { from: S.me }); }, 450);
+    }
   }
   function bmClose() {
     var ov = document.getElementById('bmOv');
     if (!ov) return;
     try { bmRageCancel(); } catch (e) {}
     bmModalClose();
+    ON.infoOpen = false;
+    ON.mirrorDice = false; ON.pending = null;
+    bmOnlineDisconnect();
     var was = bmFrom;
     ov.hidden = true; ov.setAttribute('aria-hidden', 'true');
     bmFrom = '';
@@ -11659,10 +12088,15 @@
     var body = document.getElementById('bmBody');
     if (body) body.addEventListener('click', function (ev) {
       var t = ev.target;
-      while (t && t !== body && !(t.getAttribute && (t.getAttribute('data-bm-mode') || t.id === 'bmRestart' || t.id === 'bmQuit' || t.id === 'bmShare'))) t = t.parentNode;
+      while (t && t !== body && !(t.getAttribute && (t.getAttribute('data-bm-mode') || t.id === 'bmRestart' || t.id === 'bmQuit' || t.id === 'bmShare'
+        || t.id === 'bmOnlineStart' || t.id === 'bmOnlineRefresh' || t.id === 'bmOnlineBack'))) t = t.parentNode;
       if (!t || t === body) return;
       var mode = t.getAttribute && t.getAttribute('data-bm-mode');
-      if (mode) { bmStart(mode); return; }
+      if (mode === 'online') { bmOnlineEnter(); return; }
+      if (mode) { if (ON.active) bmOnlineLeave(); bmStart(mode); return; }
+      if (t.id === 'bmOnlineStart') { bmStart('online'); return; }
+      if (t.id === 'bmOnlineRefresh') { if (!ON.joined) bmOnlineConnect(); ON.lobbyHint = ''; bmSend('sync_request', { from: S.me }); toast('🔄 상대 판을 확인하는 중…'); bmUpdatePresenceUi(); return; }
+      if (t.id === 'bmOnlineBack') { bmOnlineLeave(); BM = bmBlank(); bmRender(); return; }
       if (t.id === 'bmRestart') { bmRestartAsk(); return; }
       if (t.id === 'bmQuit') { bmQuitAsk(); return; }
       if (t.id === 'bmShare') { bmShareToChat(); return; }
@@ -11687,10 +12121,13 @@
   if (typeof window !== 'undefined') window.__bmState = function () {
     return {
       phase: BM.phase, mode: BM.mode, turn: BM.turn, busy: !!BM.busy, over: !!BM.over, winner: BM.winner,
-      dice: BM.dice.slice(),
+      dice: BM.dice.slice(), gid: BM.gid || '', rev: BM.rev || 0,
       players: (BM.players || []).map(function (p) { return { name: p.name, em: p.em, ai: !!p.ai, cash: p.cash, pos: p.pos, skip: p.skip }; }),
       owners: BM.owners, log: BM.log.slice(0, 8),
       rage: { on: !!bmRage.on, hold: !!bmRage.hold, p: bmRage.p, maxed: !!bmRage.maxed },
+      on: { joined: !!ON.joined, peerOnline: !!ON.peerOnline, active: !!ON.active, infoOpen: !!ON.infoOpen,
+        resultOpen: !!ON.resultOpen, mirrorDice: !!ON.mirrorDice, myTurn: bmIsMyTurn(),
+        backup: (function () { try { return !!localStorage.getItem(bmOnKey()); } catch (e) { return false; } })() },
       n: BM_N, def: BM_DEF.length, cells: Object.keys(BM_PLACES).length
     };
   };
