@@ -4,7 +4,8 @@
 검사 항목
   1) 보드 생성 300판 — 초기 매치 0 · 가능한 수 항상 존재 · 빈칸 0 · 특수블록 0
   2) 실제 gDoSwap 으로 200판 × 최대 200수 — 빈칸 0 · 남은 매치 0 · 점수/레벨 단조 증가
-  3) 레벨업 — 목표 점수(gTarget) 넘을 때만 레벨업 · 이동 +10~15회 · 배율 상승
+  3) 레벨업 — 목표 점수(gTarget) 넘을 때만 레벨업 · 이동 +7/+6/+5회(v69: Lv.13+ 3레벨마다 +5) · 배율 상승(상한 ×4.5)
+  3-1) v69 고레벨 밸런스 — Lv.13+ 목표 2차 증가 · 배율 상한 · Lv.18+ 폭주 없음
   4) 특수 블록 — 4개 줄무늬 / 5개·ㄱ자 별 폭탄 생성 위치
   5) 폭탄 폭발 — 줄무늬는 줄 전체, 별은 3x3 이 함께 터짐
   6) ☀️ 날씨 — 90개 시·군 위경도 범위 · WMO 코드 → 아이콘/한글 · 지역 id 조회
@@ -93,6 +94,7 @@ function sfxBounce() { SOUNDS.push('bounce'); }
 function gHud() {}
 function gLevelUpFx() {}
 function gEnd() { GEND++; }
+function gSaveBest() { return false; }   /* v69 — 이 시뮬레이터는 DB 저장을 하지 않는다 */
 function gClearSel() {}
 function gSlideMove() { return Promise.resolve(); }
 function gSlideReset() {}
@@ -179,7 +181,12 @@ async function playGame(seedGames) {
     if (G.lv < beforeLv) PLAY.lvDrop++;
     if (G.lv > beforeLv) {
       PLAY.levelUps += (G.lv - beforeLv);
-      var expect = beforeMoves - 1 + (G.lv - beforeLv) * 11;  /* Lv.2 는 +11 */
+      /* v69 — 레벨별 실제 보너스 이동을 모두 더해 기대값을 만진다 */
+      var add = 0;
+      for (var nl = beforeLv + 1; nl <= G.lv; nl++) {
+        add += nl <= 12 ? Math.max(5, 8 - nl + 1) : (((nl - 13) % 3 === 0) ? 5 : 0);
+      }
+      var expect = beforeMoves - 1 + add;
       PLAY.bonusMoves += (G.moves - expect);
     }
     if (G.spec.length !== G.N) PLAY.badSpecLen++;
@@ -210,7 +217,7 @@ ok(p['scoreDrop'] == 0, '점수가 줄어든 수가 있다', p['scoreDrop'])
 ok(p['lvDrop'] == 0, '레벨이 내려간 수가 있다', p['lvDrop'])
 ok(p['badSpecLen'] == 0, '특수블록 배열 길이가 49가 아니다', p['badSpecLen'])
 ok(p['levelUps'] > 0, '200판에서 레벨업이 한 번도 없었다', p['levelUps'])
-ok(p['bonusMoves'] >= 0, '레벨업 보너스 이동이 음수다', p['bonusMoves'])
+ok(p['bonusMoves'] == 0, '레벨업 보너스 이동 기대값과 다르다', p['bonusMoves'])
 ok(p['maxLv'] >= 2, '최고 레벨이 2 미만이다', p['maxLv'])
 ok(p['maxScore'] >= 1200, '최고 점수가 Lv.2 목표(1200)에 못 미쳤다', p['maxScore'])
 print('  · 200판 통계: 수 %d회 · 최고 %d점 · 최고 Lv.%d · 레벨업 %d회' % (p['moves'], p['maxScore'], p['maxLv'], p['levelUps']))
@@ -222,9 +229,18 @@ ok(all(tg[i] < tg[i + 1] for i in range(len(tg) - 1)), '레벨 목표가 단조 
 mult = [ctx.eval('gMult(%d)' % lv) for lv in (1, 2, 3, 4, 9, 20)]
 ok(abs(mult[0] - 1.0) < 1e-9 and abs(mult[1] - 1.2) < 1e-9 and abs(mult[2] - 1.5) < 1e-9,
    '배율 Lv.1 x1.0 / Lv.2 x1.2 / Lv.3 x1.5 가 아니다', mult)
-ok(all(mult[i] < mult[i + 1] for i in range(len(mult) - 1)), '배율이 단조 증가가 아니다', mult)
+ok(all(mult[i] <= mult[i + 1] for i in range(len(mult) - 1)), '배율이 단조 증가가 아니다', mult)
+# v69 — Lv.13+ 목표 2차 증가 · 배율 상한 ×4.5
+ok(tg[11] == 20200 and ctx.eval('gTarget(13)') == 23200 and ctx.eval('gTarget(14)') == 27700
+   and ctx.eval('gTarget(15)') == 33700, 'Lv.13~15 목표가 2차 공식과 다르다', [ctx.eval('gTarget(%d)' % l) for l in (12, 13, 14, 15)])
+ok(ctx.eval('gTarget(30)') > tg[12], 'Lv.30 목표가 Lv.13보다 크지 않다', ctx.eval('gTarget(30)'))
+ok(abs(ctx.eval('gMult(12)') - 4.0) < 1e-9 and abs(ctx.eval('gMult(13)') - 4.3) < 1e-9
+   and abs(ctx.eval('gMult(14)') - 4.5) < 1e-9 and abs(ctx.eval('gMult(60)') - 4.5) < 1e-9,
+   'v69 배율 상한(×4.5)이 적용되지 않았다', [ctx.eval('gMult(%d)' % l) for l in (12, 13, 14, 60)])
+ok(all(ctx.eval('gTarget(%d)' % l) < ctx.eval('gTarget(%d)' % (l + 1)) for l in range(1, 40)),
+   'Lv.1~40 목표가 단조 증가가 아니다')
 
-# 레벨업 시 이동 보너스 (Lv.2 +11 … Lv.6 이상 +15)
+# 레벨업 시 이동 보너스 (v69 — Lv.2 +7, Lv.3 +6, Lv.4~12 +5, Lv.13+ 3레벨마다 +5)
 ctx.eval("""
 async function runLvCheck(lv, score) {
   G.on = true; G.started = true; G.mode = 'moves'; G.moves = 0; G.combo = 0; G.score = 0;
@@ -234,7 +250,8 @@ async function runLvCheck(lv, score) {
 }
 var LVOUT = null;
 """)
-for lv, score, want_lv, want_bonus in [(1, 500, 2, 11), (1, 1200, 3, 11 + 12), (5, 4800, 6, 15), (8, 10200, 9, 15)]:
+for lv, score, want_lv, want_bonus in [(1, 500, 2, 7), (1, 1200, 3, 7 + 6), (5, 4800, 6, 5), (8, 10200, 9, 5),
+                                        (12, 20200, 13, 5), (13, 23200, 14, 0), (14, 27700, 15, 0), (15, 33700, 16, 5)]:
     ctx.eval("(async function(){ LVOUT = await runLvCheck(%d, %d); })();" % (lv, score))
     drain()
     got = json.loads(ctx.eval('JSON.stringify(LVOUT)'))

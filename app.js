@@ -9297,6 +9297,8 @@
   }
 
   /* ══════════════ 🎮 미니게임 「토끼와 흑곰 팡!」 ══════════════ */
+  /* v69 — 최고점·최고 레벨 자동 저장 값(아래 gSaveBest) */
+  var gSaveTimer = null, gSavePending = null, gBestSent = { code: '', score: 0, lv: 0 };
   var G = {
     R: 7, C: 7, N: 49,
     TYPES: ['🐰', '🐻', '💖', '🍓', '⭐', '🎀'],
@@ -9308,13 +9310,85 @@
   var G_START_MOVES = 30;
   var G_LV_TARGETS = [500, 1200, 2200, 3400, 4800, 6400, 8200, 10200, 12400, 14800, 17400, 20200];
   var G_LV_MULT = [1, 1.2, 1.5, 1.8, 2, 2.2, 2.5, 2.8, 3, 3.2, 3.5, 4];
+  var G_MULT_MAX = 4.5;          /* v69: 배율 상한 — Lv.14 부터 ×4.5 로 고정 */
+  var G_INT_MAX = 2147483647;    /* Supabase couple_rooms.score/level 은 integer(4바이트) 상한 */
   function gTarget(lv) {
     if (lv <= G_LV_TARGETS.length) return G_LV_TARGETS[lv - 1];
-    return G_LV_TARGETS[G_LV_TARGETS.length - 1] + (lv - G_LV_TARGETS.length) * 3000;
+    /* v69: Lv.13+ 는 점진적 2차 증가 — 20200 + 3000*d + 750*d*(d-1) (d = lv-12)
+       목표 상승폭이 배율보다 빠르게 커져 고레벨에서 이동이 무한히 늘어나지 않는다 */
+    var d = lv - G_LV_TARGETS.length;
+    return G_LV_TARGETS[G_LV_TARGETS.length - 1] + 3000 * d + 750 * d * (d - 1);
   }
   function gMult(lv) {
     var n = Math.max(1, lv || G.lv || 1);
-    return n <= G_LV_MULT.length ? G_LV_MULT[n - 1] : G_LV_MULT[G_LV_MULT.length - 1] + (n - G_LV_MULT.length) * 0.3;
+    if (n <= G_LV_MULT.length) return G_LV_MULT[n - 1];
+    return Math.min(G_MULT_MAX, G_LV_MULT[G_LV_MULT.length - 1] + (n - G_LV_MULT.length) * 0.3);
+  }
+  /* ── v69: 최고점·최고 레벨 중간 자동 저장 ──
+     · 예전에는 한 판이 끝나는 gEnd 에서만 DB에 저장했는데, 레벨업 보상 폭주로
+       판이 끝나지 않거나 중간에 닫으면 기록이 남지 않았다.
+     · gSaveBest() 는 지금 점수·레벨이 DB 최고 기록보다 크면 저장한다.
+       · 호출: 레벨업(gLevelCheck) · 게임 닫기(closeGame) · 복권 갔다 오기(pauseGame)
+               · 앱 숨김(visibilitychange hidden) · 페이지 이탈(pagehide) · 한 판 끝(gEnd)
+       · 짧은 시간에 여러 번 불려도 debounce(700ms)로 묶고, 이미 보낸 값보다 클 때만 DB에 쓴다.
+       · 점수는 Postgres integer 상한(2,147,483,647)을 넘지 않게 잘라 저장한다. */
+  function gClampInt(n, min) {
+    var v = Math.floor(Number(n));
+    if (!isFinite(v)) v = min || 0;
+    return Math.max(min || 0, Math.min(G_INT_MAX, v));
+  }
+  function gBestKeys() {
+    return { score: S.me === 'b' ? 'score_b' : 'score_a', lv: S.me === 'b' ? 'level_b' : 'level_a' };
+  }
+  function gBestBaseline() {
+    var keys = gBestKeys();
+    G.bestBefore = gClampInt(S.room && S.room[keys.score], 0);
+    G.bestLvBefore = gClampInt(S.room && S.room[keys.lv], 1) || 1;
+    gBestSent = { code: S.code || '', score: 0, lv: 0 };
+  }
+  function gFlushBest() {
+    if (gSaveTimer) { clearTimeout(gSaveTimer); gSaveTimer = null; }
+    var upd = gSavePending;
+    gSavePending = null;
+    if (!upd || !S.code || !sb || typeof sb.from !== 'function') return;
+    var code = S.code;
+    sb.from('couple_rooms').update(upd).eq('room_code', code).then(function (r) {
+      if (r && r.error && /level_[ab]/i.test(r.error.message || '')) {
+        /* level 컬럼이 아직 없는 DB 에서도 점수는 저장 */
+        var slim = {};
+        if (upd.score_a != null) slim.score_a = upd.score_a;
+        if (upd.score_b != null) slim.score_b = upd.score_b;
+        if (slim.score_a != null || slim.score_b != null) {
+          sb.from('couple_rooms').update(slim).eq('room_code', code).then(function () {}, function () {});
+        }
+      } else if (r && r.error) {
+        toast('최고점 저장 실패: ' + r.error.message);
+      }
+    }, function () {});
+  }
+  function gSaveBest(immediate) {
+    if (!S.code || !S.room) return false;
+    var keys = gBestKeys();
+    var curScore = gClampInt(G.score, 0), curLv = gClampInt(G.lv, 1);
+    if (gBestSent.code !== S.code) gBestSent = { code: S.code, score: 0, lv: 0 };
+    var baseScore = Math.max(gClampInt(S.room[keys.score], 0), gBestSent.score);
+    var baseLv = Math.max(gClampInt(S.room[keys.lv], 1), gBestSent.lv);
+    var gotScore = curScore > baseScore, gotLv = curLv > baseLv;
+    if (!gotScore && !gotLv) return false;
+    if (!gSavePending) gSavePending = {};
+    if (gotScore) {
+      gSavePending[keys.score] = curScore;
+      gBestSent.score = curScore;
+      S.room[keys.score] = curScore;
+    }
+    if (gotLv) {
+      gSavePending[keys.lv] = curLv;
+      gBestSent.lv = curLv;
+      S.room[keys.lv] = curLv;
+    }
+    if (immediate) gFlushBest();
+    else if (!gSaveTimer) gSaveTimer = setTimeout(gFlushBest, 700);
+    return true;
   }
   /* ── 기본 블록 6종 일러스트 (v46) ──
      G.TYPES 와 1:1 — 0 토끼 · 1 흑곰 · 2 하트 · 3 딸기 · 4 별 · 5 리본.
@@ -9682,6 +9756,7 @@
     ov.setAttribute('aria-hidden', 'false');
   }
   function closeGame() {
+    if (G.started) gSaveBest(true);   /* v69: 판을 닫아도 중간 최고점을 남긴다 */
     G.on = false; G.started = false; G.paused = false; G.busy = false; G.sel = -1; G.down = -1;
     renderQuickBar();
     if (G.timer) { clearInterval(G.timer); G.timer = null; }
@@ -9698,6 +9773,7 @@
     G.score = 0; G.moves = G_START_MOVES; G.left = 60; G.combo = 0; G.sel = -1; G.down = -1; G.swiped = false;
     G.lv = 1; G.lastSwap = -1;
     G.busy = false; G.started = true; G.paused = false;
+    gBestBaseline();                  /* v69: 이번 판 시작 시점의 최고 기록을 따로 기억 */
     if (G.timer) { clearInterval(G.timer); G.timer = null; }
     gSlideResetAll();
     gNewGrid();
@@ -9725,6 +9801,7 @@
   /* 🎟️ 복권 화면으로 잠깐 비켜 줄 때 — 판·점수·남은 수는 그대로 두고 소리와 시계만 멈춘다 */
   function pauseGame() {
     if (!G.on) return;
+    gSaveBest(true);                  /* v69: 복권 화면으로 잠깐 비킬 때도 중간 기록 저장 */
     if (G.timer) { clearInterval(G.timer); G.timer = null; }
     G.paused = true;
     try { sndEnsureBgm(); } catch (e) {}
@@ -9931,46 +10008,55 @@
   /* 폭탄 발동 — 한 줄 / 3x3 + 같은 종류 소탕 · 대량 점수 · 연쇄 폭발 */
   async function gDetonate(seeds) {
     if (!G.on) return;
-    G.combo++;
-    G.lastSwap = -1;
-    var ex = gExpandClears(seeds);
-    var cleared = ex.cells.filter(function (i) { return G.grid[i] != null; });
-    var mult = gMult();
-    var gain = Math.round((cleared.length * 12 + ex.bears * 40 + ex.witches * 90) * (1 + (G.combo - 1) * 0.4) * mult);
-    G.score += gain;
-    sfxFloat('+' + gain, 'score');
-    if (ex.witches) gWitchFx(ex.witches);
-    else { sfxSpecial(); sfxFloat('🖤 흑곰 폭탄!', 'pop'); }
-    sfxMatch(G.combo);
-    gHud();
-    cleared.forEach(function (i) { gCellAnim(i, 'pop', 300); gBurst(i, 6); });
-    await waitMs(240);
-    cleared.forEach(function (i) { G.grid[i] = null; G.spec[i] = null; });
-    gPaint();
-    await waitMs(60);
-    gCollapse();
-    gPaint();
-    for (var i2 = 0; i2 < G.N; i2++) if (G.grid[i2] != null) gCellAnim(i2, 'drop', 240);
-    await waitMs(180);
-    await gLevelCheck();
-    if (!G.on) return;
-    await gResolve();
-    if (!G.on) return;
-    G.combo = 0;
-    G.lastSwap = -1;
-    gHud();
+    try {
+      G.combo++;
+      G.lastSwap = -1;
+      var ex = gExpandClears(seeds);
+      var cleared = ex.cells.filter(function (i) { return G.grid[i] != null; });
+      var mult = gMult();
+      var gain = Math.round((cleared.length * 12 + ex.bears * 40 + ex.witches * 90) * (1 + (G.combo - 1) * 0.4) * mult);
+      G.score += gain;
+      sfxFloat('+' + gain, 'score');
+      if (ex.witches) gWitchFx(ex.witches);
+      else { sfxSpecial(); sfxFloat('🖤 흑곰 폭탄!', 'pop'); }
+      sfxMatch(G.combo);
+      gHud();
+      cleared.forEach(function (i) { gCellAnim(i, 'pop', 300); gBurst(i, 6); });
+      await waitMs(240);
+      cleared.forEach(function (i) { G.grid[i] = null; G.spec[i] = null; });
+      gPaint();
+      await waitMs(60);
+      gCollapse();
+      gPaint();
+      for (var i2 = 0; i2 < G.N; i2++) if (G.grid[i2] != null) gCellAnim(i2, 'drop', 240);
+      await waitMs(180);
+      await gLevelCheck();
+      if (!G.on) return;
+      await gResolve();
+      if (!G.on) return;
+      G.combo = 0;
+      G.lastSwap = -1;
+      gHud();
+    } finally {
+      G.busy = false;   /* v69: 어떤 예외가 나도 보드가 영구히 잠기지 않게 */
+    }
   }
   /* 폭탄을 두 번 톡(더블 탭) 하면 바로 발동 */
   async function gBombTap(i) {
     if (G.busy || !G.started || !G.on) return;
     if (!G.spec[i]) return;
     G.busy = true;
-    if (G.mode === 'moves') { G.moves = Math.max(0, G.moves - 1); gHud(); }
-    await gDetonate([i]);
-    if (!G.on) { G.busy = false; return; }
-    if (!gHasMove()) await gShuffle();
-    G.busy = false;
-    if (G.mode === 'moves' && G.moves <= 0) gEnd();
+    try {
+      if (G.mode === 'moves') { G.moves = Math.max(0, G.moves - 1); gHud(); }
+      await gDetonate([i]);
+      if (!G.on) return;
+      G.busy = true;                   /* gDetonate 의 finally 가 풀어 준 잠금을 이어 잡는다 */
+      if (!gHasMove()) await gShuffle();
+      if (!G.on) return;
+      if (G.mode === 'moves' && G.moves <= 0) gEnd();
+    } finally {
+      G.busy = false;
+    }
   }
   /* ══════════════ 🪙 v52: 상점 아이템을 판에서 1탭 사용 ══════════════ */
   /* 흑곰 폭탄은 「그 줄에 같은 블록이 제일 많은 칸」, 토끼마녀 폭탄은 「제일 많은 종류의
@@ -10020,24 +10106,29 @@
     if (!plan) { toast('놓을 자리가 없어요'); return; }
     lotTakeItem(kind);
     G.busy = true;
-    G.spec[plan.i] = plan.dir;
-    gPaint();
-    gCellAnim(plan.i, 'made', 360);
-    sfxItem();
-    sfxFloat(kind === 'witch' ? '🧙‍♀️ 토끼마녀 폭탄 투하!' : '🖤 흑곰 폭탄 투하!', 'pop');
-    await waitMs(260);
-    if (!G.on) { G.busy = false; return; }
-    await gDetonate([plan.i]);
-    if (!G.on) { G.busy = false; return; }
-    if (!gHasMove()) await gShuffle();
-    if (!G.on) { G.busy = false; return; }
-    G.busy = false;
-    if (G.mode === 'moves' && G.moves <= 0) gEnd();
+    try {
+      G.spec[plan.i] = plan.dir;
+      gPaint();
+      gCellAnim(plan.i, 'made', 360);
+      sfxItem();
+      sfxFloat(kind === 'witch' ? '🧙‍♀️ 토끼마녀 폭탄 투하!' : '🖤 흑곰 폭탄 투하!', 'pop');
+      await waitMs(260);
+      if (!G.on) return;
+      await gDetonate([plan.i]);
+      if (!G.on) return;
+      G.busy = true;                 /* gDetonate 의 finally 가 풀어 준 잠금을 이어 잡는다 */
+      if (!gHasMove()) await gShuffle();
+      if (!G.on) return;
+      if (G.mode === 'moves' && G.moves <= 0) gEnd();
+    } finally {
+      G.busy = false;
+    }
   }
 
   async function gResolve() {
     var m = gFindMatches();
-    while (m.length) {
+    var guard = 0;
+    while (m.length && guard++ < 40) {     /* v69: 안전 반복 상한 — 어떤 판에서도 무한 루프 없음 */
       if (!G.on) return;
       G.combo++;
       /* ① 터질 칸 계산 — 4개·ㄱ자 매치는 특수 블록을 남기고, 특수 블록이 섞이면 줄·3x3 으로 번진다 */
@@ -10046,6 +10137,13 @@
       specials.forEach(function (s) { keep[s.i] = true; });
       var ex = gExpandClears(m);
       var cleared = ex.cells.filter(function (i) { return !keep[i] && G.grid[i] != null; });
+      if (!cleared.length) {
+        /* v69: 3×3·4×4 처럼 교차 칸이 매치를 전부 덮어 터질 칸이 없으면
+           폭탄을 만들지 않고 매치 전체를 통째로 터뜨린다 (무한 루프 방지) */
+        specials = [];
+        keep = {};
+        cleared = ex.cells.filter(function (i) { return G.grid[i] != null; });
+      }
       var mult = gMult();
       var gain = Math.round((cleared.length * 10 + ex.bears * 40 + ex.witches * 90) * (1 + (G.combo - 1) * 0.5) * mult);
       G.score += gain;
@@ -10080,6 +10178,14 @@
       if (!G.on) return;
       m = gFindMatches();
     }
+    if (m.length && G.on) {
+      /* v69: 상한에 닿아도 터지지 않은 매치를 남기지 않는다 (보드 정리) */
+      var rest = m.filter(function (i) { return G.grid[i] != null; });
+      rest.forEach(function (i) { G.grid[i] = null; G.spec[i] = null; });
+      gPaint();
+      gCollapse();
+      gPaint();
+    }
     G.combo = 0;
     G.lastSwap = -1;
     gHud();
@@ -10089,14 +10195,23 @@
     var guard = 0;
     while (G.on && G.score >= gTarget(G.lv) && guard++ < 6) {
       G.lv++;
-      var bonus = Math.max(5, 8 - G.lv + 1);       /* Lv.2 +7회, Lv.3 +6회, Lv.4+ +5회 */
+      /* v69: Lv.2 +7 · Lv.3 +6 · Lv.4~12 +5 · Lv.13+ 부터는 3레벨마다 +5 (Lv.13,16,19…) */
+      var bonus;
+      if (G.lv <= 12) bonus = Math.max(5, 8 - G.lv + 1);
+      else bonus = ((G.lv - 13) % 3 === 0) ? 5 : 0;
       var label;
-      if (G.mode === 'time') { G.left += 15; label = '시간 +15초'; }
-      else { G.moves += bonus; label = '이동 +' + bonus + '회'; }
+      if (G.mode === 'time') {
+        if (bonus > 0) { G.left += 15; label = '시간 +15초'; }
+        else label = '고레벨 구간 · 보너스 없음';
+      } else {
+        G.moves += bonus;
+        label = bonus > 0 ? '이동 +' + bonus + '회' : '고레벨 구간 · 보너스 없음';
+      }
       gHud();
+      gSaveBest(false);              /* v69: 레벨업 때도 중간 최고점 저장 (debounce) */
       sfxLevelUp(G.lv);
       gLevelUpFx(G.lv, label);
-      await waitMs(1000);
+      await waitMs(350);
     }
   }
   function gLevelUpFx(lv, label) {
@@ -10125,51 +10240,54 @@
     if (G.grid[a] == null || G.grid[b] == null) return;
     if (!gAdjacent(a, b)) return;
     G.busy = true;
-    gClearSel();
-    G.lastSwap = b;               /* 방금 옮긴 칸 — 4개·5개 매치의 특수 블록이 여기에 생긴다 */
-    sfxSwap();
-    /* ① 선택한 블록이 살짝 커지며 옆 칸으로 미끄러진다 */
-    await gSlideMove(a, b);
-    if (!G.on) { gSlideReset(a, b); G.busy = false; return; }
-    /* ② 미끄러진 그림이 곰 데이터가 되어 자리를 바꾼다 (폭탄도 함께 따라간다) */
-    var t = G.grid[a]; G.grid[a] = G.grid[b]; G.grid[b] = t;
-    var ts = G.spec[a]; G.spec[a] = G.spec[b]; G.spec[b] = ts;
-    gSlideReset(a, b);
-    gPaint();
-    /* ③ 폭탄을 다른 칸과 바꾸면 바로 발동 — 🖤 한 줄 / 🧙‍♀️ 3x3+같은 종류 */
-    var bombs = [];
-    if (G.spec[a]) bombs.push(a);
-    if (G.spec[b]) bombs.push(b);
-    if (bombs.length) {
-      if (G.mode === 'moves') { G.moves = Math.max(0, G.moves - 1); gHud(); }
-      await gDetonate(bombs);
-      if (!G.on) { G.busy = false; return; }
-      if (!gHasMove()) await gShuffle();
-      G.busy = false;
-      if (G.mode === 'moves' && G.moves <= 0) gEnd();
-      return;
-    }
-    if (!gFindMatches().length) {
-      /* ③ 안 터지는 교체 — 「뾱」 소리와 함께 튕기며 제자리로 */
-      sfxBounce();
-      sfxFloat('😅 여긴 안 터져요', 'hint');
-      gCellAnim(a, 'bad', 300); gCellAnim(b, 'bad', 300);
-      await waitMs(110);
-      await gSlideMove(a, b, true);
-      t = G.grid[a]; G.grid[a] = G.grid[b]; G.grid[b] = t;
+    try {
+      gClearSel();
+      G.lastSwap = b;               /* 방금 옮긴 칸 — 4개·5개 매치의 특수 블록이 여기에 생긴다 */
+      sfxSwap();
+      /* ① 선택한 블록이 살짝 커지며 옆 칸으로 미끄러진다 */
+      await gSlideMove(a, b);
+      if (!G.on) { gSlideReset(a, b); return; }
+      /* ② 미끄러진 그림이 곰 데이터가 되어 자리를 바꾼다 (폭탄도 함께 따라간다) */
+      var t = G.grid[a]; G.grid[a] = G.grid[b]; G.grid[b] = t;
+      var ts = G.spec[a]; G.spec[a] = G.spec[b]; G.spec[b] = ts;
       gSlideReset(a, b);
       gPaint();
-      await waitMs(90);
-      G.busy = false;
-      return;
+      /* ③ 폭탄을 다른 칸과 바꾸면 바로 발동 — 🖤 한 줄 / 🧙‍♀️ 3x3+같은 종류 */
+      var bombs = [];
+      if (G.spec[a]) bombs.push(a);
+      if (G.spec[b]) bombs.push(b);
+      if (bombs.length) {
+        if (G.mode === 'moves') { G.moves = Math.max(0, G.moves - 1); gHud(); }
+        await gDetonate(bombs);
+        if (!G.on) return;
+        G.busy = true;               /* gDetonate 의 finally 가 풀어 준 잠금을 이어 잡는다 */
+        if (!gHasMove()) await gShuffle();
+        if (!G.on) return;
+        if (G.mode === 'moves' && G.moves <= 0) gEnd();
+        return;
+      }
+      if (!gFindMatches().length) {
+        /* ③ 안 터지는 교체 — 「뾱」 소리와 함께 튕기며 제자리로 */
+        sfxBounce();
+        sfxFloat('😅 여긴 안 터져요', 'hint');
+        gCellAnim(a, 'bad', 300); gCellAnim(b, 'bad', 300);
+        await waitMs(110);
+        await gSlideMove(a, b, true);
+        t = G.grid[a]; G.grid[a] = G.grid[b]; G.grid[b] = t;
+        gSlideReset(a, b);
+        gPaint();
+        await waitMs(90);
+        return;
+      }
+      if (G.mode === 'moves') { G.moves = Math.max(0, G.moves - 1); gHud(); }
+      await gResolve();
+      if (!G.on) return;
+      if (!gHasMove()) await gShuffle();
+      if (!G.on) return;
+      if (G.mode === 'moves' && G.moves <= 0) gEnd();
+    } finally {
+      G.busy = false;   /* v69: 어떤 예외가 나도 보드가 영구히 잠기지 않게 */
     }
-    if (G.mode === 'moves') { G.moves = Math.max(0, G.moves - 1); gHud(); }
-    await gResolve();
-    if (!G.on) { G.busy = false; return; }
-    if (!gHasMove()) await gShuffle();
-    if (!G.on) { G.busy = false; return; }
-    G.busy = false;
-    if (G.mode === 'moves' && G.moves <= 0) gEnd();
   }
   async function gEnd() {
     if (!G.started) return;
@@ -10179,30 +10297,15 @@
     bgmStop(true);
     var key = S.me === 'b' ? 'score_b' : 'score_a';
     var lvKey = S.me === 'b' ? 'level_b' : 'level_a';
-    var before = Number((S.room && S.room[key]) || 0);
-    var beforeLv = Number((S.room && S.room[lvKey]) || 1);
+    /* v69: 이번 판을 시작할 때의 최고 기록과 비교 (중간 자동 저장이 S.room 을 먼저 올려도 신기록 판정 유지) */
+    var before = G.bestBefore != null ? G.bestBefore : gClampInt(S.room && S.room[key], 0);
+    var beforeLv = G.bestLvBefore != null ? G.bestLvBefore : (gClampInt(S.room && S.room[lvKey], 1) || 1);
     var isNew = G.score > before;
     var lvNew = G.lv > beforeLv;
     sfxFanfare(isNew || lvNew);    /* 최고기록·최고 레벨 갱신이면 더 길게 */
-    if ((isNew || lvNew) && S.room) {
-      if (isNew) S.room[key] = G.score;
-      if (lvNew) S.room[lvKey] = G.lv;
-      var upd = {};
-      upd[key] = Math.max(before, G.score);
-      upd[lvKey] = Math.max(beforeLv, G.lv);
-      sb.from('couple_rooms').update(upd).eq('room_code', S.code).then(function (r) {
-        if (r && r.error && /level_[ab]/i.test(r.error.message || '')) {
-          /* level 컬럼이 아직 없는 DB 에서도 점수는 저장 */
-          var slim = {};
-          slim[key] = Math.max(before, G.score);
-          sb.from('couple_rooms').update(slim).eq('room_code', S.code).then(function () {}, function () {});
-        } else if (r && r.error) {
-          toast('최고점 저장 실패: ' + r.error.message);
-        }
-      }, function () {});
-    }
+    gSaveBest(true);               /* v69: 최고점·최고 레벨을 지금 바로 DB에 (정수 상한 가드 포함) */
     $('#gameOverTitle').textContent = (isNew || lvNew) ? '🎉 신기록!' : '한 판 끝!';
-    $('#gameOverScore').textContent = fmtNum(G.score);
+    $('#gameOverScore').textContent = fmtNum(gClampInt(G.score, 0));
     var lvLine = $('#gameOverLv');
     if (lvLine) {
       lvLine.textContent = 'Lv.' + G.lv + ' 도달' + (lvNew ? ' · 최고 레벨 갱신!' : (beforeLv > 1 ? ' · 최고 Lv.' + beforeLv : ''));
@@ -10310,6 +10413,13 @@
     Array.prototype.forEach.call(document.querySelectorAll('#gameStart .gs-btn[data-mode]'), function (b) {
       b.addEventListener('click', function () { gStart(b.getAttribute('data-mode')); });
     });
+    /* v69: 앱을 숨기거나 페이지를 벗어나는 순간에도 지금까지의 최고점을 남긴다 */
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden' && G.on) gSaveBest(true);
+    });
+    window.addEventListener('pagehide', function () {
+      if (G.on) gSaveBest(true);
+    });
   }
 
   /* ══════════════ 🎲 커플 부루마불 — 우리 둘 여행 보드 (v65 · 100% 국내 여행지 테마 v66) ══════════════
@@ -10327,6 +10437,7 @@
        결과 한 줄을 보낸다(기존 sendMessage 그대로). 하트 코인은 승자 +30 · 패자 +10. */
   var BM_N = 28;
   var BM_START_CASH = 10000000;
+  var BM_WIN_CASH = 30000000;       /* v69 — 🏆 보유 금액(빚 차감) 3,000만 원 돌파 시 즉시 승리 */
   var BM_PASS = 1500000;            /* v67: 물가 상승에 맞춰 출발 통과 지원금 150만원 */
   var BM_MAX_LV = 3;
   var BM_UPG = [
@@ -10808,7 +10919,8 @@
     return {
       phase: 'setup', mode: 'local', turn: 0, dice: [1, 1], dbl: 0, busy: false, over: false, winner: -1,
       players: [], owners: {}, log: [], rageBonus: 0, forceDice: 0, gid: '', rev: 0, ts: 0,
-      mission: null   /* v67: 💞 애정 미션 — 마지막 미션을 보드 아래 카드에 계속 보여 준다 */
+      mission: null,   /* v67: 💞 애정 미션 — 마지막 미션을 보드 아래 카드에 계속 보여 준다 */
+      reason: '', kind: ''   /* v69: 승리 사유(🏆 보유 금액 3,000만 원 돌파! …) · 승리 종류(cash | bankrupt) */
     };
   }
   var BM = bmBlank();
@@ -10826,7 +10938,7 @@
   var ON = {
     chan: null, joined: false, active: false, peerOnline: false, applying: false, mirroring: false,
     quiet: false, infoOpen: false, resultOpen: false, mirrorDice: false, pending: null,
-    retryT: 0, lastPeerAt: 0, lobbyHint: ''
+    retryT: 0, lastPeerAt: 0, lobbyHint: '', finishRx: 0
   };
   function bmMyIdx() { return S.me === 'b' ? 1 : 0; }
   function bmIsMyTurn() {
@@ -10863,7 +10975,7 @@
     if (ON.chan && ON.joined) return;
     if (ON.chan) { try { sb.removeChannel(ON.chan); } catch (e) {} ON.chan = null; ON.joined = false; }
     var ch = sb.channel(bmOnChanName(), { config: { broadcast: { self: false }, presence: { key: S.me } } });
-    ['hello', 'sync_request', 'sync_state', 'state', 'roll', 'fx', 'modal', 'bye', 'mission'].forEach(function (ev) {
+    ['hello', 'sync_request', 'sync_state', 'state', 'roll', 'fx', 'modal', 'bye', 'mission', 'finish', 'over'].forEach(function (ev) {
       ch.on('broadcast', { event: ev }, function (msg) { bmOnlineOnMsg(ev, msg); });
     });
     ch.on('presence', { event: 'sync' }, function () { bmOnlinePresence(ch); });
@@ -10923,6 +11035,7 @@
       mode: 'online', phase: BM.phase, turn: BM.turn,
       dice: (BM.dice || [1, 1]).slice(), dbl: BM.dbl || 0,
       over: !!BM.over, winner: BM.winner == null ? -1 : BM.winner,
+      reason: BM.reason || '', kind: BM.kind || '',
       players: p, owners: bmNormOwners(BM.owners || {}), log: (BM.log || []).slice(0, 40),
       mission: BM.mission ? { mid: BM.mission.mid || '', from: Number(BM.mission.from) || 0, to: Number(BM.mission.to) || 0,
         text: BM.mission.text || '', place: BM.mission.place || '', done: !!BM.mission.done } : null
@@ -10961,6 +11074,7 @@
       BM.gid = s.gid || ''; BM.rev = s.rev || 0; BM.ts = s.ts || 0;
       BM.turn = s.turn === 1 ? 1 : 0; BM.dice = (s.dice || [1, 1]).slice(); BM.dbl = s.dbl || 0;
       BM.over = !!s.over; BM.winner = s.winner == null ? -1 : s.winner;
+      BM.reason = s.reason ? String(s.reason) : ''; BM.kind = s.kind ? String(s.kind) : '';
       BM.busy = false; BM.rageBonus = 0; BM.forceDice = 0;
       BM.players = s.players.map(function (pl) {
         return { name: pl.name, em: pl.em, ai: !!pl.ai, cash: pl.cash, pos: pl.pos, skip: pl.skip || 0,
@@ -11016,6 +11130,24 @@
     if (ev === 'fx') { onBmFx(p); return; }
     if (ev === 'modal') { onBmModal(p); return; }
     if (ev === 'mission') { onBmMission(p); return; }
+    if (ev === 'finish' || ev === 'over') { onBmFinish(p, ev); return; }
+  }
+  /* v69 — 승리(finish / over) 브로드캐스트: state 스냅샷이 늦거나 빠져도 상대 폰에 똑같은 승리 화면을 띄운다 */
+  function onBmFinish(p, ev) {
+    if (!ON.active || BM.mode !== 'online' || BM.phase !== 'play') return;
+    if (!BM.players || BM.players.length < 2) return;
+    if (p.gid && BM.gid && p.gid !== BM.gid) return;
+    ON.finishRx = (ON.finishRx || 0) + 1;
+    var w = Number(p.winner) === 1 ? 1 : 0;
+    BM.over = true; BM.winner = w;
+    if (p.reason) BM.reason = String(p.reason);
+    if (p.kind) BM.kind = String(p.kind);
+    BM.busy = false;
+    try { bmClearBackup(); } catch (e) {}
+    try { bmRender(); } catch (e) {}
+    if (!ON.resultOpen) {
+      setTimeout(function () { if (BM.over && !ON.resultOpen && BM.winner === w) bmResultModal(); }, ev === 'over' ? 80 : 200);
+    }
   }
   function bmOverlayOpen() { var ov = document.getElementById('bmOv'); return !!(ov && !ov.hidden); }
   function onBmSyncRequest(p) {
@@ -11207,6 +11339,7 @@
       + '<button type="button" class="bm-mode" data-bm-mode="ai"><span class="me" aria-hidden="true">🤖</span>'
       + '<span class="mt">AI 짝꿍과 대결 <em>1인</em></span><span class="md">' + bmEsc(meN) + ' vs ' + bmEsc(palN) + ' AI — 혼자서도 바로!</span></button>'
       + '<div class="bm-rules"><b>📜 놀이 방법</b><ul>'
+      + '<li>🏆 <b>목표: 3,000만원 이상 또는 상대 파산</b> — 보유 금액(긴급 대출 빚은 차감)이 3,000만원을 넘으면 바로 승리!</li>'
       + '<li>🧳 출발을 지날 때마다 여행자금 <b>150만원</b>! 시작 자금은 1,000만원.</li>'
       + '<li>🏷️ 여행지에 도착하면 땅을 사고, 🏕️ 글램핑장 → 🏠 여행 숙소 → 🏨 리조트(3단계)까지 지어요. 통행료가 쑥쑥!</li>'
       + '<li>💞 상대 여행지에 들어가면 통행료를 내고 애정 미션 하나를 해요.</li>'
@@ -11283,6 +11416,7 @@
     return '<div class="bm-play">'
       + bmOwnLegendHtml()
       + '<div class="bm-board" id="bmBoard">' + bmBoardHtml() + center + '</div>'
+      + '<div class="bm-goalbar" id="bmGoal">🏆 목표: 3,000만원 이상 또는 상대 파산</div>'
       + '<div class="bm-foot">'
       + '<button type="button" id="bmShare">💬 톡에 공유</button>'
       + '<button type="button" id="bmRestart">🔄 새 게임</button>'
@@ -11883,8 +12017,10 @@
     }
     var again = (d1 === d2);
     bmDiceShow(d1, d2, bonus).then(function () {
+      if (BM.over) return;
       return bmWalk(p, total);
     }).then(function () {
+      if (BM.over) return;
       return bmLand(p);
     }).then(function () {
       if (BM.over) { BM.busy = false; return; }
@@ -11919,6 +12055,7 @@
     var chain = Promise.resolve();
     for (var s = 0; s < Math.max(1, steps); s++) {
       chain = chain.then(function () {
+        if (BM.over) return;          /* v69: 걷는 중에 승리가 확정되면 남은 걸음을 멈춘다 */
         pl.pos = (pl.pos + 1) % BM_N;
         if (pl.pos === 0) {
           /* 🧳 출발 통과 — 대출 빚이 있으면 지원금에서 먼저 자동 상환한다 (v67) */
@@ -11934,6 +12071,8 @@
             pl.cash += BM_PASS;
             bmLog('🧳 ' + pl.name + ' 여행 출발 통과 · 여행자금 ' + bmWon(BM_PASS) + '원');
           }
+          /* v69: 출발 지원금(또는 빚 상환)으로 보유 금액 3,000만 원을 넘으면 즉시 승리 */
+          if (bmCheckCashWin(p)) { bmPlaceTokens(); return; }
         }
         bmPlaceTokens();
         bmPaintLog();
@@ -12111,6 +12250,8 @@
       if (b) b.cash += amount;
       bmLog('💸 ' + a.name + ' → ' + (b ? b.name : '은행') + ' ' + bmWon(amount) + '원' + (why ? ' (' + why + ')' : ''));
       bmSfx('pay');
+      /* v69: 통행료·환불 수입으로 어느 쪽이든 3,000만 원을 넘으면 즉시 승리 */
+      if (bmCheckCashWin()) return true;
       if (BM.mode === 'online' && ON.active) bmOnlineSync({ render: true });
       if (a.cash < 0) bmBankrupt(from);
       return true;
@@ -12129,19 +12270,59 @@
     }
     return v;
   }
-  function bmBankrupt(idx) {
-    if (BM.over) return;
-    var other = 1 - idx;
-    BM.over = true; BM.winner = other; BM.players[idx].cash = 0;
-    bmLog('🏁 ' + BM.players[idx].name + ' 여행자금 소진! ' + BM.players[other].name + ' 우승');
+  /* v69 — 🏆 보유 금액 3,000만 원 돌파 승리 규칙
+     · 보유 현금(긴급 대출 빚이 있으면 cash - debt, 빚이 없으면 cash)이 30,000,000원 이상이 되면 즉시 승리. */
+  function bmNetCash(pl) {
+    if (!pl) return 0;
+    return Math.max(0, Math.round(Number(pl.cash) || 0)) - Math.max(0, Math.round(Number(pl.debt) || 0));
+  }
+  function bmWin(winnerIdx, reason, kind) {
+    if (BM.over) return false;
+    var idx = Number(winnerIdx) === 1 ? 1 : 0;
+    var pl = BM.players && BM.players[idx];
+    if (!pl) return false;
+    var reasonTxt = String(reason || (pl.name + ' 우승!'));
+    if (reasonTxt.indexOf('🏆') === 0) reasonTxt = reasonTxt.replace(/^🏆\s*/, '');
+    BM.over = true; BM.winner = idx; BM.kind = kind || 'win';
+    BM.reason = '🏆 ' + reasonTxt;
+    bmLog(BM.reason);
     try { lotAddCoins(30); } catch (e) {}
     bmSfx('win');
     BM.busy = false;
     try { bmRender(); } catch (e) {}
-    if (BM.mode === 'online' && ON.active) bmOnlineSync({ render: true });
-    setTimeout(function () { bmResultModal(); }, 320);
+    if (BM.mode === 'online' && ON.active) {
+      bmOnlineSync({ render: true });
+      /* state 스냅샷(over·winner·reason)과 함께 finish / over 이벤트를 보내
+         상대 폰에서도 상태가 유실되지 않고 같은 승리 화면이 뜨게 한다 */
+      var fin = { from: S.me, winner: idx, reason: BM.reason, kind: BM.kind, gid: BM.gid || '' };
+      bmSend('finish', fin);
+      bmSend('over', fin);
+    }
+    setTimeout(function () { if (BM.over && BM.winner === idx) bmResultModal(); }, 320);
+    return true;
+  }
+  /* 어느 플레이어든(또는 only 한 명만) 보유 금액이 3,000만 원을 넘었으면 즉시 승리 처리 */
+  function bmCheckCashWin(only) {
+    if (BM.over || BM.phase !== 'play') return false;
+    var list = (only === undefined || only === null) ? [0, 1] : [Number(only)];
+    for (var k = 0; k < list.length; k++) {
+      var idx = list[k], pl = BM.players && BM.players[idx];
+      if (!pl) continue;
+      if (bmNetCash(pl) >= BM_WIN_CASH) {
+        return bmWin(idx, '보유 금액 3,000만 원 돌파! ' + pl.name + ' 승리!', 'cash');
+      }
+    }
+    return false;
+  }
+  function bmBankrupt(idx) {
+    if (BM.over) return;
+    var other = 1 - idx;
+    BM.players[idx].cash = 0;
+    bmWin(other, BM.players[idx].name + ' 여행자금 소진! ' + BM.players[other].name + ' 우승!', 'bankrupt');
   }
   function bmResultModal() {
+    if (ON.resultOpen) return;     /* state · finish · over 가 겹쳐도 결과 팝업은 한 번만 */
+    ON.resultOpen = true;
     var w = BM.winner;
     var rows = BM.players.map(function (pl, k) {
       var val = bmNetWorth(k);
@@ -12149,13 +12330,17 @@
     }).join('');
     /* 결과 팝업은 양쪽 폰이 각자 띄우므로 브로드캐스트하지 않는다 */
     ON.quiet = true;
-    var pr = bmAsk('🏆 ' + bmEsc(BM.players[w].name) + ' 우승!',
-      '<p>' + bmEsc(BM.players[w].em + ' ' + BM.players[w].name) + '이(가) 여행지 쟁탈전에서 이겼어요.<br>🪙 하트 코인 <b>30개</b>를 받았습니다!</p>'
+    var title = BM.reason ? bmEsc(BM.reason) : ('🏆 ' + bmEsc(BM.players[w].name) + ' 우승!');
+    var wem = bmEsc(BM.players[w].em + ' ' + BM.players[w].name);
+    var lead = (BM.kind === 'cash')
+      ? '<p>' + wem + '님이 <b>보유 금액 3,000만 원</b>을 돌파해 승리했어요!<br>🪙 하트 코인 <b>30개</b>를 받았습니다!</p>'
+      : '<p>' + wem + '이(가) 여행지 쟁탈전에서 이겼어요.<br>🪙 하트 코인 <b>30개</b>를 받았습니다!</p>';
+    var pr = bmAsk(title,
+      lead
       + '<p class="bm-nwcap">최종 순자산 (여행자금 + 여행지·숙소 가치)</p>' + rows,
       [{ label: '한 번 더', cls: 'main' }, { label: '💬 톡에 공유', cls: 'share' }, { label: '그만두기', cls: 'ghost' }]
     );
     ON.quiet = false;
-    ON.resultOpen = true;
     pr.then(function (i) {
       ON.resultOpen = false;
       if (i === 0) bmStart(BM.mode);
@@ -12310,6 +12495,7 @@
   function bmSettle(p, amt, why) {
     if (amt >= 0) {
       BM.players[p].cash += amt; bmLog('💰 ' + BM.players[p].name + ' +' + bmWon(amt) + ' (' + why + ')');
+      if (bmCheckCashWin(p)) return Promise.resolve();   /* v69: 카드·적금 수입으로 3,000만 원 돌파 → 즉시 승리 */
       if (BM.mode === 'online' && ON.active) bmOnlineSync({ render: true });
       return Promise.resolve();
     }
@@ -12696,13 +12882,15 @@
   if (typeof window !== 'undefined') window.__bmState = function () {
     return {
       phase: BM.phase, mode: BM.mode, turn: BM.turn, busy: !!BM.busy, over: !!BM.over, winner: BM.winner,
+      reason: BM.reason || '', kind: BM.kind || '', goal: BM_WIN_CASH,
+      netCash: (BM.players || []).map(bmNetCash),
       dice: BM.dice.slice(), gid: BM.gid || '', rev: BM.rev || 0,
       players: (BM.players || []).map(function (p) { return { name: p.name, em: p.em, ai: !!p.ai, cash: p.cash, pos: p.pos, skip: p.skip, debt: p.debt || 0, loans: p.loans || 0 }; }),
       owners: BM.owners, log: BM.log.slice(0, 8),
       mission: BM.mission ? { mid: BM.mission.mid, from: BM.mission.from, to: BM.mission.to, text: BM.mission.text, place: BM.mission.place, done: !!BM.mission.done } : null,
       rage: { on: !!bmRage.on, hold: !!bmRage.hold, p: bmRage.p, maxed: !!bmRage.maxed },
       on: { joined: !!ON.joined, peerOnline: !!ON.peerOnline, active: !!ON.active, infoOpen: !!ON.infoOpen,
-        resultOpen: !!ON.resultOpen, mirrorDice: !!ON.mirrorDice, myTurn: bmIsMyTurn(),
+        resultOpen: !!ON.resultOpen, mirrorDice: !!ON.mirrorDice, myTurn: bmIsMyTurn(), finishRx: ON.finishRx || 0,
         backup: (function () { try { return !!localStorage.getItem(bmOnKey()); } catch (e) { return false; } })() },
       n: BM_N, def: BM_DEF.length, cells: Object.keys(BM_PLACES).length
     };
@@ -12777,6 +12965,11 @@
       pct: lotPct, cellPct: lotCellPct, pairPct: lotPairPct, sync: lotSync,
       deal: lotDeal, reveal: lotReveal, sweep: lotSweepAll, mark: lotMarkLine,
       tickets: lotTickets, free: lotFreeLeft, plan: gBombPlan, use: gUseItem
+    },
+    /* v69 점검용 — 흑곰팡 최고점 저장·레벨 밸런스·3×3 루프 방어 확인 */
+    pangApi: {
+      saveBest: gSaveBest, levelCheck: gLevelCheck, target: gTarget, mult: gMult,
+      resolve: gResolve, swap: gDoSwap, matches: gFindMatches, detonate: gDetonate
     }
   });
 
