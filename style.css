@@ -2132,3 +2132,58 @@ body.kb-open .spell-chip{margin-bottom:5px}
 @media (prefers-reduced-motion:reduce){
   .bm-board.bm-picking .bm-cell.pickable{animation:none;outline-color:#7dd3a8}
 }
+
+/* ══════════════ v70 · 🗓️ 교환일기 기간 선택 & 달력 연속 색칠 ══════════════ */
+
+/* ── 📅 달력 — 기간 일기 연속 띠 (10일~15일이 같은 색으로 이어짐) ──
+   · .dy-rng        : 기간 일기가 덮는 날 (연보라 배경 · 보라 숫자)
+   · .rng-l / .rng-r: 앞/뒤 칸도 같은 기간에 덮였을 때(같은 주줄 안에서만) → 그쪽 모서리를 펴고
+                      ::after 로 3px 틈을 같은 색으로 메워 한 줄 띠처럼 보이게 한다.
+   · 기간의 시작·끝, 주가 바뀌는 자리(일→토·월→일)는 둥근 모서리(11px)로 끝난다. */
+.dy-cell.dy-rng{background:#ede4ff;color:#5b21b6}
+.dy-cell.dy-rng .dy-num{color:#5b21b6;font-weight:900}
+.dy-cell.dy-rng.sun .dy-num,.dy-cell.dy-rng.sat .dy-num{color:#5b21b6}
+.dy-cell.dy-rng.rng-l{border-top-left-radius:4px;border-bottom-left-radius:4px}
+.dy-cell.dy-rng.rng-r{border-top-right-radius:4px;border-bottom-right-radius:4px}
+.dy-cell.dy-rng.rng-l::after{content:'';position:absolute;top:0;bottom:0;left:-4px;width:4px;background:#ede4ff;pointer-events:none}
+.dy-cell.dy-rng.rng-r::after{content:'';position:absolute;top:0;bottom:0;right:-4px;width:4px;background:#ede4ff;pointer-events:none}
+.dy-cell.dy-rng.today{box-shadow:0 0 0 2px #b45309 inset}
+.dy-cell.dy-rng.sel{background:#dfd0ff;box-shadow:0 0 0 2px #7c3aed inset}
+.dy-cell.dy-rng.sel .dy-num{color:#3b0f8a}
+.dy-cell.dy-rng.hol{background:#ede4ff}
+.dy-cell.dy-rng.hol .dy-num{color:#e11d48}
+.dy-cal-foot i.rg{width:11px;height:6px;border-radius:3px;background:#d9c7ff}
+@media (max-width:360px){
+  /* 320px 좁은 폰 — 범례 4개가 한 줄에 안 넘치게 조금 조인다 */
+  .dy-cal-foot{gap:9px;font-size:10.5px}
+  .dy-cal-foot .dy-auth-legend{font-size:10px}
+}
+
+/* ── ✍️ 일기 시트 — 시작일 ~ 종료일 두 칸 + 미리보기 줄 ── */
+.sheet .f .f-date-row{display:flex;align-items:flex-end;gap:6px;min-width:0}
+.fd-cell{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:4px}
+.fd-lb{font-size:10.5px;font-weight:800;color:#9aa4b1;letter-spacing:-.2px;padding-left:2px}
+.sheet .f .fd-cell input[type="date"]{width:100%;min-width:0;padding:10px 8px;font-size:13.5px;font-weight:700;
+  font-variant-numeric:tabular-nums;letter-spacing:-.3px}
+.fd-tilde{flex:none;align-self:center;margin-top:16px;font-size:14px;font-weight:900;color:#b8a79a}
+.sheet .f .f-date-sum{display:flex;align-items:center;gap:8px;margin-top:7px;padding:8px 10px;
+  border-radius:11px;background:#f6f1ff;border:1px solid #e4d8ff;min-width:0}
+.fds-txt{flex:1;min-width:0;font-size:12px;font-weight:900;letter-spacing:-.3px;color:#5b21b6;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.f-date-sum.bad{background:#fff4f4;border-color:#ffd4d4}
+.f-date-sum.bad .fds-txt{color:#c0392b}
+.fds-clear{flex:none;padding:5px 9px;border-radius:9px;background:#fff;border:1.5px solid #d9c7ff;
+  font-size:11px;font-weight:900;color:#6d28d9;letter-spacing:-.2px}
+.fds-clear[hidden]{display:none}
+.fds-clear:active{transform:scale(.96)}
+
+/* ── 📖 일기 카드 — 기간 배지 · 날짜 선택 필터 바 ── */
+.diary .d-range{display:flex;width:fit-content;max-width:100%;align-items:center;gap:5px;
+  margin:0 0 6px;padding:4px 9px;border-radius:999px;background:#f1e9ff;border:1px solid #ddccff;
+  font-size:11px;font-weight:900;letter-spacing:-.3px;color:#5b21b6;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.diary .d-range-ic{font-size:11.5px;line-height:1;flex:none}
+.diary-selbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:2px}
+.dsb-txt{font-size:11.5px;font-weight:900;letter-spacing:-.3px;color:#6d28d9;background:#f1e9ff;
+  border:1px solid #ddccff;border-radius:999px;padding:6px 11px;max-width:100%}
+.diary-selbar .plan-reset{margin-bottom:0;color:#6d28d9;background:#f6f1ff;border-color:#ddccff}

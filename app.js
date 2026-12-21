@@ -6155,10 +6155,10 @@
     if ($('#dyCalToday')) $('#dyCalToday').addEventListener('click', function () {
       var n = new Date();
       S.dyY = n.getFullYear(); S.dyM = n.getMonth(); S.dyDate = todayStr();
-      renderPlanCalendar(); renderPlanList();
+      renderPlanCalendar(); renderPlanList(); renderDiary();
     });
     if ($('#dyPlanAdd')) $('#dyPlanAdd').addEventListener('click', function () { openPlanSheet(null); });
-    if ($('#dyDiaryWrite')) $('#dyDiaryWrite').addEventListener('click', function () { openDiarySheet(null); });
+    if ($('#dyDiaryWrite')) $('#dyDiaryWrite').addEventListener('click', function () { openDiarySheet(null, S.dyDate || ''); });
     /* 🗺️ 지도 — 🎲 다음 여행지 랜덤 뽑기 (v48) */
     if ($('#slotBtn')) $('#slotBtn').addEventListener('click', slotSpin);
     if ($('#slotAgain')) $('#slotAgain').addEventListener('click', slotSpin);
@@ -6338,6 +6338,49 @@
     var dow = ['일', '월', '화', '수', '목', '금', '토'][d.getDay()];
     return (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + dow + '요일';
   }
+  /* 🗓️ 기간 일기 (v70) — entry_date(시작일) ~ end_date(종료일).
+     end_date 가 비었거나 시작일과 같거나 거꾸로면 예전처럼 '하루' 일기로 안전하게 읽는다.
+     기존 단일 날짜 일기(end_date 없음/'' )와 100% 호환. */
+  var DIARY_RANGE_MAX = 366;   /* 한 일기의 기간은 최대 1년 */
+  function isYMD(s) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s || ''))) return false;
+    var d = parseYMD(s);
+    return !!d && ymd(d) === String(s);   /* 2026-13-99 같은 망가진 날짜 거르기 */
+  }
+  function diaryRange(d) {
+    var s = String((d && d.entry_date) || '');
+    var e = String((d && d.end_date) || '');
+    if (!isYMD(s)) return { start: s, end: s, days: 1, ranged: false };
+    if (!isYMD(e) || e <= s) return { start: s, end: s, days: 1, ranged: false };
+    var n = dayDiff(s, e);
+    if (n == null || n < 1) return { start: s, end: s, days: 1, ranged: false };
+    if (n >= DIARY_RANGE_MAX) e = addDays(s, DIARY_RANGE_MAX - 1);
+    return { start: s, end: e, days: dayDiff(s, e) + 1, ranged: true };
+  }
+  function diaryCovers(d, ds) {
+    if (!ds) return false;
+    var r = diaryRange(d);
+    if (!isYMD(r.start)) return false;
+    return r.start <= ds && ds <= r.end;
+  }
+  function diaryRangeShort(s, e) {
+    var a = parseYMD(s || ''), b = parseYMD(e || '');
+    if (!a || !b) return '';
+    var D7 = ['일', '월', '화', '수', '목', '금', '토'];
+    var lbl = function (x, withMonth) {
+      return (withMonth ? (x.getMonth() + 1) + '월 ' : '') + x.getDate() + '일(' + D7[x.getDay()] + ')';
+    };
+    var dm = (a.getMonth() !== b.getMonth() || a.getFullYear() !== b.getFullYear());
+    return lbl(a, true) + ' ~ ' + lbl(b, dm);
+  }
+  /* 일기가 걸친 모든 날(기간 일기는 시작~종료 사이 모든 날)을 한 번씩 훑는다 */
+  function diaryForEachDay(d, fn) {
+    var r = diaryRange(d);
+    if (!isYMD(r.start)) return;
+    if (!r.ranged) { fn(r.start); return; }
+    var cur = r.start;
+    for (var i = 0; i < r.days; i++) { fn(cur); cur = addDays(cur, 1); }
+  }
   function moodIndex(k) {
     for (var i = 0; i < MOODS.length; i++) if (MOODS[i].k === k) return i;
     return -1;
@@ -6393,14 +6436,33 @@
       return Number(y.id) - Number(x.id);
     });
     hosts.forEach(function (list) {
+      /* v70 — 다이어리 탭에서 날짜를 고르면 그날(또는 그날을 덮는 기간)의 일기만 보여 준다.
+         사진 피드의 교환일기(#diaryList)는 날짜 선택과 상관없이 늘 전체를 보여 준다. */
+      var isTab = list.id === 'tabDiaryList';
+      var sel = isTab ? (S.dyDate || '') : '';
+      var show = sel ? rows.filter(function (d) { return diaryCovers(d, sel); }) : rows;
       list.textContent = '';
-      if (!rows.length) {
-        var em = el('div', 'empty', '아직 교환일기가 없어요.\n오늘 하루를 한 장씩 남겨 보세요 📖');
+      if (sel) {
+        var bar = el('div', 'diary-selbar');
+        bar.appendChild(el('span', 'dsb-txt', '📅 ' + mdLabel(sel) + ' (' + shortDow(sel) + ') · 이 날의 일기'));
+        var back = el('button', 'plan-reset', '↩️ 전체 일기 보기');
+        back.type = 'button';
+        back.addEventListener('click', function () {
+          S.dyDate = '';
+          renderPlanCalendar(); renderPlanList(); renderDiary();
+        });
+        bar.appendChild(back);
+        list.appendChild(bar);
+      }
+      if (!show.length) {
+        var em = el('div', 'empty', sel
+          ? '이 날에 쓴 일기가 없어요.\n「✍️ 일기 쓰기」로 ' + mdLabel(sel) + ' 이야기를 남겨 볼까요? 📖'
+          : '아직 교환일기가 없어요.\n오늘 하루를 한 장씩 남겨 보세요 📖');
         em.style.whiteSpace = 'pre-wrap';
         list.appendChild(em);
         return;
       }
-      rows.forEach(function (d) { list.appendChild(diaryNode(d)); });
+      show.forEach(function (d) { list.appendChild(diaryNode(d)); });
     });
   }
   function diaryNode(d) {
@@ -6429,6 +6491,15 @@
       top.appendChild(tools);
     }
     art.appendChild(top);
+
+    /* 🗓️ 기간 일기면 시작~종료 배지 한 줄 (v70) */
+    var rgD = diaryRange(d);
+    if (rgD.ranged) {
+      var rng = el('div', 'd-range');
+      rng.appendChild(el('span', 'd-range-ic', '🗓️'));
+      rng.appendChild(document.createTextNode(diaryRangeShort(rgD.start, rgD.end) + ' · ' + rgD.days + '일간'));
+      art.appendChild(rng);
+    }
 
     if (d.title) art.appendChild(el('h3', 'd-title', d.title));
     art.appendChild(el('p', 'd-body', d.body || ''));
@@ -6648,7 +6719,16 @@
   }
   function diaryDaysMap() {
     var m = {};
-    (S.diaries || []).forEach(function (d) { if (d.entry_date) m[d.entry_date] = true; });
+    (S.diaries || []).forEach(function (d) { diaryForEachDay(d, function (ds) { m[ds] = true; }); });
+    return m;
+  }
+  /* v70 — 기간 일기가 덮는 날. 달력에서 같은 색 띠로 이어 칠하는 데 쓴다. */
+  function diaryRangeDaysMap() {
+    var m = {};
+    (S.diaries || []).forEach(function (d) {
+      if (!diaryRange(d).ranged) return;
+      diaryForEachDay(d, function (ds) { m[ds] = true; });
+    });
     return m;
   }
   /* v49 — 달력 날짜 칸에 띄울 '그날 쓴 사람'. 그 날짜의 일기·약속 sender 를 모아
@@ -6661,7 +6741,7 @@
       var rec = m[ds] || (m[ds] = { a: false, b: false });
       rec[side] = true;
     }
-    (S.diaries || []).forEach(function (d) { add(d.entry_date, d.sender); });
+    (S.diaries || []).forEach(function (d) { diaryForEachDay(d, function (ds) { add(ds, d.sender); }); });
     (S.plans || []).forEach(function (p) { add(p.plan_date, p.sender); });
     return m;
   }
@@ -6710,26 +6790,36 @@
     var startPad = new Date(y, mo, 1).getDay();
     var daysInMonth = new Date(y, mo + 1, 0).getDate();
     var prevDays = new Date(y, mo, 0).getDate();
-    var pm = planDaysMap(), dm = diaryDaysMap(), am = authDaysMap();
+    var pm = planDaysMap(), dm = diaryDaysMap(), am = authDaysMap(), rgm = diaryRangeDaysMap();
     var today = todayStr();
     var cells = [];
     var i, d;
     for (i = startPad - 1; i >= 0; i--) cells.push({ d: new Date(y, mo - 1, prevDays - i), out: true });
     for (d = 1; d <= daysInMonth; d++) cells.push({ d: new Date(y, mo, d), out: false });
     for (var k = 1; cells.length % 7; k++) cells.push({ d: new Date(y, mo + 1, k), out: true });
-    cells.forEach(function (c) {
+    cells.forEach(function (c, ci) {
       var key = ymd(c.d);
       var dw = c.d.getDay();
       var hol = holidayOf(key);
       var cls = 'cal-cell dy-cell' + (c.out ? ' out' : '') + (key === today ? ' today' : '') + (S.dyDate === key ? ' sel' : '') +
         (dw === 0 ? ' sun' : (dw === 6 ? ' sat' : '')) + (hol ? ' hol' : '');
       if (pm[key]) cls += ' has-plan';
+      /* v70 — 기간 일기 연속 색칠: 이 칸이 기간에 덮이고, 같은 주줄의 앞/뒤 칸도
+         같은 기간에 덮였으면 모서리를 펴서 한 줄 띠처럼 이어 준다.
+         줄이 바뀌면(일→토 또는 월→일) 거기서 둥근 끝으로 끊어 준다. */
+      var inRange = !c.out && !!rgm[key];
+      if (inRange) {
+        var col = ci % 7;
+        var prevOn = col > 0 && !cells[ci - 1].out && !!rgm[ymd(cells[ci - 1].d)];
+        var nextOn = col < 6 && ci + 1 < cells.length && !cells[ci + 1].out && !!rgm[ymd(cells[ci + 1].d)];
+        cls += ' dy-rng' + (prevOn ? ' rng-l' : '') + (nextOn ? ' rng-r' : '');
+      }
       var sides = authSides(am[key]);
       if (sides.length) cls += ' has-auth';
       var cell = el('button', cls);
       cell.type = 'button';
       cell.setAttribute('data-date', key);
-      cell.setAttribute('aria-label', mdLabel(key) + (hol ? ' ' + hol.name : '') + (pm[key] ? ' 약속 ' + pm[key] + '개' : '') + (dm[key] ? ' 일기' : '') +
+      cell.setAttribute('aria-label', mdLabel(key) + (hol ? ' ' + hol.name : '') + (pm[key] ? ' 약속 ' + pm[key] + '개' : '') + (dm[key] ? (inRange ? ' 기간 일기' : ' 일기') : '') +
         (sides.length ? ' 쓴 사람 ' + sides.map(function (s) { return nameOf(s); }).join('·') : ''));
       if (sides.length) {
         /* v49 — 그날 쓴 사람의 동물 이모지(🐻/🐰). 390px 폰에서 칸 폭이 42px 남짓이라
@@ -6760,7 +6850,7 @@
       cell.addEventListener('click', function () {
         S.dyDate = (S.dyDate === key) ? '' : key;
         if (c.out) { S.dyY = c.d.getFullYear(); S.dyM = c.d.getMonth(); }
-        renderPlanCalendar(); renderPlanList();
+        renderPlanCalendar(); renderPlanList(); renderDiary();
       });
       grid.appendChild(cell);
     });
@@ -6815,6 +6905,7 @@
         S.dyDate = '';
         renderPlanCalendar();
         renderPlanList();
+        renderDiary();
       });
       host.appendChild(back);
       /* v51 — 같은 날이면 시간순(종일·미정은 뒤) */
@@ -7076,6 +7167,7 @@
       toast(p ? '✏️ 약속을 고쳤어요' : '🗓️ 약속을 잡았어요');
       S.dyDate = row.plan_date;
       renderPlanCalendar();
+      renderDiary();          /* v70 — 날짜 선택에 따라 교환일기도 같은 날짜로 걸러 보여 준다 */
       await reloadPlans();
       if (opts.afterSave) { try { opts.afterSave(); } catch (e) {} }
     });
@@ -7101,7 +7193,7 @@
   }
 
   /* 일기 쓰기/고치기 시트 */
-  function openDiarySheet(d) {
+  function openDiarySheet(d, presetDate) {
     var bodyNode = $('#sheetBody');
     bodyNode.textContent = '';
     var wrap = el('div', 'diary-sheet');
@@ -7114,12 +7206,70 @@
     fWho.appendChild(whoChips(sender, function (s) { sender = s; }));
     wrap.appendChild(fWho);
 
+    /* 🗓️ 날짜 (v70) — 시작일 ~ 종료일. 종료일을 비우거나 시작일과 같게 두면
+       예전처럼 하루 일기(entry_date 하나)로 저장된다. */
     var f1 = el('div', 'f');
-    f1.appendChild(el('label', null, '날짜'));
+    f1.appendChild(el('label', null, '날짜 — 기간으로도 고를 수 있어요'));
+    var dInit = diaryRange(d || {});
+    var fDateRow = el('div', 'f-date-row');
+    var cS = el('div', 'fd-cell');
+    cS.appendChild(el('span', 'fd-lb', '시작일'));
     var inDate = document.createElement('input');
     inDate.type = 'date';
-    inDate.value = (d && d.entry_date) || todayStr();
-    f1.appendChild(inDate);
+    inDate.setAttribute('aria-label', '시작일');
+    inDate.value = (d && d.entry_date) || presetDate || todayStr();
+    cS.appendChild(inDate);
+    fDateRow.appendChild(cS);
+    fDateRow.appendChild(el('span', 'fd-tilde', '~'));
+    var cE = el('div', 'fd-cell');
+    cE.appendChild(el('span', 'fd-lb', '종료일 (선택)'));
+    var inEnd = document.createElement('input');
+    inEnd.type = 'date';
+    inEnd.setAttribute('aria-label', '종료일 (선택)');
+    inEnd.value = dInit.ranged ? dInit.end : '';
+    cE.appendChild(inEnd);
+    fDateRow.appendChild(cE);
+    f1.appendChild(fDateRow);
+    /* 고른 기간을 한 줄로 미리 보여 준다 — 「12월 10일(목) ~ 15일(화) · 6일간」 */
+    var fSum = el('div', 'f-date-sum');
+    var fSumTxt = el('span', 'fds-txt');
+    var fSumClr = el('button', 'fds-clear', '하루로');
+    fSumClr.type = 'button';
+    fSumClr.setAttribute('aria-label', '종료일 비우기 (하루만)');
+    fSum.appendChild(fSumTxt);
+    fSum.appendChild(fSumClr);
+    f1.appendChild(fSum);
+    function readDiaryRange() {
+      var s = inDate.value || '';
+      var e = inEnd.value || '';
+      if (s && e && e < s) return { start: s, end: e, bad: true, days: 0, ranged: true };
+      var useE = (s && e && e > s) ? e : '';
+      var days = useE ? (dayDiff(s, useE) + 1) : 1;
+      return { start: s, end: useE, bad: false, days: days, ranged: !!useE };
+    }
+    function paintDiaryRange() {
+      var r = readDiaryRange();
+      fSum.classList.toggle('bad', !!r.bad);
+      if (r.bad) {
+        fSumTxt.textContent = '⚠️ 종료일이 시작일보다 빨라요';
+        fSumClr.hidden = true;
+        return;
+      }
+      if (!r.start) { fSumTxt.textContent = '📅 시작일을 골라 주세요'; fSumClr.hidden = true; return; }
+      if (r.ranged) {
+        fSumTxt.textContent = '🗓️ ' + diaryRangeShort(r.start, r.end) + ' · ' + r.days + '일간';
+        fSumClr.hidden = false;
+      } else {
+        fSumTxt.textContent = '📅 ' + diaryDateLabel(r.start) + ' · 하루';
+        fSumClr.hidden = true;
+      }
+    }
+    inDate.addEventListener('input', paintDiaryRange);
+    inDate.addEventListener('change', paintDiaryRange);
+    inEnd.addEventListener('input', paintDiaryRange);
+    inEnd.addEventListener('change', paintDiaryRange);
+    fSumClr.addEventListener('click', function () { inEnd.value = ''; paintDiaryRange(); });
+    paintDiaryRange();
     wrap.appendChild(f1);
 
     var f2 = el('div', 'f');
@@ -7188,8 +7338,13 @@
     var save = el('button', 'ok', d ? '고치기' : '남기기');
     save.type = 'button';
     save.addEventListener('click', async function () {
+      var rng = readDiaryRange();
+      if (!rng.start) { toast('시작일을 골라 주세요'); inDate.focus(); return; }
+      if (rng.bad) { toast('종료일은 시작일보다 뒤여야 해요'); inEnd.focus(); return; }
+      if (rng.days > DIARY_RANGE_MAX) { toast('기간은 최대 1년까지 고를 수 있어요'); inEnd.focus(); return; }
       var row = {
-        entry_date: inDate.value || todayStr(),
+        entry_date: rng.start,
+        end_date: rng.ranged ? rng.end : '',      /* '' = 하루만 (단일 날짜) */
         mood: mood,
         weather: weather,
         title: (inTitle.value || '').trim(),
@@ -7206,17 +7361,27 @@
         row.sender = sender;      /* 시트에서 고른 작성자 그대로 저장 */
         r = await sb.from('couple_diaries').insert(row);
       }
+      if (r.error && /end_date/i.test(r.error.message || '')) {
+        /* end_date 컬럼이 아직 없는 옛 DB 에서도 일기는 저장되게 (v42 color · v51 plan_time 과 같은 방식) */
+        delete row.end_date;
+        if (d) r = await sb.from('couple_diaries').update(row).eq('id', d.id);
+        else r = await sb.from('couple_diaries').insert(row);
+      }
       save.disabled = false;
       if (r.error) { toast('저장 실패: ' + r.error.message); return; }
       closeSheet();
-      toast(d ? '✏️ 일기를 고쳤어요' : '📖 오늘의 일기를 남겼어요');
+      toast(d ? '✏️ 일기를 고쳤어요' : (rng.ranged ? '📖 ' + rng.days + '일간의 일기를 남겼어요' : '📖 오늘의 일기를 남겼어요'));
       if (S.tab === 'feed' && S.feedMode !== 'diary') setFeedMode('diary');
-      if (S.tab === 'diary') { S.dyDate = row.entry_date; renderPlanCalendar(); }
+      if (S.tab === 'diary') {
+        var rEnd = row.end_date || row.entry_date;
+        if (!(S.dyDate && S.dyDate >= row.entry_date && S.dyDate <= rEnd)) S.dyDate = row.entry_date;
+        renderPlanCalendar(); renderPlanList();
+      }
       reloadDiaries();
     });
     acts.appendChild(cancel); acts.appendChild(save);
     wrap.appendChild(acts);
-    wrap.appendChild(el('p', 'dg-note', '쓴 일기는 둘 다 보고, 서로 하트와 한 줄 답장을 남길 수 있어요. 같은 날짜에 두 사람이 한 장씩 쓸 수 있어요.'));
+    wrap.appendChild(el('p', 'dg-note', '종료일을 고르면 시작일부터 그날까지 달력에 같은 색으로 이어서 칠해져요. 비워 두면 하루만 기록돼요. 쓴 일기는 둘 다 보고, 서로 하트와 한 줄 답장을 남길 수 있어요.'));
 
     bodyNode.appendChild(wrap);
     openSheet();
