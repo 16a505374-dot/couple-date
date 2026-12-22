@@ -3823,7 +3823,7 @@
   function renderMap() {
     if (!window.KOREA_MAP) return;
     buildMap();
-    msPaintMapReleased();          /* v71 — 에즈워즈 출시 마그넷 지역 강조 */
+    msPaintMapReleased();          /* v73 — 에즈워즈 출시 마그넷 지역 강조 (온라인 전용 포함) */
     var visitedIds = {};
     S.mapRows.forEach(function (r) { if (r.visited) visitedIds[r.city_id] = r; });
 
@@ -3872,49 +3872,83 @@
     mapApply();
     renderSlot();
     renderHome();
-    /* v71 — 오프라인 매장 탭을 보고 있는 중에 방문 도시가 바뀌면 「수집 완료」 배지도 다시 */
+    /* v73 — 마그넷 출시·매장 탭을 보고 있는 중에 방문 도시가 바뀌면 「수집 완료」 배지도 다시 */
     if (MS.built && MS.sub === 'stores') msRenderList();
   }
 
-  /* ══════════════ 🧲 에즈워즈 지도 마그넷 오프라인 매장 (v71) ══════════════
-     · 여행 탭 안 서브탭: 🗺️ 자석 지도 ↔ 🧲 오프라인 매장
-     · 자석 지도에서는 에즈워즈가 지금까지 출시한 지도 마그넷 지역(공식 오프라인 판매처
-       47개 지역 중 지도에 있는 43개 도시)을 앰버 핀으로 강조하고 범례 칩으로 켜고 끈다
-     · 오프라인 매장 탭: 권역 필터(전체 + 7개 권역) · 도시/매장명 실시간 검색 ·
-       매장별 [주소 복사] · [네이버지도] · 이미 지도에서 모은 도시는 「✅ 수집 완료」 배지
-     · 데이터: magnet-stores.js 의 MAGNET_STORES (에즈워즈 공식 공지 2026.10.19) */
-  var MS = { sub: 'map', area: '전체', q: '', rel: true, built: false };
+  /* ══════════════ 🧲 에즈워즈 지도 마그넷 출시·매장 (v73) ══════════════
+     · 여행 탭 안 서브탭: 🗺️ 자석 지도 ↔ 🧲 마그넷 출시·매장
+     · 자석 지도에서는 에즈워즈가 출시한 지도 마그넷 지역(64개 지역 67종 중 지도에 있는 56개 도시)을
+       앰버 핀으로 강조하고 범례 칩으로 켜고 끈다
+     · 마그넷 출시·매장 탭: 판매 유형(전체 · 온라인 · 오프라인) · 권역 필터 · 실시간 검색 ·
+       공식 상품 링크(에즈워즈 홈페이지 / 네이버 스마트스토어) · 매장별 [주소 복사] · [네이버지도] ·
+       이미 지도에서 모은 도시는 「✅ 수집 완료」 배지
+     · 데이터: magnet-stores.js 의 MAGNET_STORES
+       (에즈워즈 공식 홈페이지 카탈로그 62종 + 텀블벅 1~8차 66종 + 당진 = 67종, 공지 2026.10.19) */
+  var MS = { sub: 'map', mode: 'all', area: '전체', q: '', rel: true, built: false };
 
   function magnetBook() { return window.MAGNET_STORES || null; }
   function msNorm(s) { return String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ''); }
   function msStoreCount(data) {
     var n = 0;
-    (data.regions || []).forEach(function (r) { n += r.stores.length; });
+    (data.regions || []).forEach(function (r) { n += (r.stores || []).length; });
     return n;
   }
-  function msAreaChips(data) {
-    var out = [{ key: '전체', label: '전체', n: msStoreCount(data) }];
+  /* 상품(지도 마그넷) 수 — 묶음 지역(대구·군위, 울릉·독도, 제주·서귀포)은 url 목록 길이만큼 */
+  function msBuyLinks(r) {
+    if (!r) return [];
+    if (r.urls && r.urls.length) return r.urls.slice();
+    if (r.url) return [{ name: r.name, url: r.url }];
+    return [];
+  }
+  function msBuyCount(r) { return r.urls && r.urls.length ? r.urls.length : 1; }
+  function msProductCount(data) {
+    var n = 0;
+    (data.regions || []).forEach(function (r) { n += msBuyCount(r); });
+    return n;
+  }
+  function msShopUrl(data) { return (data && data.onlineUrl) || 'https://smartstore.naver.com/aswas'; }
+  /* 권역 칩 — 오프라인/전체는 매장 수, 온라인 모드는 지역 수 */
+  function msAreaChips(data, mode) {
+    var online = mode === 'online';
+    var out = [{ key: '전체', label: '전체', n: online ? data.regions.length : msStoreCount(data) }];
     (data.areas || []).forEach(function (a) {
       var n = 0, c = 0;
-      data.regions.forEach(function (r) { if (r.area === a) { n += r.stores.length; c++; } });
-      out.push({ key: a, label: a, n: n, regions: c });
+      data.regions.forEach(function (r) {
+        if (r.area !== a) return;
+        if (mode === 'offline' && !(r.stores || []).length) return;
+        c++;
+        n += online ? 1 : (r.stores || []).length;
+      });
+      if (c) out.push({ key: a, label: a, n: n, regions: c });
     });
     return out;
   }
-  /* 검색어(q)와 권역(area)으로 매장/출시 지역을 추린다.
-     도시·권역 이름이 걸리면 그 지역 매장을 전부(온라인 전용 포함), 아니면 매장명·주소·힌트에서 걸린 것만 */
-  function msFilterRegions(q, area) {
+  /* 검색어(q) · 권역(area) · 판매 유형(mode)으로 출시 지역을 추린다.
+     mode: 'all' 전체 / 'online' 온라인 판매만(전 지역) / 'offline' 오프라인 매장이 있는 지역만
+     도시·권역 이름이 걸리면 그 지역 매장을 전부, 아니면 매장명·주소·힌트에서 걸린 것만 */
+  function msFilterRegions(q, area, mode) {
     var data = magnetBook();
     if (!data) return [];
     var nq = msNorm(q);
+    mode = mode || 'all';
     var out = [];
     data.regions.forEach(function (r) {
       if (area && area !== '전체' && r.area !== area) return;
-      var extraHit = nq && r.onlineOnly && (msNorm('온라인 전용 오프라인 미입점 ' + (r.batch || '')).indexOf(nq) >= 0);
+      if (mode === 'offline' && !(r.stores || []).length) return;
+      var extraHit = nq && (msNorm((r.onlineOnly ? '온라인 전용 오프라인 미입점 ' : '') + (r.batch || '')).indexOf(nq) >= 0);
       var regionHit = !nq || msNorm(r.name).indexOf(nq) >= 0 || msNorm(r.area).indexOf(nq) >= 0 || extraHit;
-      var stores = regionHit ? r.stores.slice() : r.stores.filter(function (s) {
+      var stores = regionHit ? (r.stores || []).slice() : (r.stores || []).filter(function (s) {
         return msNorm(s.name + ' ' + (s.addr || '') + ' ' + (s.hint || '')).indexOf(nq) >= 0;
       });
+      if (mode === 'online') {
+        if (regionHit) out.push({ region: r, stores: [] });
+        return;
+      }
+      if (mode === 'offline') {
+        if (stores.length) out.push({ region: r, stores: stores });
+        return;
+      }
       if (stores.length || (r.onlineOnly && regionHit)) out.push({ region: r, stores: stores });
     });
     return out;
@@ -3924,7 +3958,7 @@
     if (!data || !cityId) return [];
     return data.regions.filter(function (r) { return (r.cityIds || []).indexOf(cityId) >= 0; });
   }
-  /* 지도(KOREA_MAP 도시 id)에 표시할 출시 마그넷 도시 — 43곳 */
+  /* 지도(KOREA_MAP 도시 id)에 표시할 출시 마그넷 도시 — 56곳 */
   function msReleasedCityIds() {
     var data = magnetBook();
     var on = {};
@@ -3985,12 +4019,45 @@
       tog.setAttribute('aria-pressed', MS.rel ? 'true' : 'false');
     }
   }
+  function msBuildModes() {
+    var data = magnetBook();
+    var box = $('#msModes');
+    if (!data || !box) return;
+    box.textContent = '';
+    var defs = [
+      { key: 'all', label: '전체', n: String(data.regions.length), aria: '전체 출시 지역 보기' },
+      { key: 'online', label: '온라인', n: msProductCount(data) + '종', aria: '온라인 판매 전체 지역 보기' },
+      { key: 'offline', label: '오프라인', n: msStoreCount(data) + '곳', aria: '오프라인 매장 있는 지역만 보기' }
+    ];
+    defs.forEach(function (d) {
+      var b = el('button', 'ms-mode' + (d.key === MS.mode ? ' on' : ''));
+      b.type = 'button';
+      b.setAttribute('role', 'tab');
+      b.setAttribute('data-mode', d.key);
+      b.setAttribute('aria-selected', d.key === MS.mode ? 'true' : 'false');
+      b.setAttribute('aria-label', d.aria);
+      b.appendChild(document.createTextNode(d.label));
+      b.appendChild(el('span', 'n', d.n));
+      b.addEventListener('click', function () {
+        if (MS.mode === d.key) return;
+        MS.mode = d.key;
+        Array.prototype.forEach.call(box.querySelectorAll('.ms-mode'), function (x) {
+          var on = x.getAttribute('data-mode') === MS.mode;
+          x.classList.toggle('on', on);
+          x.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        msBuildChips();
+        msRenderList();
+      });
+      box.appendChild(b);
+    });
+  }
   function msBuildChips() {
     var data = magnetBook();
     var box = $('#msChips');
     if (!data || !box) return;
     box.textContent = '';
-    msAreaChips(data).forEach(function (c) {
+    msAreaChips(data, MS.mode).forEach(function (c) {
       var b = el('button', 'ms-chip' + (c.key === MS.area ? ' on' : ''));
       b.type = 'button';
       b.setAttribute('role', 'tab');
@@ -4014,11 +4081,12 @@
     var data = magnetBook();
     var list = $('#msList');
     if (!data || !list) return;
-    var rows = msFilterRegions(MS.q, MS.area);
-    var total = 0, onlCnt = 0;
+    var rows = msFilterRegions(MS.q, MS.area, MS.mode);
+    var totalStores = 0, totalProds = 0, offRegions = 0;
     rows.forEach(function (x) {
-      total += x.stores.length;
-      if (x.region.onlineOnly) onlCnt++;
+      totalStores += x.stores.length;
+      totalProds += msBuyCount(x.region);
+      if ((x.region.stores || []).length) offRegions++;
     });
 
     var cnt = $('#msCount');
@@ -4026,24 +4094,31 @@
       cnt.textContent = '';
       var q = String(MS.q || '').trim();
       var scope = MS.area === '전체' ? '전체' : MS.area;
-      var onlTxt = onlCnt ? (' · 온라인 전용 ' + onlCnt) : '';
-      if (q) {
-        cnt.appendChild(document.createTextNode('🔍 '));
-        cnt.appendChild(el('b', null, '‘' + q + '’'));
-        cnt.appendChild(document.createTextNode(' 검색 결과 ' + total + '곳 · ' + rows.length + '개 지역' + onlTxt + (MS.area === '전체' ? '' : ' (' + scope + ')')));
+      var head = q ? '🔍 ' : '📍 ';
+      if (q) cnt.appendChild(el('b', null, '‘' + q + '’'));
+      cnt.appendChild(document.createTextNode(q ? ' 검색 결과 ' : ' '));
+      if (!q) cnt.appendChild(el('b', null, scope));
+      cnt.appendChild(document.createTextNode(' '));
+      if (MS.mode === 'online') {
+        cnt.appendChild(el('b', null, rows.length + '개 지역 · ' + totalProds + '종'));
+        cnt.appendChild(document.createTextNode(' 온라인 판매' + (q ? (MS.area === '전체' ? '' : ' (' + scope + ')') : '')));
+      } else if (MS.mode === 'offline') {
+        cnt.appendChild(el('b', null, rows.length + '개 지역 · ' + totalStores + '곳'));
+        cnt.appendChild(document.createTextNode(' 오프라인 매장' + (q ? (MS.area === '전체' ? '' : ' (' + scope + ')') : '')));
       } else {
-        cnt.appendChild(document.createTextNode('📍 '));
-        cnt.appendChild(el('b', null, scope));
-        cnt.appendChild(document.createTextNode(' ' + total + '곳 · ' + rows.length + '개 지역' + onlTxt));
+        cnt.appendChild(el('b', null, rows.length + '개 지역 · 온라인 ' + totalProds + '종'));
+        cnt.appendChild(document.createTextNode(' · 오프라인 매장 ' + totalStores + '곳 (' + offRegions + '개 지역)' + (q && MS.area !== '전체' ? ' (' + scope + ')' : '')));
       }
     }
 
     list.textContent = '';
     if (!rows.length) {
-      list.appendChild(el('div', 'ms-empty', '😢 찾는 매장이 없어요\n도시 이름(예: 안동·울산)이나 매장 이름(예: 하회)을 다르게 입력해 보세요'));
+      list.appendChild(el('div', 'ms-empty', '😢 찾는 매장이 없어요\n지역 이름(예: 안동·울산)이나 매장 이름(예: 하회)을 다르게 입력해 보세요'));
       return;
     }
 
+    var showBuy = MS.mode !== 'offline';
+    var showStores = MS.mode !== 'online';
     rows.forEach(function (x) {
       var r = x.region;
       var sec = el('section', 'ms-city');
@@ -4055,33 +4130,41 @@
       if (r.batch8) head.appendChild(el('span', 'ms-badge b8', '🆕 8차'));
       else if (r.batch7) head.appendChild(el('span', 'ms-badge new', '🆕 7차 신상'));
       if (msVisitedFor(r)) head.appendChild(el('span', 'ms-badge got', '✅ 수집 완료'));
-      head.appendChild(el('span', 'ms-city-c', r.onlineOnly && !x.stores.length ? '온라인' : (x.stores.length + '곳')));
+      var cTxt = MS.mode === 'online'
+        ? (msBuyCount(r) + '종')
+        : ((r.onlineOnly && !x.stores.length) ? '온라인' : (x.stores.length + '곳'));
+      head.appendChild(el('span', 'ms-city-c', cTxt));
       sec.appendChild(head);
 
-      if (r.onlineOnly && !x.stores.length) {
-        var orow = el('article', 'ms-store');
-        var otx = el('div', 'ms-store-tx');
-        otx.appendChild(el('b', 'ms-store-n', '오프라인 미입점 · 온라인 구매'));
-        otx.appendChild(el('span', 'ms-store-a hint', (r.batch ? r.batch + ' 출시 · ' : '') + '에즈워즈 공식 스마트스토어에서 구매할 수 있어요'));
-        orow.appendChild(otx);
-        var oacts = el('div', 'ms-store-acts');
-        if (r.url) {
-          var pa = el('a', 'ms-act copy', '상품 보기');
-          pa.href = r.url;
+      /* 🛒 온라인 구매 줄 — 공식 홈페이지 상품 페이지 · 네이버 스마트스토어 */
+      if (showBuy) {
+        var brow = el('article', 'ms-buy');
+        var btx = el('div', 'ms-store-tx');
+        var links = msBuyLinks(r);
+        btx.appendChild(el('b', 'ms-store-n', (r.onlineOnly && !(r.stores || []).length) ? '오프라인 미입점 · 온라인 구매' : '🛒 온라인 구매'));
+        btx.appendChild(el('span', 'ms-store-a hint', (r.batch ? r.batch + ' 출시 · ' : '') +
+          (links.length ? '에즈워즈 공식 홈페이지·스마트스토어에서 살 수 있어요' : '에즈워즈 스마트스토어에서 살 수 있어요')));
+        brow.appendChild(btx);
+        var bacts = el('div', 'ms-store-acts');
+        links.forEach(function (lk) {
+          var pa = el('a', 'ms-act copy', links.length > 1 ? (lk.name + ' 보기') : '상품 보기');
+          pa.href = lk.url;
           pa.target = '_blank';
           pa.rel = 'noopener noreferrer';
-          oacts.appendChild(pa);
-        }
+          pa.setAttribute('aria-label', r.name + ' ' + lk.name + ' 지도 마그넷 공식 상품 보기');
+          bacts.appendChild(pa);
+        });
         var sa = el('a', 'ms-act shop', '스마트스토어');
-        sa.href = data.onlineUrl || 'https://smartstore.naver.com/aswas';
+        sa.href = msShopUrl(data);
         sa.target = '_blank';
         sa.rel = 'noopener noreferrer';
-        oacts.appendChild(sa);
-        orow.appendChild(oacts);
-        sec.appendChild(orow);
+        sa.setAttribute('aria-label', r.name + ' 스마트스토어에서 보기');
+        bacts.appendChild(sa);
+        brow.appendChild(bacts);
+        sec.appendChild(brow);
       }
 
-      x.stores.forEach(function (s) {
+      if (showStores) x.stores.forEach(function (s) {
         var row = el('article', 'ms-store');
         var tx = el('div', 'ms-store-tx');
         tx.appendChild(el('b', 'ms-store-n', s.name));
@@ -4123,7 +4206,7 @@
       x.setAttribute('aria-selected', on ? 'true' : 'false');
     });
   }
-  /* 🗺️ 자석 지도 ↔ 🧲 오프라인 매장 서브탭 전환 */
+  /* 🗺️ 자석 지도 ↔ 🧲 마그넷 출시·매장 서브탭 전환 */
   function msSetSub(sub, opts) {
     var view = $('#v-map');
     if (!view) return;
@@ -4138,13 +4221,21 @@
     else renderMap();
     if (!(opts && opts.keepScroll)) { try { view.scrollTop = 0; } catch (e) {} }
   }
-  /* 도시 상세 시트의 「매장 보기」 — 그 지역 이름으로 검색한 오프라인 매장 탭으로 바로 */
+  /* 도시 상세 시트의 「매장 보기」 — 그 지역 이름으로 검색한 출시·매장 탭으로 바로 */
   function msJumpRegion(key) {
     var data = magnetBook();
     if (!data) return;
     var r = null;
     data.regions.forEach(function (x) { if (x.key === key) r = x; });
     if (!r) return;
+    MS.mode = 'all';
+    var mbox = $('#msModes');
+    if (mbox) Array.prototype.forEach.call(mbox.querySelectorAll('.ms-mode'), function (x) {
+      var on = x.getAttribute('data-mode') === MS.mode;
+      x.classList.toggle('on', on);
+      x.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    msBuildChips();
     MS.area = '전체';
     MS.q = r.name;
     var inp = $('#msSearch');
@@ -4160,16 +4251,18 @@
     MS.built = true;
     var offCnt = 0, onlCnt = 0;
     (data.regions || []).forEach(function (r) { if (r.onlineOnly) onlCnt++; else offCnt++; });
+    var prodCnt = msProductCount(data);
     var meta = $('#msMeta');
-    if (meta) meta.textContent = '오프라인 ' + offCnt + '개 지역(' + msStoreCount(data) + '곳) + 온라인 전용 ' + onlCnt + '개 지역 · 총 ' + data.regions.length + '개 지역(67종)';
+    if (meta) meta.textContent = '온라인 판매 ' + data.regions.length + '개 지역(' + prodCnt + '종) · 오프라인 매장 ' + offCnt + '개 지역 ' + msStoreCount(data) + '곳 (온라인 전용 ' + onlCnt + '개 지역)';
     var warn = $('#msWarn');
     if (warn) warn.textContent = '⚠️ 매장별 재고는 방문 전 전화 확인을 권장해요';
     var src = $('#msSrc');
-    if (src) src.textContent = '출처: 에즈워즈 공식 공지(2026.10.19) · aswas.co.kr · 텀블벅 1~8차';
+    if (src) src.textContent = '출처: 에즈워즈 공식 홈페이지(aswas.co.kr) · 공식 공지 2026.10.19 · 텀블벅 1~8차 (2026.12.22 조회)';
     var subCnt = $('#mapSubStoresCnt');
     if (subCnt) subCnt.textContent = String(data.regions.length);
     var relNote = $('#mapRelNote');
-    if (relNote) relNote.textContent = '🧲 에즈워즈 지도 마그넷 출시 ' + data.regions.length + '개 지역(67종) · 지도에 보이는 ' + Object.keys(msReleasedCityIds()).length + '곳을 강조했어요';
+    if (relNote) relNote.textContent = '🧲 에즈워즈 지도 마그넷 출시 ' + data.regions.length + '개 지역(' + prodCnt + '종) · 지도에 보이는 ' + Object.keys(msReleasedCityIds()).length + '곳을 강조했어요';
+    msBuildModes();
     msBuildChips();
 
     Array.prototype.forEach.call(document.querySelectorAll('.map-subtab'), function (b) {
@@ -13664,7 +13757,7 @@
     buildStickerTray();
     initMapZoom();
     initMapShare();     /* 📸 지도 공유 카드 (v62) */
-    msInit();           /* 🧲 마그넷 오프라인 매장 탭 (v71) */
+    msInit();           /* 🧲 마그넷 출시·매장 탭 (v73) */
     bmBind();           /* 🎲 커플 부루마불 (v65) */
     bind();
     setupViewportFit();

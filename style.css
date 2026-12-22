@@ -630,6 +630,14 @@ body[data-tab="home"] .hdr .h-title{color:var(--rose)}
 .ms-meta{margin:4px 0 0;font-size:11.5px;font-weight:900;letter-spacing:-.2px;color:#8a5600;line-height:1.45}
 .ms-warn{margin:6px 0 0;font-size:11.5px;font-weight:800;color:#b45309;line-height:1.45}
 .ms-src{margin:2px 0 0;font-size:10.5px;font-weight:700;color:#8d8571;line-height:1.45}
+/* v73 — 판매 유형(전체 · 온라인 · 오프라인) 세그먼트 */
+.ms-modes{display:flex;gap:4px;margin:10px 12px 0;padding:3px;border-radius:14px;background:#e9f1f9;border:1px solid #dbe6f1}
+.ms-mode{flex:1 1 0;min-width:0;height:33px;border-radius:11px;display:inline-flex;align-items:center;justify-content:center;gap:3px;
+  font-size:11.5px;font-weight:900;letter-spacing:-.3px;color:#66788c;white-space:nowrap;background:transparent;padding:0 2px}
+.ms-mode .n{font-size:10px;font-weight:900;color:#2f7fe0}
+.ms-mode.on{background:#fff;color:#1d4f80;box-shadow:0 5px 12px -9px rgba(47,127,224,.8)}
+.ms-mode.on .n{color:#2f7fe0}
+.ms-mode:active{transform:scale(.97)}
 .ms-search{display:flex;align-items:center;gap:7px;margin:10px 12px 0;height:44px;padding:0 10px 0 12px;
   background:#fff;border:1.5px solid #d7e3f0;border-radius:14px}
 .ms-search:focus-within{border-color:#7fb4f2;box-shadow:0 0 0 3px rgba(59,130,246,.12)}
@@ -662,13 +670,16 @@ body[data-tab="home"] .hdr .h-title{color:var(--rose)}
 .ms-badge.got{background:#e6f8f0;color:#0b7a55;border:1px solid #b6ead5}
 .ms-act.shop{background:#2f7fe0;color:#fff;border-color:#2f7fe0}
 .ms-store{display:flex;align-items:flex-start;flex-wrap:wrap;gap:6px 8px;padding:10px 11px;border-top:1px dashed #e8edf3}
+/* v73 — 온라인 구매 안내 줄 (공식 홈페이지 상품 링크 · 스마트스토어) */
+.ms-buy{display:flex;align-items:flex-start;flex-wrap:wrap;gap:6px 8px;padding:10px 11px;border-top:1px dashed #e8edf3;
+  background:linear-gradient(180deg,#f7fbff,#ffffff)}
 .ms-store:first-of-type{border-top:0}
 .ms-store-tx{flex:1 1 140px;min-width:0}
 .ms-store-n{display:block;font-size:13.5px;font-weight:800;letter-spacing:-.25px;color:var(--ink);line-height:1.35;word-break:keep-all;overflow-wrap:anywhere}
 .ms-store-a{display:block;margin-top:3px;font-size:11.5px;font-weight:600;color:#6b7684;line-height:1.45;word-break:keep-all;overflow-wrap:anywhere}
 .ms-store-a.hint{color:#9a7a3c;font-weight:700}
 .ms-store-a.none{color:#a5aeb9}
-.ms-store-acts{flex:none;display:flex;align-items:center;gap:5px;margin-left:auto}
+.ms-store-acts{flex:none;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:5px;margin-left:auto}
 .ms-act{display:inline-flex;align-items:center;justify-content:center;height:29px;padding:0 9px;border-radius:10px;
   font-size:11px;font-weight:900;letter-spacing:-.3px;white-space:nowrap;text-decoration:none;line-height:1}
 .ms-act.copy{background:#eef4fb;color:#2f5f95;border:1px solid #d3e3f5}
