@@ -657,7 +657,10 @@ body[data-tab="home"] .hdr .h-title{color:var(--rose)}
 .ms-badge{display:inline-flex;align-items:center;gap:2px;font-size:10px;font-weight:900;letter-spacing:-.2px;border-radius:999px;padding:3px 7px;white-space:nowrap;line-height:1.15}
 .ms-badge.rel{background:#fff3d6;color:#8a5600;border:1px solid #f1d692}
 .ms-badge.new{background:#ffe9ee;color:#c2244e;border:1px solid #ffc9d6}
+.ms-badge.onl{background:#eef4ff;color:#2357a8;border:1px solid #c9ddff}
+.ms-badge.b8{background:#f0ecff;color:#5b35c2;border:1px solid #d9ccff}
 .ms-badge.got{background:#e6f8f0;color:#0b7a55;border:1px solid #b6ead5}
+.ms-act.shop{background:#2f7fe0;color:#fff;border-color:#2f7fe0}
 .ms-store{display:flex;align-items:flex-start;flex-wrap:wrap;gap:6px 8px;padding:10px 11px;border-top:1px dashed #e8edf3}
 .ms-store:first-of-type{border-top:0}
 .ms-store-tx{flex:1 1 140px;min-width:0}

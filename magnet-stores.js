@@ -1,13 +1,15 @@
-/* 「토끼와 흑곰」 — 🧲 에즈워즈(ASWAS) 지도 마그넷 오프라인 판매처 데이터 (v71)
-   출처: https://m.blog.naver.com/aswas777/222918696585 (UPDATE 2026.10.19)
-   7차 신상 8종(광주·군위·대구·대전·동해·영천·울진·통영) 포함.
-   제주는 공식 공지에 매장명만 있고 도로명 주소가 없어 hint(위치 힌트)만 둔다.
-   이 파일은 데이터만 담는다 — 화면은 app.js 의 🧲 마그넷 매장 탭(v71)이 그린다. */
+/* 「토끼와 흑곰」 — 🧲 에즈워즈(ASWAS) 지도 마그넷 출시 지역 · 오프라인 판매처 데이터 (v73)
+   출처:
+     · 공식 오프라인 공지: https://m.blog.naver.com/aswas777/222918696585 (UPDATE 2026.10.19)
+     · 공식 카탈로그: https://aswas.co.kr/c/korea_map_magnet (65상품 = 지도판·포스터 3 + 지역 마그넷 62)
+     · 텀블벅 1~8차 펀딩 (누적 66종 + 사이트 등록 당진 = 67종)
+   v73: 오프라인 매장이 없는 온라인 전용 17개 지역(지도 노출 13곳 포함) 추가!
+   제주는 공식 공지에 매장명만 있고 도로명 주소가 없어 hint(위치 힌트)만 둔다. */
 const MAGNET_STORES = {
- "title": "에즈워즈(ASWAS) 지도 마그넷 오프라인 판매처",
- "updated": "2026.10.19",
+ "title": "에즈워즈(ASWAS) 지도 마그넷 출시 지역 · 판매처",
+ "updated": "2026.12.22",
  "source": "https://m.blog.naver.com/aswas777/222918696585",
- "sourceNote": "에즈워즈 공식 공지(2026.10.19 업데이트) 기준 · 매장별 재고는 방문 전 전화 확인 권장",
+ "sourceNote": "에즈워즈 공식 공지(2026.10.19) + aswas.co.kr + 텀블벅 1~8차 기준 · 오프라인 미입점 17개 지역(온라인 전용) 포함",
  "batch7Note": "7차 신상 8종: 광주 · 군위 · 대구 · 대전 · 동해 · 영천 · 울진 · 통영",
  "areas": [
   "대구·경북",
@@ -325,6 +327,32 @@ const MAGNET_STORES = {
    ]
   },
   {
+   "key": "ulsan",
+   "name": "울산",
+   "area": "부산·경남",
+   "cityIds": [
+    "ulsan"
+   ],
+   "batch7": false,
+   "onlineOnly": true,
+   "batch": "5차",
+   "url": "https://aswas.co.kr/p/%EC%9A%B8%EC%82%B0-%EC%A7%80%EB%8F%84%EB%A7%88%EA%B7%B8%EB%84%B7",
+   "stores": []
+  },
+  {
+   "key": "changwon",
+   "name": "창원",
+   "area": "부산·경남",
+   "cityIds": [
+    "changwon"
+   ],
+   "batch7": false,
+   "onlineOnly": true,
+   "batch": "4차",
+   "url": "https://aswas.co.kr/p/%EC%B0%BD%EC%9B%90-%EC%A7%80%EB%8F%84%EB%A7%88%EA%B7%B8%EB%84%B7",
+   "stores": []
+  },
+  {
    "key": "sokcho",
    "name": "속초",
    "area": "강원",
@@ -522,7 +550,34 @@ const MAGNET_STORES = {
      "name": "강원도향토공예관",
      "addr": "강원특별자치도 춘천시 춘천로 19"
     }
-   ]
+   ],
+   "batch8": true
+  },
+  {
+   "key": "goseong_gw",
+   "name": "고성",
+   "area": "강원",
+   "cityIds": [
+    "goseong_gw"
+   ],
+   "batch7": false,
+   "onlineOnly": true,
+   "batch": "5차",
+   "url": "https://aswas.co.kr/p/%EA%B3%A0%EC%84%B1-%EC%A7%80%EB%8F%84%EB%A7%88%EA%B7%B8%EB%84%B7",
+   "stores": []
+  },
+  {
+   "key": "inje",
+   "name": "인제",
+   "area": "강원",
+   "cityIds": [
+    "inje"
+   ],
+   "batch7": false,
+   "onlineOnly": true,
+   "batch": "4차",
+   "url": "https://aswas.co.kr/p/%EC%9D%B8%EC%A0%9C-%EC%A7%80%EB%8F%84%EB%A7%88%EA%B7%B8%EB%84%B7",
+   "stores": []
   },
   {
    "key": "jeonju",
@@ -579,7 +634,8 @@ const MAGNET_STORES = {
      "name": "아토마켓 군산점",
      "addr": "전북특별자치도 군산시 구영6길 85"
     }
-   ]
+   ],
+   "batch8": true
   },
   {
    "key": "gwangju",
@@ -686,6 +742,69 @@ const MAGNET_STORES = {
      "addr": "전라남도 완도군 완도읍 장보고대로 262"
     }
    ]
+  },
+  {
+   "key": "mokpo",
+   "name": "목포",
+   "area": "전라·광주",
+   "cityIds": [
+    "mokpo"
+   ],
+   "batch7": false,
+   "onlineOnly": true,
+   "batch": "6차",
+   "url": "https://aswas.co.kr/p/%EB%AA%A9%ED%8F%AC-%EC%A7%80%EB%8F%84%EB%A7%88%EA%B7%B8%EB%84%B7",
+   "stores": []
+  },
+  {
+   "key": "boseong",
+   "name": "보성",
+   "area": "전라·광주",
+   "cityIds": [
+    "boseong"
+   ],
+   "batch7": false,
+   "batch8": true,
+   "onlineOnly": true,
+   "batch": "8차",
+   "url": "https://aswas.co.kr/p/admin-muq8msh0-item",
+   "stores": []
+  },
+  {
+   "key": "haenam",
+   "name": "해남",
+   "area": "전라·광주",
+   "cityIds": [
+    "haenam"
+   ],
+   "batch7": false,
+   "batch8": true,
+   "onlineOnly": true,
+   "batch": "8차",
+   "url": "https://tumblbug.com/mapmagnet8",
+   "stores": []
+  },
+  {
+   "key": "gochang",
+   "name": "고창",
+   "area": "전라·광주",
+   "cityIds": [],
+   "batch7": false,
+   "onlineOnly": true,
+   "batch": "6차",
+   "url": "https://aswas.co.kr/p/%EA%B3%A0%EC%B0%BD-%EC%A7%80%EB%8F%84%EB%A7%88%EA%B7%B8%EB%84%B7",
+   "stores": []
+  },
+  {
+   "key": "hwasun",
+   "name": "화순",
+   "area": "전라·광주",
+   "cityIds": [],
+   "batch7": false,
+   "onlineOnly": true,
+   "batch": "2차",
+   "url": "https://aswas.co.kr/p/%ED%99%94%EC%88%9C-%EC%A7%80%EB%8F%84%EB%A7%88%EA%B7%B8%EB%84%B7",
+   "stores": []
   },
   {
    "key": "daejeon",
@@ -811,6 +930,58 @@ const MAGNET_STORES = {
    ]
   },
   {
+   "key": "cheongju",
+   "name": "청주",
+   "area": "충청·대전",
+   "cityIds": [
+    "cheongju"
+   ],
+   "batch7": false,
+   "batch8": true,
+   "onlineOnly": true,
+   "batch": "8차",
+   "url": "https://aswas.co.kr/p/%EC%B2%AD%EC%A3%BC-%EC%A7%80%EB%8F%84%EB%A7%88%EA%B7%B8%EB%84%B7",
+   "stores": []
+  },
+  {
+   "key": "buyeo",
+   "name": "부여",
+   "area": "충청·대전",
+   "cityIds": [
+    "buyeo"
+   ],
+   "batch7": false,
+   "batch8": true,
+   "onlineOnly": true,
+   "batch": "8차",
+   "url": "https://tumblbug.com/mapmagnet8",
+   "stores": []
+  },
+  {
+   "key": "dangjin",
+   "name": "당진",
+   "area": "충청·대전",
+   "cityIds": [
+    "dangjin"
+   ],
+   "batch7": false,
+   "onlineOnly": true,
+   "batch": "사이트",
+   "url": "https://aswas.co.kr/p/admin-mw1qwa0m-item",
+   "stores": []
+  },
+  {
+   "key": "hongseong",
+   "name": "홍성",
+   "area": "충청·대전",
+   "cityIds": [],
+   "batch7": false,
+   "onlineOnly": true,
+   "batch": "6차",
+   "url": "https://aswas.co.kr/p/%ED%99%8D%EC%84%B1-%EC%A7%80%EB%8F%84%EB%A7%88%EA%B7%B8%EB%84%B7",
+   "stores": []
+  },
+  {
    "key": "seoul",
    "name": "서울",
    "area": "수도권",
@@ -929,7 +1100,8 @@ const MAGNET_STORES = {
      "name": "씽씽스튜디오",
      "addr": "경기도 여주시 청심로132번길 7 103호"
     }
-   ]
+   ],
+   "batch8": true
   },
   {
    "key": "pocheon",
@@ -944,7 +1116,58 @@ const MAGNET_STORES = {
      "name": "지오샵",
      "addr": "경기도 포천시 영북면 비둘기낭길 161"
     }
-   ]
+   ],
+   "batch8": true
+  },
+  {
+   "key": "gapyeong",
+   "name": "가평",
+   "area": "수도권",
+   "cityIds": [
+    "gapyeong"
+   ],
+   "batch7": false,
+   "onlineOnly": true,
+   "batch": "5차",
+   "url": "https://aswas.co.kr/p/%EA%B0%80%ED%8F%89-%EC%A7%80%EB%8F%84%EB%A7%88%EA%B7%B8%EB%84%B7",
+   "stores": []
+  },
+  {
+   "key": "paju",
+   "name": "파주",
+   "area": "수도권",
+   "cityIds": [
+    "paju"
+   ],
+   "batch7": false,
+   "onlineOnly": true,
+   "batch": "6차",
+   "url": "https://aswas.co.kr/p/%ED%8C%8C%EC%A3%BC-%EC%A7%80%EB%8F%84%EB%A7%88%EA%B7%B8%EB%84%B7",
+   "stores": []
+  },
+  {
+   "key": "hwaseong",
+   "name": "화성",
+   "area": "수도권",
+   "cityIds": [
+    "hwaseong"
+   ],
+   "batch7": false,
+   "onlineOnly": true,
+   "batch": "5차",
+   "url": "https://aswas.co.kr/p/%ED%99%94%EC%84%B1-%EC%A7%80%EB%8F%84%EB%A7%88%EA%B7%B8%EB%84%B7",
+   "stores": []
+  },
+  {
+   "key": "gimpo",
+   "name": "김포",
+   "area": "수도권",
+   "cityIds": [],
+   "batch7": false,
+   "onlineOnly": true,
+   "batch": "3차",
+   "url": "https://aswas.co.kr/p/%EA%B9%80%ED%8F%AC-%EC%A7%80%EB%8F%84%EB%A7%88%EA%B7%B8%EB%84%B7",
+   "stores": []
   },
   {
    "key": "jeju",
@@ -1079,8 +1302,7 @@ const MAGNET_STORES = {
     }
    ]
   }
- ]
+ ],
+ "onlineUrl": "https://smartstore.naver.com/aswas",
+ "batch8Note": "8차 신상 8종: 군산 · 보성 · 부여 · 여주 · 청주 · 춘천 · 포천 · 해남"
 };
-
-/* 전역 노출 (classic script) */
-window.MAGNET_STORES = MAGNET_STORES;
