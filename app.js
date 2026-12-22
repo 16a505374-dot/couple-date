@@ -7010,10 +7010,38 @@
       return Number(a.id) - Number(b.id);
     });
   }
+  /* 🗓️ 기간 약속 (v72) — plan_date(시작일) ~ end_date(종료일).
+     end_date 가 비었거나 시작일과 같거나 거꾸로면 예전처럼 '하루' 약속으로 안전하게 읽는다.
+     기존 단일 날짜 약속(end_date 없음/'')과 100% 호환. */
+  var PLAN_RANGE_MAX = 366;   /* 한 약속의 기간은 최대 1년 */
+  function planRange(p) {
+    var s = String((p && p.plan_date) || '');
+    var e = String((p && p.end_date) || '');
+    if (!isYMD(s)) return { start: s, end: s, days: 1, ranged: false };
+    if (!isYMD(e) || e <= s) return { start: s, end: s, days: 1, ranged: false };
+    var n = dayDiff(s, e);
+    if (n == null || n < 1) return { start: s, end: s, days: 1, ranged: false };
+    if (n >= PLAN_RANGE_MAX) e = addDays(s, PLAN_RANGE_MAX - 1);
+    return { start: s, end: e, days: dayDiff(s, e) + 1, ranged: true };
+  }
+  function planCovers(p, ds) {
+    if (!ds) return false;
+    var r = planRange(p);
+    if (!isYMD(r.start)) return false;
+    return r.start <= ds && ds <= r.end;
+  }
+  /* 약속이 걸친 모든 날(기간 약속은 시작~종료 사이 모든 날)을 한 번씩 훑는다 */
+  function planForEachDay(p, fn) {
+    var r = planRange(p);
+    if (!isYMD(r.start)) return;
+    if (!r.ranged) { fn(r.start); return; }
+    var cur = r.start;
+    for (var i = 0; i < r.days; i++) { fn(cur); cur = addDays(cur, 1); }
+  }
   function planColorOfDay(ds) {
     var rows = S.plans || [];
     for (var i = 0; i < rows.length; i++) {
-      if (String(rows[i].plan_date || '') === ds) return planColorKey(rows[i]);
+      if (planCovers(rows[i], ds)) return planColorKey(rows[i]);
     }
     return '';
   }
@@ -7024,7 +7052,31 @@
   }
   function planDaysMap() {
     var m = {};
-    (S.plans || []).forEach(function (p) { if (p.plan_date) m[p.plan_date] = (m[p.plan_date] || 0) + 1; });
+    (S.plans || []).forEach(function (p) { planForEachDay(p, function (ds) { m[ds] = (m[ds] || 0) + 1; }); });
+    return m;
+  }
+  /* v72 — 기간 약속이 덮는 날마다 그날을 덮는 첫 기간 약속의 id·색. 달력에 같은 색 띠(pl-bar)를
+     이어 그리는 데 쓴다. 기간 약속이 아닌 하루 약속은 예전처럼 점(•)으로 표시한다. */
+  function planRangeLeads() {
+    var lead = {};
+    (S.plans || []).forEach(function (p) {
+      var r = planRange(p);
+      if (!r.ranged) return;
+      for (var i = 0; i < r.days; i++) {
+        var ds = addDays(r.start, i);
+        if (!lead[ds]) lead[ds] = { id: p.id, color: planColorKey(p) };
+      }
+    });
+    return lead;
+  }
+  /* v72 — 하루짜리(기간 아님) 약속 수 — 달력 점(•) 표시용 */
+  function planSingleDaysMap() {
+    var m = {};
+    (S.plans || []).forEach(function (p) {
+      if (planRange(p).ranged) return;
+      var ds = String(p.plan_date || '');
+      if (isYMD(ds)) m[ds] = (m[ds] || 0) + 1;
+    });
     return m;
   }
   function diaryDaysMap() {
@@ -7052,7 +7104,7 @@
       rec[side] = true;
     }
     (S.diaries || []).forEach(function (d) { diaryForEachDay(d, function (ds) { add(ds, d.sender); }); });
-    (S.plans || []).forEach(function (p) { add(p.plan_date, p.sender); });
+    (S.plans || []).forEach(function (p) { planForEachDay(p, function (ds) { add(ds, p.sender); }); });
     return m;
   }
   function authSides(rec) {
@@ -7101,6 +7153,7 @@
     var daysInMonth = new Date(y, mo + 1, 0).getDate();
     var prevDays = new Date(y, mo, 0).getDate();
     var pm = planDaysMap(), dm = diaryDaysMap(), am = authDaysMap(), rgm = diaryRangeDaysMap();
+    var plLead = planRangeLeads(), psm = planSingleDaysMap();
     var today = todayStr();
     var cells = [];
     var i, d;
@@ -7124,6 +7177,18 @@
         var nextOn = col < 6 && ci + 1 < cells.length && !cells[ci + 1].out && !!rgm[ymd(cells[ci + 1].d)];
         cls += ' dy-rng' + (prevOn ? ' rng-l' : '') + (nextOn ? ' rng-r' : '');
       }
+      /* v72 — 기간 약속 연속 띠: 이 칸을 덮는 첫 기간 약속이 있고, 같은 주줄의 앞/뒤 칸을
+         같은 약속이 덮으면 띠를 이어 준다. 줄이 바뀌면 거기서 둥근 끝으로 끊는다. */
+      var pLead = !c.out ? plLead[key] : null;
+      var pConnL = false, pConnR = false;
+      if (pLead) {
+        var pcol = ci % 7;
+        var pPrev = pcol > 0 && !cells[ci - 1].out ? plLead[ymd(cells[ci - 1].d)] : null;
+        var pNext = pcol < 6 && ci + 1 < cells.length && !cells[ci + 1].out ? plLead[ymd(cells[ci + 1].d)] : null;
+        pConnL = !!pPrev && String(pPrev.id) === String(pLead.id);
+        pConnR = !!pNext && String(pNext.id) === String(pLead.id);
+        cls += ' pl-rng' + (pConnL ? ' pl-l' : '') + (pConnR ? ' pl-r' : '');
+      }
       var sides = authSides(am[key]);
       if (sides.length) cls += ' has-auth';
       var cell = el('button', cls);
@@ -7143,14 +7208,23 @@
         cell.appendChild(el('span', 'dy-num', String(c.d.getDate())));
       }
       if (hol) cell.appendChild(el('span', 'dy-hol', hol.short));
-      if (pm[key] || dm[key]) {
+      if (pm[key]) {
+        var pc = PLAN_COLORS[planColorOfDay(key) || 'pink'];
+        cell.style.setProperty('--pl-soft', pc.soft);
+      }
+      /* v72 — 기간 약속이 덮는 날은 선택한 색상 태그 그대로 아래쪽에 연속 띠를 그린다 */
+      if (pLead) {
+        var pbar = el('span', 'pl-bar' + (pConnL ? ' pl-l' : '') + (pConnR ? ' pl-r' : ''));
+        pbar.setAttribute('aria-hidden', 'true');
+        pbar.style.background = PLAN_COLORS[pLead.color || 'pink'].hex;
+        cell.appendChild(pbar);
+      }
+      if (psm[key] || dm[key]) {
         var bw = el('span', 'mini-badges');
-        if (pm[key]) {
+        if (psm[key]) {
           var dot = el('i', 'pl');
           var pk = planColorOfDay(key);
-          var pc = PLAN_COLORS[pk || 'pink'];
-          dot.style.background = pc.hex;
-          cell.style.setProperty('--pl-soft', pc.soft);
+          dot.style.background = PLAN_COLORS[pk || 'pink'].hex;
           bw.appendChild(dot);
         }
         if (dm[key]) bw.appendChild(el('i', 'di'));
@@ -7192,8 +7266,12 @@
       host.appendChild(quick);
     }
   }
-  function planDdayLabel(ds) {
-    var n = dayDiff(todayStr(), ds);
+  /* D-day 배지 — 기간 약속이 오늘을 끼고 있으면 「진행 중」 (v72) */
+  function planDdayLabel(p) {
+    var rg = (typeof p === 'string') ? { start: p, end: p, ranged: false } : planRange(p);
+    var today = todayStr();
+    if (rg.ranged && rg.start <= today && today <= rg.end) return '진행 중';
+    var n = dayDiff(today, rg.start);
     if (n == null) return '';
     if (n === 0) return '오늘';
     if (n === 1) return '내일';
@@ -7219,10 +7297,15 @@
       });
       host.appendChild(back);
       /* v51 — 같은 날이면 시간순(종일·미정은 뒤) */
-      rows = planSortRows((S.plans || []).filter(function (p) { return String(p.plan_date || '') === S.dyDate; }));
+      /* v72 — 그날 하루 약속 + 그날을 덮는 기간 약속 모두 */
+      rows = planSortRows((S.plans || []).filter(function (p) { return planCovers(p, S.dyDate); }));
     } else {
       if (head) head.textContent = '🗓️ 다가오는 약속';
-      rows = planSortRows((S.plans || []).filter(function (p) { return p.plan_date && p.plan_date >= today; }));
+      /* v72 — 오늘 이후 시작하는 약속 + 오늘이 기간 안에 있는 진행 중 약속 */
+      rows = planSortRows((S.plans || []).filter(function (p) {
+        var rg = planRange(p);
+        return isYMD(rg.start) && rg.end >= today;
+      }));
     }
     if (!rows.length) {
       host.appendChild(el('div', 'empty', S.dyDate
@@ -7248,9 +7331,21 @@
     top.appendChild(el('span', 'pc-author', nickLine(p.sender)));
     top.appendChild(el('b', 'pc-title', p.title || '약속'));
     if (ck !== 'pink') top.appendChild(el('span', 'pc-tag', col.name));
-    var lbl = planDdayLabel(p.plan_date);
-    if (lbl) top.appendChild(el('span', 'pc-dd' + (lbl === '오늘' ? ' today' : ''), lbl));
+    var lbl = planDdayLabel(p);
+    if (lbl) top.appendChild(el('span', 'pc-dd' + ((lbl === '오늘' || lbl === '진행 중') ? ' today' : ''), lbl));
     body.appendChild(top);
+    /* 🗓️ 기간 약속이면 시작~종료 배지 한 줄 (v72) — 날짜를 골라 본 목록이면 몇 일째인지도 */
+    var rgP = planRange(p);
+    if (rgP.ranged) {
+      var rtxt = diaryRangeShort(rgP.start, rgP.end) + ' · ' + rgP.days + '일간';
+      if (S.dyDate && S.dyDate >= rgP.start && S.dyDate <= rgP.end) {
+        rtxt += ' · ' + (dayDiff(rgP.start, S.dyDate) + 1) + '일째';
+      }
+      var prng = el('div', 'pc-range');
+      prng.appendChild(el('span', 'pc-range-ic', '🗓️'));
+      prng.appendChild(el('span', 'pc-range-txt', rtxt));
+      body.appendChild(prng);
+    }
     /* ⏰ 시간이 적힌 약속만 한 줄 (v51) */
     var tm = planTimeText(p.plan_time);
     if (tm) body.appendChild(el('div', 'pc-time', '⏰ ' + tm));
@@ -7311,19 +7406,89 @@
     fWho.appendChild(whoChips(sender, function (s) { sender = s; }));
     wrap.appendChild(fWho);
 
+    /* 🗓️ 날짜 (v72) — 시작일 ~ 종료일. 종료일을 비우거나 시작일과 같게 두면
+       예전처럼 하루 약속(plan_date 하나)으로 저장된다. */
     var f1 = el('div', 'f');
-    f1.appendChild(el('label', null, '날짜'));
+    f1.appendChild(el('label', null, '날짜 — 기간으로도 고를 수 있어요'));
+    var pInit = planRange(p || {});
+    var fDateRow = el('div', 'f-date-row');
+    var cS = el('div', 'fd-cell');
+    cS.appendChild(el('span', 'fd-lb', '시작일'));
     var inDate = document.createElement('input');
     inDate.type = 'date';
+    inDate.setAttribute('aria-label', '시작일');
     inDate.value = (p && p.plan_date) || presetDate || S.dyDate || todayStr();
-    f1.appendChild(inDate);
+    cS.appendChild(inDate);
+    fDateRow.appendChild(cS);
+    fDateRow.appendChild(el('span', 'fd-tilde', '~'));
+    var cE = el('div', 'fd-cell');
+    cE.appendChild(el('span', 'fd-lb', '종료일 (선택)'));
+    var inEnd = document.createElement('input');
+    inEnd.type = 'date';
+    inEnd.setAttribute('aria-label', '종료일 (선택)');
+    inEnd.value = pInit.ranged ? pInit.end : '';
+    cE.appendChild(inEnd);
+    fDateRow.appendChild(cE);
+    f1.appendChild(fDateRow);
+    /* 고른 기간을 한 줄로 미리 보여 준다 — 「12월 10일(목) ~ 15일(화) · 6일간」 */
+    var fSum = el('div', 'f-date-sum');
+    var fSumTxt = el('span', 'fds-txt');
+    var fSumClr = el('button', 'fds-clear', '하루로');
+    fSumClr.type = 'button';
+    fSumClr.setAttribute('aria-label', '종료일 비우기 (하루만)');
+    fSum.appendChild(fSumTxt);
+    fSum.appendChild(fSumClr);
+    f1.appendChild(fSum);
+    function readPlanRange() {
+      var s = inDate.value || '';
+      var e = inEnd.value || '';
+      if (s && e && e < s) return { start: s, end: e, bad: true, days: 0, ranged: true };
+      var useE = (s && e && e > s) ? e : '';
+      var days = useE ? (dayDiff(s, useE) + 1) : 1;
+      return { start: s, end: useE, bad: false, days: days, ranged: !!useE };
+    }
+    function paintPlanRange() {
+      var r = readPlanRange();
+      fSum.classList.toggle('bad', !!r.bad);
+      if (r.bad) {
+        fSumTxt.textContent = '⚠️ 종료일이 시작일보다 빨라요';
+        fSumClr.hidden = true;
+        return;
+      }
+      if (!r.start) { fSumTxt.textContent = '📅 시작일을 골라 주세요'; fSumClr.hidden = true; return; }
+      if (r.ranged) {
+        fSumTxt.textContent = '🗓️ ' + diaryRangeShort(r.start, r.end) + ' · ' + r.days + '일간';
+        fSumClr.hidden = false;
+      } else {
+        fSumTxt.textContent = '📅 ' + diaryDateLabel(r.start) + ' · 하루';
+        fSumClr.hidden = true;
+      }
+    }
+    inDate.addEventListener('input', paintPlanRange);
+    inDate.addEventListener('change', paintPlanRange);
+    inEnd.addEventListener('input', paintPlanRange);
+    inEnd.addEventListener('change', paintPlanRange);
+    fSumClr.addEventListener('click', function () { inEnd.value = ''; paintPlanRange(); });
+    paintPlanRange();
     var quick = el('div');
     quick.style.cssText = 'display:flex;gap:6px;margin-top:6px';
     [['오늘', 0], ['내일', 1], ['다음 주', 7]].forEach(function (pair) {
       var b = el('button', 'btn-ghost', pair[0]);
       b.type = 'button';
       b.style.cssText = 'padding:8px;font-size:12.5px;flex:1';
-      b.addEventListener('click', function () { inDate.value = addDays(todayStr(), pair[1]); });
+      b.addEventListener('click', function () {
+        var ns = addDays(todayStr(), pair[1]);
+        var cur = readPlanRange();
+        if (cur.ranged && !cur.bad && isYMD(inDate.value) && isYMD(inEnd.value)) {
+          /* 기간을 고른 상태면 기간 길이를 그대로 두고 통째로 옮긴다 */
+          var delta = dayDiff(inDate.value, ns);
+          inDate.value = ns;
+          if (delta != null) inEnd.value = addDays(inEnd.value, delta);
+        } else {
+          inDate.value = ns;
+        }
+        paintPlanRange();
+      });
       quick.appendChild(b);
     });
     f1.appendChild(quick);
@@ -7439,11 +7604,15 @@
     save.type = 'button';
     save.addEventListener('click', async function () {
       var title = (inTitle.value || '').trim();
-      if (!inDate.value) { toast('날짜를 골라 주세요'); return; }
+      var rng = readPlanRange();
+      if (!rng.start) { toast('시작일을 골라 주세요'); return; }
+      if (rng.bad) { toast('종료일은 시작일보다 뒤여야 해요'); inEnd.focus(); return; }
+      if (rng.days > PLAN_RANGE_MAX) { toast('기간은 최대 1년까지 고를 수 있어요'); inEnd.focus(); return; }
       if (!title) { toast('무슨 약속인지 적어 주세요'); inTitle.focus(); return; }
       save.disabled = true;
       var row = {
-        plan_date: inDate.value,
+        plan_date: rng.start,
+        end_date: rng.ranged ? rng.end : '',      /* '' = 하루만 (단일 날짜) */
         plan_time: planTimeKey(inTime.value),   /* '' = 종일·미정 (v51) */
         title: title,
         place: (inPlace.value || '').trim(),
@@ -7471,19 +7640,27 @@
         if (p) r = await sb.from('couple_plans').update(row).eq('id', p.id);
         else r = await sb.from('couple_plans').insert(row);
       }
+      if (r.error && /end_date/i.test(r.error.message || '')) {
+        /* end_date 컬럼이 아직 없는 옛 DB 에서도 약속은 저장되게 (v70 일기 end_date 와 같은 방식) */
+        delete row.end_date;
+        if (p) r = await sb.from('couple_plans').update(row).eq('id', p.id);
+        else r = await sb.from('couple_plans').insert(row);
+      }
       save.disabled = false;
       if (r.error) { toast('저장 실패: ' + r.error.message); return; }
       closeSheet();
-      toast(p ? '✏️ 약속을 고쳤어요' : '🗓️ 약속을 잡았어요');
-      S.dyDate = row.plan_date;
+      toast(p ? '✏️ 약속을 고쳤어요' : (rng.ranged ? '🗓️ ' + rng.days + '일간의 약속을 잡았어요' : '🗓️ 약속을 잡았어요'));
+      var pEnd = row.end_date || row.plan_date;
+      if (!(S.dyDate && S.dyDate >= row.plan_date && S.dyDate <= pEnd)) S.dyDate = row.plan_date;
       renderPlanCalendar();
+      renderPlanList();
       renderDiary();          /* v70 — 날짜 선택에 따라 교환일기도 같은 날짜로 걸러 보여 준다 */
       await reloadPlans();
       if (opts.afterSave) { try { opts.afterSave(); } catch (e) {} }
     });
     acts.appendChild(cancel); acts.appendChild(save);
     wrap.appendChild(acts);
-    wrap.appendChild(el('p', 'dg-note', '시간을 비워 두면 종일·미정으로 잡히고, 같은 날 약속은 시간순으로 정리돼요. 잡아 둔 약속은 둘 다 보고 고칠 수 있어요.'));
+    wrap.appendChild(el('p', 'dg-note', '종료일을 고르면 시작일부터 그날까지 달력에 같은 색 띠로 이어 보여요. 비워 두면 하루만 잡혀요. 시간을 비워 두면 종일·미정으로 잡히고, 같은 날 약속은 시간순으로 정리돼요. 잡아 둔 약속은 둘 다 보고 고칠 수 있어요.'));
 
     body.appendChild(wrap);
     openSheet();

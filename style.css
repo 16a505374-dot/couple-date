@@ -2272,3 +2272,35 @@ body.kb-open .spell-chip{margin-bottom:5px}
 .dsb-txt{font-size:11.5px;font-weight:900;letter-spacing:-.3px;color:#6d28d9;background:#f1e9ff;
   border:1px solid #ddccff;border-radius:999px;padding:6px 11px;max-width:100%}
 .diary-selbar .plan-reset{margin-bottom:0;color:#6d28d9;background:#f6f1ff;border-color:#ddccff}
+
+/* ══════════════ v72 · 🗓️ 약속/일정 기간 선택 & 달력 연속 띠 ══════════════ */
+
+/* ── 📅 달력 — 기간 약속 연속 띠 (10일~15일이 약속 색상 태그 색으로 이어짐) ──
+   · .dy-cell.pl-rng : 기간 약속이 덮는 날 (아래쪽에 색 띠 .pl-bar)
+   · .pl-bar.pl-l/.pl-r : 같은 주줄의 앞/뒤 칸을 같은 약속이 덮으면 3px 틈까지 이어 칠한다.
+   · 주가 바뀌는 자리(일→토·월→일)·약속의 시작과 끝은 둥근 끝으로 끊는다.
+   · 기간 일기(.dy-rng 연보라 배경)와 겹쳐도 색 띠는 그대로 보인다. */
+.dy-cell.pl-rng .mini-badges{bottom:11px}
+.dy-cell .pl-bar{position:absolute;left:1px;right:1px;bottom:4px;height:4px;border-radius:3px;
+  pointer-events:none;z-index:2;box-shadow:0 0 0 .5px rgba(255,255,255,.65)}
+.dy-cell .pl-bar.pl-l{left:-3px;border-top-left-radius:0;border-bottom-left-radius:0}
+.dy-cell .pl-bar.pl-r{right:-3px;border-top-right-radius:0;border-bottom-right-radius:0}
+.dy-cal-foot i.rp{width:11px;height:5px;border-radius:3px;background:#ef4b78}
+
+/* ── 🗂️ 약속 카드 — 기간 배지 · 진행 중 ── */
+.plan-card .pc-range{display:flex;width:fit-content;max-width:100%;align-items:center;gap:5px;
+  margin:4px 0 0;padding:3px 9px;border-radius:999px;background:var(--pc-soft,#ffe9ef);
+  border:1px solid rgba(0,0,0,.05);font-size:11px;font-weight:900;letter-spacing:-.3px;color:var(--pc-dark,#b8164a);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.plan-card .pc-range-ic{font-size:11.5px;line-height:1;flex:none}
+.plan-card .pc-range-txt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.plan-card .pc-range + .pc-time,
+.plan-card .pc-range + .pc-place,
+.plan-card .pc-range + .pc-memo{margin-top:3px}
+@media (max-width:360px){
+  /* 320px 좁은 폰 — 범례 5개가 한 줄에 들어가게 조인다 */
+  .dy-cal-foot{gap:8px;font-size:10px}
+  .dy-cal-foot .dy-auth-legend{font-size:9.5px}
+  .dy-cal-foot i.rp{width:10px}
+  .plan-card .pc-range{font-size:10px;padding:3px 7px;gap:4px}
+}

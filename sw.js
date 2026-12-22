@@ -1,7 +1,7 @@
 /* 우리 둘이 데이트 — 서비스워커
    같은 출처(GitHub Pages) 자원은 항상 네트워크 우선 → 새 버전이 바로 반영되고,
    오프라인일 때만 캐시를 쓴다. Supabase·CDN 등 외부 요청은 그대로 통과시킨다. */
-var CACHE = 'couple-date-v71';
+var CACHE = 'couple-date-v72';
 /* 홈 화면 아이콘 숫자 배지(v55) — 서비스워커에는 localStorage 가 없으므로
    안 읽은 개수 카운터를 Cache Storage 에 적어 둔다. 앱(app.js)도 같은 캐시를
    읽고 써서, 앱을 열었을 때 실제 안 읽은 개수로 숫자를 맞춘다. */
