@@ -3823,6 +3823,7 @@
   function renderMap() {
     if (!window.KOREA_MAP) return;
     buildMap();
+    msPaintMapReleased();          /* v71 — 에즈워즈 출시 마그넷 지역 강조 */
     var visitedIds = {};
     S.mapRows.forEach(function (r) { if (r.visited) visitedIds[r.city_id] = r; });
 
@@ -3871,6 +3872,298 @@
     mapApply();
     renderSlot();
     renderHome();
+    /* v71 — 오프라인 매장 탭을 보고 있는 중에 방문 도시가 바뀌면 「수집 완료」 배지도 다시 */
+    if (MS.built && MS.sub === 'stores') msRenderList();
+  }
+
+  /* ══════════════ 🧲 에즈워즈 지도 마그넷 오프라인 매장 (v71) ══════════════
+     · 여행 탭 안 서브탭: 🗺️ 자석 지도 ↔ 🧲 오프라인 매장
+     · 자석 지도에서는 에즈워즈가 지금까지 출시한 지도 마그넷 지역(공식 오프라인 판매처
+       47개 지역 중 지도에 있는 43개 도시)을 앰버 핀으로 강조하고 범례 칩으로 켜고 끈다
+     · 오프라인 매장 탭: 권역 필터(전체 + 7개 권역) · 도시/매장명 실시간 검색 ·
+       매장별 [주소 복사] · [네이버지도] · 이미 지도에서 모은 도시는 「✅ 수집 완료」 배지
+     · 데이터: magnet-stores.js 의 MAGNET_STORES (에즈워즈 공식 공지 2026.10.19) */
+  var MS = { sub: 'map', area: '전체', q: '', rel: true, built: false };
+
+  function magnetBook() { return window.MAGNET_STORES || null; }
+  function msNorm(s) { return String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ''); }
+  function msStoreCount(data) {
+    var n = 0;
+    (data.regions || []).forEach(function (r) { n += r.stores.length; });
+    return n;
+  }
+  function msAreaChips(data) {
+    var out = [{ key: '전체', label: '전체', n: msStoreCount(data) }];
+    (data.areas || []).forEach(function (a) {
+      var n = 0, c = 0;
+      data.regions.forEach(function (r) { if (r.area === a) { n += r.stores.length; c++; } });
+      out.push({ key: a, label: a, n: n, regions: c });
+    });
+    return out;
+  }
+  /* 검색어(q)와 권역(area)으로 매장을 추린다.
+     도시·권역 이름이 걸리면 그 지역 매장을 전부, 아니면 매장명·주소·힌트에서 걸린 것만 */
+  function msFilterRegions(q, area) {
+    var data = magnetBook();
+    if (!data) return [];
+    var nq = msNorm(q);
+    var out = [];
+    data.regions.forEach(function (r) {
+      if (area && area !== '전체' && r.area !== area) return;
+      var regionHit = !nq || msNorm(r.name).indexOf(nq) >= 0 || msNorm(r.area).indexOf(nq) >= 0;
+      var stores = regionHit ? r.stores.slice() : r.stores.filter(function (s) {
+        return msNorm(s.name + ' ' + (s.addr || '') + ' ' + (s.hint || '')).indexOf(nq) >= 0;
+      });
+      if (stores.length) out.push({ region: r, stores: stores });
+    });
+    return out;
+  }
+  function msRegionsForCity(cityId) {
+    var data = magnetBook();
+    if (!data || !cityId) return [];
+    return data.regions.filter(function (r) { return (r.cityIds || []).indexOf(cityId) >= 0; });
+  }
+  /* 지도(KOREA_MAP 도시 id)에 표시할 출시 마그넷 도시 — 43곳 */
+  function msReleasedCityIds() {
+    var data = magnetBook();
+    var on = {};
+    if (!data) return on;
+    data.regions.forEach(function (r) {
+      (r.cityIds || []).forEach(function (id) { on[id] = r; });
+    });
+    return on;
+  }
+  /* 이 지역이 우리 지도에서 이미 「수집 완료」인지 — couple_map 방문 도시와 맞춘다 */
+  function msVisitedFor(r) {
+    var ids = r.cityIds || [];
+    for (var i = 0; i < ids.length; i++) {
+      var row = mapRowOf(ids[i]);
+      if (row && row.visited) return true;
+    }
+    return false;
+  }
+  function msNaverUrl(r, s) {
+    /* 주소가 있으면 「매장명 + 도로명 주소」로, 없으면(제주·작은별) 「지역명 + 매장명」으로 검색 */
+    var q = s.addr ? (s.name + ' ' + s.addr) : (r.name + ' ' + s.name);
+    return 'https://map.naver.com/p/search/' + encodeURIComponent(q);
+  }
+  function msCopyFallback(txt) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = txt;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed'; ta.style.left = '-9999px'; ta.style.top = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return !!ok;
+    } catch (e) { return false; }
+  }
+  function msCopyText(txt) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+        return navigator.clipboard.writeText(txt).then(function () { return true; }, function () { return msCopyFallback(txt); });
+      }
+    } catch (e) {}
+    return Promise.resolve(msCopyFallback(txt));
+  }
+  /* 지도 위 출시 마그넷 강조 — #v-map.rel-on + 도시 .released */
+  function msPaintMapReleased() {
+    var data = magnetBook();
+    if (!data) return;
+    var rel = msReleasedCityIds();
+    var view = $('#v-map');
+    if (view) view.classList.toggle('rel-on', !!MS.rel);
+    Array.prototype.forEach.call(document.querySelectorAll('#koreaSvg .city'), function (g) {
+      g.classList.toggle('released', !!rel[g.getAttribute('data-id')]);
+    });
+    var tog = $('#mapRelToggle');
+    if (tog) {
+      tog.classList.toggle('on', !!MS.rel);
+      tog.setAttribute('aria-pressed', MS.rel ? 'true' : 'false');
+    }
+  }
+  function msBuildChips() {
+    var data = magnetBook();
+    var box = $('#msChips');
+    if (!data || !box) return;
+    box.textContent = '';
+    msAreaChips(data).forEach(function (c) {
+      var b = el('button', 'ms-chip' + (c.key === MS.area ? ' on' : ''));
+      b.type = 'button';
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', c.key === MS.area ? 'true' : 'false');
+      b.setAttribute('data-area', c.key);
+      b.appendChild(document.createTextNode(c.label));
+      b.appendChild(el('span', 'n', String(c.n)));
+      b.addEventListener('click', function () {
+        MS.area = c.key;
+        Array.prototype.forEach.call(box.querySelectorAll('.ms-chip'), function (x) {
+          var on = x.getAttribute('data-area') === MS.area;
+          x.classList.toggle('on', on);
+          x.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        msRenderList();
+      });
+      box.appendChild(b);
+    });
+  }
+  function msRenderList() {
+    var data = magnetBook();
+    var list = $('#msList');
+    if (!data || !list) return;
+    var rows = msFilterRegions(MS.q, MS.area);
+    var total = 0;
+    rows.forEach(function (x) { total += x.stores.length; });
+
+    var cnt = $('#msCount');
+    if (cnt) {
+      cnt.textContent = '';
+      var q = String(MS.q || '').trim();
+      var scope = MS.area === '전체' ? '전체' : MS.area;
+      if (q) {
+        cnt.appendChild(document.createTextNode('🔍 '));
+        cnt.appendChild(el('b', null, '‘' + q + '’'));
+        cnt.appendChild(document.createTextNode(' 검색 결과 ' + total + '곳 · ' + rows.length + '개 지역' + (MS.area === '전체' ? '' : ' (' + scope + ')')));
+      } else {
+        cnt.appendChild(document.createTextNode('📍 '));
+        cnt.appendChild(el('b', null, scope));
+        cnt.appendChild(document.createTextNode(' ' + total + '곳 · ' + rows.length + '개 지역'));
+      }
+    }
+
+    list.textContent = '';
+    if (!rows.length) {
+      list.appendChild(el('div', 'ms-empty', '😢 찾는 매장이 없어요\n도시 이름(예: 안동)이나 매장 이름(예: 하회)을 다르게 입력해 보세요'));
+      return;
+    }
+
+    rows.forEach(function (x) {
+      var r = x.region;
+      var sec = el('section', 'ms-city');
+      sec.setAttribute('data-region', r.key);
+      var head = el('div', 'ms-city-h');
+      head.appendChild(el('b', 'ms-city-n', r.name));
+      head.appendChild(el('span', 'ms-badge rel', '🧲 출시'));
+      if (r.batch7) head.appendChild(el('span', 'ms-badge new', '🆕 7차 신상'));
+      if (msVisitedFor(r)) head.appendChild(el('span', 'ms-badge got', '✅ 수집 완료'));
+      head.appendChild(el('span', 'ms-city-c', x.stores.length + '곳'));
+      sec.appendChild(head);
+
+      x.stores.forEach(function (s) {
+        var row = el('article', 'ms-store');
+        var tx = el('div', 'ms-store-tx');
+        tx.appendChild(el('b', 'ms-store-n', s.name));
+        if (s.addr) tx.appendChild(el('span', 'ms-store-a', s.addr));
+        else if (s.hint) tx.appendChild(el('span', 'ms-store-a hint', '위치 힌트: ' + s.hint + ' · 도로명 주소는 공식 공지에 미표기'));
+        else tx.appendChild(el('span', 'ms-store-a none', '주소는 공식 공지에 미표기 — 매장명으로 지도에서 검색돼요'));
+        row.appendChild(tx);
+
+        var acts = el('div', 'ms-store-acts');
+        if (s.addr) {
+          var cp = el('button', 'ms-act copy', '주소 복사');
+          cp.type = 'button';
+          cp.setAttribute('aria-label', s.name + ' 주소 복사');
+          cp.addEventListener('click', function () {
+            msCopyText(s.addr).then(function (ok) {
+              toast(ok ? '📋 주소를 복사했어요 — 네이버지도에 붙여넣어도 돼요' : '주소를 복사하지 못했어요');
+            });
+          });
+          acts.appendChild(cp);
+        }
+        var a = el('a', 'ms-act map', '네이버지도');
+        a.href = msNaverUrl(r, s);
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.setAttribute('aria-label', s.name + ' 네이버지도에서 보기');
+        acts.appendChild(a);
+        row.appendChild(acts);
+        sec.appendChild(row);
+      });
+      list.appendChild(sec);
+    });
+  }
+  function msPaintChipOn() {
+    var box = $('#msChips');
+    if (!box) return;
+    Array.prototype.forEach.call(box.querySelectorAll('.ms-chip'), function (x) {
+      var on = x.getAttribute('data-area') === MS.area;
+      x.classList.toggle('on', on);
+      x.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+  }
+  /* 🗺️ 자석 지도 ↔ 🧲 오프라인 매장 서브탭 전환 */
+  function msSetSub(sub, opts) {
+    var view = $('#v-map');
+    if (!view) return;
+    MS.sub = sub === 'stores' ? 'stores' : 'map';
+    view.classList.toggle('stores', MS.sub === 'stores');
+    Array.prototype.forEach.call(view.querySelectorAll('.map-subtab'), function (b) {
+      var on = b.getAttribute('data-sub') === MS.sub;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    if (MS.sub === 'stores') msRenderList();
+    else renderMap();
+    if (!(opts && opts.keepScroll)) { try { view.scrollTop = 0; } catch (e) {} }
+  }
+  /* 도시 상세 시트의 「매장 보기」 — 그 지역 이름으로 검색한 오프라인 매장 탭으로 바로 */
+  function msJumpRegion(key) {
+    var data = magnetBook();
+    if (!data) return;
+    var r = null;
+    data.regions.forEach(function (x) { if (x.key === key) r = x; });
+    if (!r) return;
+    MS.area = '전체';
+    MS.q = r.name;
+    var inp = $('#msSearch');
+    if (inp) inp.value = r.name;
+    var clr = $('#msClear');
+    if (clr) clr.hidden = !MS.q;
+    msPaintChipOn();
+    msSetSub('stores');
+  }
+  function msInit() {
+    var data = magnetBook();
+    if (!data) return;
+    MS.built = true;
+    var meta = $('#msMeta');
+    if (meta) meta.textContent = '전국 ' + data.regions.length + '개 지역 · ' + msStoreCount(data) + '곳 · 7차 신상 8종 포함';
+    var warn = $('#msWarn');
+    if (warn) warn.textContent = '⚠️ 매장별 재고는 방문 전 전화 확인을 권장해요';
+    var src = $('#msSrc');
+    if (src) src.textContent = '출처: 에즈워즈 공식 공지 · ' + data.updated + ' 업데이트 기준';
+    var subCnt = $('#mapSubStoresCnt');
+    if (subCnt) subCnt.textContent = String(msStoreCount(data));
+    var relNote = $('#mapRelNote');
+    if (relNote) relNote.textContent = '🧲 에즈워즈 지도 마그넷 출시 ' + data.regions.length + '개 지역 · 지도에 보이는 ' + Object.keys(msReleasedCityIds()).length + '곳을 강조했어요';
+    msBuildChips();
+
+    Array.prototype.forEach.call(document.querySelectorAll('.map-subtab'), function (b) {
+      b.addEventListener('click', function () { msSetSub(b.getAttribute('data-sub')); });
+    });
+    var tog = $('#mapRelToggle');
+    if (tog) tog.addEventListener('click', function () {
+      MS.rel = !MS.rel;
+      msPaintMapReleased();
+      toast(MS.rel ? '🧲 출시 마그넷 지역을 지도에 표시했어요' : '출시 마그넷 표시를 껐어요');
+    });
+    var inp = $('#msSearch'), clr = $('#msClear');
+    if (inp) {
+      inp.addEventListener('input', function () {
+        MS.q = inp.value || '';
+        if (clr) clr.hidden = !MS.q;
+        msRenderList();
+      });
+      inp.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') { inp.value = ''; MS.q = ''; if (clr) clr.hidden = true; msRenderList(); }
+      });
+    }
+    if (clr) clr.addEventListener('click', function () {
+      if (inp) { inp.value = ''; inp.focus(); }
+      MS.q = ''; clr.hidden = true; msRenderList();
+    });
   }
 
   /* ══════════════ 📸 여행 지도 공유 카드 (v62) ══════════════
@@ -4501,6 +4794,23 @@
     /* 🏞️🍽️🎉 이 도시에서 뭘 보고 뭘 먹고 언제 가면 좋은지 (v53) */
     var guide = buildGuide(c, 'city-guide');
     if (guide) body.appendChild(guide);
+
+    /* 🧲 v71 — 에즈워즈 지도 마그넷 출시 지역이면 오프라인 매장을 바로 보여 준다 */
+    var msr = msRegionsForCity(c.id);
+    if (msr.length) {
+      var mcnt = 0;
+      msr.forEach(function (r) { mcnt += r.stores.length; });
+      var mb = el('div', 'cd-magnet');
+      mb.appendChild(el('span', 'cd-magnet-tx', '🧲 에즈워즈 지도 마그넷 출시 지역 · 오프라인 매장 ' + mcnt + '곳'));
+      var mbtn = el('button', 'cd-magnet-btn', '매장 보기');
+      mbtn.type = 'button';
+      mbtn.addEventListener('click', function () {
+        closeSheet();
+        msJumpRegion(msr[0].key);
+      });
+      mb.appendChild(mbtn);
+      body.appendChild(mb);
+    }
 
     if (!seen) {
       var nn = el('p', 'dg-note', '🎲 랜덤 뽑기로 만난 도시예요. 다녀온 뒤에 여기에 날짜와 추억을 남기면 지도에 자석이 꽂혀요.');
@@ -13143,6 +13453,7 @@
     buildStickerTray();
     initMapZoom();
     initMapShare();     /* 📸 지도 공유 카드 (v62) */
+    msInit();           /* 🧲 마그넷 오프라인 매장 탭 (v71) */
     bmBind();           /* 🎲 커플 부루마불 (v65) */
     bind();
     setupViewportFit();

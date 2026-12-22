@@ -8,13 +8,13 @@
 <title>토끼와 흑곰</title>
 <meta name="description" content="둘만 쓰는 커플 데이트 앱 — 톡, 사진 피드, 생리 주기 캘린더, 여행 자석 지도">
 <link rel="manifest" href="manifest.json">
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=70">
-<link rel="icon" href="favicon-32.png?v=70" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=71">
+<link rel="icon" href="favicon-32.png?v=71" sizes="32x32">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="토끼와 흑곰">
-<link rel="stylesheet" href="style.css?v=70">
+<link rel="stylesheet" href="style.css?v=71">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 </head>
 <body data-tab="home">
@@ -25,7 +25,7 @@
   <!-- ══════════ 입장 게이트 (v63 — 처음 사용자도 내 이름으로 새 방 만들기 · 기존 방은 두 사람 이름 불러오기) ══════════ -->
   <section id="gate" hidden>
     <div class="g-logo">
-      <img src="icon-192.png?v=70" alt="">
+      <img src="icon-192.png?v=71" alt="">
       <h1>토끼와 흑곰</h1>
       <p class="g-sub" id="gateSub">둘만의 방을 만들고<br>서로의 이름을 정해 보세요</p>
     </div>
@@ -307,10 +307,15 @@
       </div>
     </section>
 
-    <!-- ══════════ 지도 ══════════ -->
-    <section id="v-map" class="view">
+    <!-- ══════════ 지도 (v71 — 🗺️ 자석 지도 ↔ 🧲 오프라인 매장 서브탭) ══════════ -->
+    <section id="v-map" class="view rel-on">
+      <!-- 🧲 v71 — 여행 탭 안 서브탭: 자석 지도 / 에즈워즈 지도 마그넷 오프라인 매장 -->
+      <div class="map-subtabs" role="tablist" aria-label="여행 지도와 마그넷 매장">
+        <button type="button" role="tab" class="map-subtab on" id="mapSubMap" data-sub="map" aria-selected="true">🗺️ 자석 지도</button>
+        <button type="button" role="tab" class="map-subtab" id="mapSubStores" data-sub="stores" aria-selected="false">🧲 오프라인 매장 <span class="cnt" id="mapSubStoresCnt">146</span></button>
+      </div>
       <!-- 🎲 다음 여행지 룰렛 — v54: 한 줄 슬림 바 (지도가 첫 화면에 다 들어오게) -->
-      <div class="map-bar" id="slotCard">
+      <div class="map-bar map-only" id="slotCard">
         <div class="slot-window idle" id="slotWindow">
           <span class="slot-city" id="slotCity">다음 여행지는?</span>
           <span class="slot-prov" id="slotProv" hidden></span>
@@ -321,14 +326,14 @@
         </button>
         <span class="map-pill" id="mapVisited">0/90 도시</span>
       </div>
-      <div class="slot-acts" id="slotActs" hidden>
+      <div class="slot-acts map-only" id="slotActs" hidden>
         <button class="slot-act primary" id="slotPlan" type="button" aria-label="이 도시로 약속 잡기">📅 약속 잡기</button>
         <button class="slot-act" id="slotAgain" type="button">🔄 다시 뽑기</button>
         <button class="slot-act" id="slotDetail" type="button">📍 상세 보기</button>
       </div>
-      <div class="slot-guide" id="slotGuide" hidden></div>
-      <p class="slot-hint" id="slotHint" hidden></p>
-      <div class="map-stage">
+      <div class="slot-guide map-only" id="slotGuide" hidden></div>
+      <p class="slot-hint map-only" id="slotHint" hidden></p>
+      <div class="map-stage map-only">
         <div class="map-wrap"><svg id="koreaSvg" role="img" aria-label="대한민국 여행 지도"></svg></div>
         <!-- 🔍 v55 — 한 손으로도 쓰는 확대 / 축소 / 1x 복귀 (두 손가락 핀치·드래그도 된다) -->
         <div class="map-zoom" id="mapZoom" role="group" aria-label="지도 확대·축소">
@@ -337,18 +342,40 @@
           <button type="button" class="mz-btn mz-reset" id="mapZoomReset" aria-label="원래 크기로" hidden>1x</button>
         </div>
       </div>
-      <div class="map-legend">
-        <span><i style="background:#f1f4f7;border:1px solid #dfe5ec"></i>아직 안 가봤어요</span>
+      <div class="map-legend map-only">
+        <!-- 🧲 v71 — 에즈워즈 지도 마그넷이 출시된 지역(앰버 핀)을 지도에서 켜고 끄는 범례 칩 -->
+        <button type="button" class="map-relchip on" id="mapRelToggle" aria-pressed="true" aria-label="에즈워즈 출시 마그넷 지역 강조 켜기·끄기"><i class="rel"></i>출시 마그넷</button>
         <span><i style="background:#7fbcf7"></i>다녀온 권역</span>
-        <span>🧲 자석 핀</span>
+        <span><i style="background:#f1f4f7;border:1px solid #dfe5ec"></i>안 가본 곳</span>
       </div>
-      <div class="map-list">
+      <p class="map-relnote map-only" id="mapRelNote">🧲 에즈워즈 지도 마그넷 출시 지역을 강조하고 있어요</p>
+      <div class="map-list map-only">
         <div class="ml-head">
           <h3>다녀온 도시</h3>
           <!-- 📸 v62 — 지금 지도를 카드 이미지로 만들어 공유·저장·톡 전송 -->
           <button type="button" class="map-share" id="mapShareBtn" aria-label="여행 지도 카드 공유">📸 지도 공유</button>
         </div>
         <div class="visit-chips" id="visitChips"></div>
+      </div>
+
+      <!-- ══════════ 🧲 에즈워즈 지도 마그넷 오프라인 매장 (v71) ══════════
+           권역 필터 · 도시/매장명 실시간 검색 · 주소 복사 · 네이버지도 · 수집 완료 배지 -->
+      <div class="magnet-panel" id="magnetPanel" aria-label="에즈워즈 지도 마그넷 오프라인 매장">
+        <div class="ms-hero">
+          <b class="ms-hero-t">🧲 에즈워즈 지도 마그넷 오프라인 매장</b>
+          <p class="ms-meta" id="msMeta">전국 47개 지역 · 146곳</p>
+          <p class="ms-warn" id="msWarn">⚠️ 매장별 재고는 방문 전 전화로 확인해 주세요</p>
+          <p class="ms-src" id="msSrc">출처: 에즈워즈 공식 공지 2026.10.19 업데이트 기준</p>
+        </div>
+        <div class="ms-search">
+          <span class="ms-search-em" aria-hidden="true">🔍</span>
+          <input id="msSearch" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="도시·매장명 검색 (예: 안동, 하회)" aria-label="도시·매장명 검색">
+          <button type="button" class="ms-clear" id="msClear" aria-label="검색어 지우기" hidden>✕</button>
+        </div>
+        <div class="ms-chips" id="msChips" role="tablist" aria-label="권역 필터"></div>
+        <p class="ms-count" id="msCount" aria-live="polite"></p>
+        <div class="ms-list" id="msList"></div>
+        <p class="ms-foot">출처: <a href="https://m.blog.naver.com/aswas777/222918696585" target="_blank" rel="noopener noreferrer">에즈워즈 공식 공지</a> · 2026.10.19 기준<br>매장별 재고는 방문 전 전화 확인을 권장해요</p>
       </div>
     </section>
   </div>
@@ -391,7 +418,7 @@
   <div class="game-ov" id="gameOv" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-label="토끼와 흑곰 팡">
     <div class="game-shell">
       <div class="game-top">
-        <span class="gt-title"><img class="gt-art" src="assets/pang-icon.png?v=70" alt="" aria-hidden="true" draggable="false">토끼와 흑곰 팡!</span>
+        <span class="gt-title"><img class="gt-art" src="assets/pang-icon.png?v=71" alt="" aria-hidden="true" draggable="false">토끼와 흑곰 팡!</span>
         <div class="gt-snd">
           <button type="button" class="snd-btn" id="sndBgm" aria-pressed="true" aria-label="배경음 켜기/끄기">🎵 BGM</button>
           <button type="button" class="snd-btn" id="sndSfx" aria-pressed="true" aria-label="효과음 켜기/끄기">🔊 효과음</button>
@@ -423,17 +450,17 @@
         <div class="game-fx" id="gameFx" aria-hidden="true"></div>
         <div class="game-float" id="gameFloat" aria-live="polite"></div>
         <div class="game-panel" id="gameStart">
-          <img class="gp-hero" src="assets/pang-icon.png?v=70" alt="토끼와 흑곰 팡 게임 아이콘" draggable="false">
+          <img class="gp-hero" src="assets/pang-icon.png?v=71" alt="토끼와 흑곰 팡 게임 아이콘" draggable="false">
           <h3>토끼와 흑곰 팡!</h3>
           <p class="gp-sub">같은 블록 3개를 밀어서 터뜨려요! (연쇄 콤보 시 점수 UP)</p>
           <div style="width:100%;background:rgba(255,255,255,0.85);border:1px solid rgba(236,72,153,0.22);border-radius:14px;padding:10px 12px;margin:4px 0 10px;text-align:left;font-size:12px;line-height:1.5;color:#2b2228;">
             <div style="font-weight:800;color:#be185d;margin-bottom:6px;font-size:12.5px;">📢 게임 공지 · 특수 폭탄 조합표</div>
             <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
-              <img src="assets/bomb-bear.png?v=70" alt="흑곰 폭탄" style="width:34px;height:34px;border-radius:8px;object-fit:cover;flex-shrink:0;border:1px solid rgba(0,0,0,0.1);">
+              <img src="assets/bomb-bear.png?v=71" alt="흑곰 폭탄" style="width:34px;height:34px;border-radius:8px;object-fit:cover;flex-shrink:0;border:1px solid rgba(0,0,0,0.1);">
               <div><b>4개 일렬 매치 → 흑곰 폭탄</b><br><span style="color:#6b5c66;">가로 또는 세로 한 줄을 통째로 쾅!</span></div>
             </div>
             <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
-              <img src="assets/bomb-witch.png?v=70" alt="토끼마녀 폭탄" style="width:34px;height:34px;border-radius:8px;object-fit:cover;flex-shrink:0;border:1px solid rgba(168,85,247,0.3);">
+              <img src="assets/bomb-witch.png?v=71" alt="토끼마녀 폭탄" style="width:34px;height:34px;border-radius:8px;object-fit:cover;flex-shrink:0;border:1px solid rgba(168,85,247,0.3);">
               <div><b>5개 · ㄱ/ㄴ자 → 토끼마녀 폭탄</b><br><span style="color:#6b5c66;">주변 3×3 + 같은 블록 전부 마법 대폭발!</span></div>
             </div>
             <div style="font-size:11.5px;color:#7a6873;border-top:1px dashed rgba(0,0,0,0.1);padding-top:5px;">
@@ -463,7 +490,7 @@
   <div class="game-ov lot-ov" id="lotOv" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-label="커플 복권과 하트 코인 상점">
     <div class="game-shell lot-shell">
       <div class="game-top">
-        <span class="gt-title"><img class="gt-art" src="assets/pang-icon.png?v=70" alt="" aria-hidden="true" draggable="false">커플 복권 · 하트 상점</span>
+        <span class="gt-title"><img class="gt-art" src="assets/pang-icon.png?v=71" alt="" aria-hidden="true" draggable="false">커플 복권 · 하트 상점</span>
         <div class="gt-snd">
           <button type="button" class="snd-btn" id="lotSndSfx" aria-pressed="true" aria-label="효과음 켜기/끄기">🔊 효과음</button>
         </div>
@@ -517,10 +544,11 @@
   </div>
 </div>
 
-<script src="stickers.js?v=70"></script>
-<script src="korea-map.js?v=70"></script>
-<script src="city-guides.js?v=70"></script>
-<script src="spell.js?v=70"></script>
-<script src="app.js?v=70"></script>
+<script src="stickers.js?v=71"></script>
+<script src="korea-map.js?v=71"></script>
+<script src="city-guides.js?v=71"></script>
+<script src="spell.js?v=71"></script>
+<script src="magnet-stores.js?v=71"></script>
+<script src="app.js?v=71"></script>
 </body>
 </html>
