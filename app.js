@@ -1902,6 +1902,7 @@
     var a = document.activeElement;
     if (!a) return false;
     if (a.id === 'chatInput') return true;
+    if (a.id === 'bmChatInput') return true;   /* v74 — 부루마불 톡 입력창 */
     /* 시트 안 입력창(톡 수정, 이름 쓰기 등)에 커서가 있을 때도 같은 처리를 해서
        시트가 키보드 뒤로 숨거나 화면 중간을 막지 않게 한다. */
     if (!/^(INPUT|TEXTAREA)$/.test(a.tagName)) return false;
@@ -1916,6 +1917,9 @@
       if ((window.pageYOffset || 0) !== 0 || (window.scrollY || 0) !== 0) window.scrollTo(0, 0);
       if (document.documentElement && document.documentElement.scrollTop) document.documentElement.scrollTop = 0;
       if (document.body && document.body.scrollTop) document.body.scrollTop = 0;
+      /* v74 — iOS 가 입력창 포커스 때 #app(overflow:hidden)을 밀어 올리는 경우까지 되돌린다 */
+      var appEl = document.getElementById('app');
+      if (appEl && appEl.scrollTop) appEl.scrollTop = 0;
     } catch (e) {}
   }
   /* 키보드 위로 보이는 화면 높이 (visualViewport 가 없으면 window 기준) */
@@ -1947,6 +1951,26 @@
   function kbFixInput() {
     var bar = $('.chat-input');
     if (!bar) return;
+    /* v74 — 부루마불 톡 입력줄: 톡 탭이 열려 있지 않아도 이 줄의 아랫끝을 키보드 위에 맞춘다 */
+    var actNow = document.activeElement;
+    if (actNow && actNow.id === 'bmChatInput') {
+      var row = actNow.closest ? actNow.closest('.bm-cs-inrow') : null;
+      if (!row) return;
+      var rf = row.getBoundingClientRect();
+      if (!rf.height) return;
+      for (var k = 0; k < 4; k++) {
+        var vvk = window.visualViewport;
+        var wantK = Math.round(((vvk && vvk.offsetTop) || 0) + kbVisible());
+        var botK = Math.round(row.getBoundingClientRect().bottom);
+        var gapK = Math.round(botK - wantK);
+        if (!isFinite(gapK) || !wantK) return;
+        if (Math.abs(gapK) < 2) return;
+        if (Math.abs(gapK) > 420) return;
+        kbFix = Math.max(-420, Math.min(420, kbFix - gapK));
+        kbApplyHeight();
+      }
+      return;
+    }
     /* ✨ v57 — 맞춤법 칩이 입력줄 아래에 떠 있으면 칩의 아랫끝이 키보드에 닿아야 한다.
        입력창을 기준으로 잡으면 칩 높이만큼 앱이 길어져 칩이 키보드 밑으로 사라진다. */
     var chip = $('#spellChip');
@@ -2039,6 +2063,13 @@
     if (!vv) { kbSetOpen(true); return; }
     var usable = kbVisible();
     if (!usable || usable < 200) return;           /* 아직 안 올라왔거나 잰 값이 이상하다 */
+    /* v74 — 부루마불 톡 입력창일 때 실제 키보드가 화면을 가리면(아이폰) 이모티콘 판을 접는다.
+       데스크톱·키보드 없는 환경에서는 visualViewport 높이가 그대로라 bm-kb 가 붙지 않는다. */
+    try {
+      var actBm = document.activeElement;
+      var realKb = !!(actBm && actBm.id === 'bmChatInput' && (window.innerHeight - usable) > 100);
+      document.body.classList.toggle('bm-kb', realKb);
+    } catch (e) {}
     /* 잰 높이가 바뀌었으면(=키보드가 아직 움직이는 중) 그 값을 새 기준으로 삼는다 */
     if (usable !== kbSeen) { kbSeen = usable; kbBase = usable; kbFix = 0; }
     if (!kbOpen) { kbTop = 0; kbSetOpen(true); }
@@ -2056,11 +2087,12 @@
   function kbSetOpen(on) {
     var root = document.documentElement, body = document.body;
     if (on === kbOpen) {
-      if (!on) { root.style.removeProperty('--app-h'); root.style.removeProperty('--app-top'); root.style.removeProperty('--sheet-max'); fitAppHeight(); }
+      if (!on) { root.style.removeProperty('--app-h'); root.style.removeProperty('--app-top'); root.style.removeProperty('--sheet-max'); body.classList.remove('bm-kb'); fitAppHeight(); }
       return;
     }
     kbOpen = on;
     body.classList.toggle('kb-open', on);
+    if (!on) body.classList.remove('bm-kb');   /* v74 — 부루마불 톡 시트: 진짜 키보드가 올라왔을 때만 이모티콘 판을 접는다 */
     /* 키보드가 내려가면 화면 높이·위치를 원래대로 되돌린다 — 예전엔 이 값이 남아
        앱이 화면보다 길어지고 아래에 빈 시트가 비치는 일이 있었다. */
     if (!on) {
@@ -2144,7 +2176,7 @@
       /* 톡 입력창은 applyKeyboardLayout 이 키보드 위에 직접 맞춘다.
          여기서 scrollIntoView 를 부르면 iOS 가 화면을 한 번 더 밀어 올려
          입력창이 키보드 위로 붕 뜨는 원인이 되므로 건너뛴다. */
-      if (t.id === 'chatInput') return;
+      if (t.id === 'chatInput' || t.id === 'bmChatInput') return;
       var sh = $('#sheet');
       var inSheet = !!(sh && sh.classList.contains('on') && sh.contains(t));
       var focusScroll = function (smooth) {
@@ -11738,6 +11770,7 @@
   }
   function bmOnChanName() { return 'bluemarble:' + (S.code || ''); }
   function bmPresenceText() {
+    if (isSolo()) return '🧪 혼자 테스트 중';
     if (!ON.joined) return '🟡 연결 중…';
     if (ON.peerOnline) return '🟢 ' + nameOf(partnerSide()) + '님 접속 중';
     return '⏳ 상대방 대기 중';
@@ -11754,7 +11787,7 @@
     if (ON.chan && ON.joined) return;
     if (ON.chan) { try { sb.removeChannel(ON.chan); } catch (e) {} ON.chan = null; ON.joined = false; }
     var ch = sb.channel(bmOnChanName(), { config: { broadcast: { self: false }, presence: { key: S.me } } });
-    ['hello', 'sync_request', 'sync_state', 'state', 'roll', 'fx', 'modal', 'bye', 'mission', 'finish', 'over'].forEach(function (ev) {
+    ['hello', 'sync_request', 'sync_state', 'state', 'roll', 'fx', 'modal', 'bye', 'mission', 'finish', 'over', 'chat', 'chat_log'].forEach(function (ev) {
       ch.on('broadcast', { event: ev }, function (msg) { bmOnlineOnMsg(ev, msg); });
     });
     ch.on('presence', { event: 'sync' }, function () { bmOnlinePresence(ch); });
@@ -11864,6 +11897,7 @@
       BM.log = (s.log || []).slice(0, 40);
       if (BM.over) bmClearBackup(); else bmSaveBackup(s);
     } finally { ON.applying = false; }
+    try { bmChatTrackGid(); } catch (e) {}   /* v74 — 상대가 새 판을 열면(gid 변경) 부루마불 톡도 새로 시작 */
     if (ON.resultOpen && (BM.gid !== prevGid || !BM.over)) { try { bmModalClose(); } catch (e) {} ON.resultOpen = false; }
     if (render === false) {
       bmPlaceTokens(); bmPaintLog();
@@ -11910,6 +11944,8 @@
     if (ev === 'modal') { onBmModal(p); return; }
     if (ev === 'mission') { onBmMission(p); return; }
     if (ev === 'finish' || ev === 'over') { onBmFinish(p, ev); return; }
+    if (ev === 'chat') { onBmChat(p); return; }
+    if (ev === 'chat_log') { onBmChatLog(p); return; }
   }
   /* v69 — 승리(finish / over) 브로드캐스트: state 스냅샷이 늦거나 빠져도 상대 폰에 똑같은 승리 화면을 띄운다 */
   function onBmFinish(p, ev) {
@@ -11933,8 +11969,10 @@
     if (!bmOverlayOpen()) return;
     if (BM.mode === 'online' && BM.phase === 'play' && ON.active) {
       bmSend('sync_state', { from: S.me, to: p.from, snap: bmSnap() });
+      bmChatSendLog(p.from);   /* v74 — 새로고침·재입장한 상대에게 최근 부루마불 톡도 같이 보낸다 */
     } else if (BM.mode === 'online' && BM.phase === 'lobby') {
       bmSend('sync_state', { from: S.me, to: p.from, snap: null });
+      bmChatSendLog(p.from);
     }
   }
   function onBmSyncState(p) {
@@ -12053,6 +12091,255 @@
       bmSend('mission', { from: S.me, mid: BM.mission.mid || '', done: true, gid: BM.gid || '' });
       try { if (!BM.over && BM.phase === 'play') bmSaveBackup(bmSnap()); } catch (e) {}
     }
+  }
+
+  /* ══════════════ 💬 부루마불 톡 + 이모티콘 (v74) ══════════════
+     · 부루마불이 쓰는 `bluemarble:${code}` 채널의 'chat' 브로드캐스트 하나로 두 폰이 바로 주고받는다(DB 쓰기 없음).
+     · 보내면 보드 위 말풍선 토스트로 몇 초간 뜨고, ↕ 톡 시트에서 누적 대화를 다시 본다.
+     · 이모티콘은 톡방의 🐻🐰 커플 스티커 12종 + 기본 이모티콘 24종 SVG(stickers.js)를 그대로 쓴다.
+     · 혼자 테스트 방(solo-)에서는 채널 없이 내 화면에서만 동작한다. */
+  var BM_CHAT_MAX = 80;
+  var BM_CHAT_CHIPS = ['ㅋㅋㅋㅋ', '대박!', '좋아!', '아니야!', '한 번만 봐줘 🥺', '파산 위기 😱', '돈 내놔 💸', '화이팅!', '고마워 💕', '미안해 🙏'];
+  var BM_CHAT_EMOJI = ['😂', '🥹', '😱', '😡', '🥳', '😎', '🤔', '💸', '🔥', '👏', '❤️', '🙏'];
+  var BMC = { open: false, tab: 'couple', list: [], unread: 0, seq: 0, gid: '', built: false, toastQ: [], toastBusy: false, toastT: 0 };
+
+  function bmChatWho(from) {
+    var side = from === 'b' ? 'b' : 'a';
+    var idx = side === 'b' ? 1 : 0;
+    var pl = BM.players && BM.players[idx];
+    return { side: side, idx: idx, name: (pl && pl.name) || nameOf(side), em: (pl && pl.em) || emojiOf(side) };
+  }
+  function bmChatSvg(sid) {
+    try {
+      if (sid && window.STICKER_SVG && Object.prototype.hasOwnProperty.call(window.STICKER_SVG, sid)) return window.STICKER_SVG[sid];
+    } catch (e) {}
+    return '';
+  }
+  function bmChatMid() { BMC.seq = (BMC.seq || 0) + 1; return S.me + '-' + Date.now().toString(36) + '-' + BMC.seq; }
+  function bmChatClean(p) {
+    if (!p || typeof p !== 'object') return null;
+    var kind = p.kind === 'sticker' ? 'sticker' : 'text';
+    var m = {
+      mid: String(p.mid || '').slice(0, 64),
+      from: p.from === 'b' ? 'b' : 'a',
+      kind: kind,
+      text: kind === 'text' ? String(p.text == null ? '' : p.text).replace(/\s+/g, ' ').trim().slice(0, BM_CHAT_MAX) : '',
+      sid: kind === 'sticker' ? String(p.sid || '').slice(0, 48) : '',
+      ts: Number(p.ts) || Date.now()
+    };
+    if (!m.mid) m.mid = 'r' + m.ts.toString(36) + Math.floor(Math.random() * 1679616).toString(36);
+    if (kind === 'sticker') { if (!bmChatSvg(m.sid)) return null; }
+    else if (!m.text) return null;
+    return m;
+  }
+  function bmChatStopToast() {
+    clearTimeout(BMC.toastT);
+    BMC.toastQ = []; BMC.toastBusy = false;
+    var host = document.getElementById('bmChatToast');
+    if (host) { host.innerHTML = ''; host.classList.remove('on'); host.classList.remove('out'); }
+  }
+  function bmChatReset(closeSheet) {
+    BMC.list = []; BMC.unread = 0;
+    bmChatStopToast();
+    if (closeSheet) bmChatClose();
+    bmChatPaintList(false);
+    bmChatPaintBar();
+  }
+  function bmChatTrackGid() {
+    var g = BM.gid || '';
+    if (BMC.gid !== g) {
+      var had = !!BMC.gid;
+      BMC.gid = g;
+      if (had) { BMC.list = []; BMC.unread = 0; bmChatStopToast(); bmChatPaintList(false); bmChatPaintBar(); }
+    }
+  }
+  function bmChatFind(mid) {
+    for (var i = 0; i < BMC.list.length; i++) if (BMC.list[i].mid === mid) return true;
+    return false;
+  }
+  function bmChatPush(m, opts) {
+    m = bmChatClean(m); if (!m || bmChatFind(m.mid)) return false;
+    BMC.list.push(m);
+    if (BMC.list.length > 60) BMC.list = BMC.list.slice(-60);
+    var mine = m.from === S.me;
+    if (!mine && !BMC.open) BMC.unread = Math.min(99, (BMC.unread || 0) + 1);
+    bmChatPaintList();
+    bmChatPaintBar();
+    var toast = opts && opts.toast != null ? !!opts.toast : !BMC.open;
+    if (toast && bmOverlayOpen()) bmChatToastQ(m);
+    return true;
+  }
+  function bmChatEmit(m) {
+    if (BM.mode !== 'online' || !ON.active || !ON.joined || isSolo()) return;
+    bmSend('chat', { from: S.me, mid: m.mid, kind: m.kind, text: m.text, sid: m.sid, ts: m.ts, gid: BM.gid || '' });
+  }
+  function bmChatSendText(text) {
+    var t = String(text == null ? '' : text).replace(/\s+/g, ' ').trim().slice(0, BM_CHAT_MAX);
+    if (!t) return false;
+    var m = { mid: bmChatMid(), from: S.me, kind: 'text', text: t, sid: '', ts: Date.now() };
+    bmChatPush(m, { toast: true });
+    bmChatEmit(m);
+    try { bmSfx('step'); } catch (e) {}
+    return true;
+  }
+  function bmChatSendSticker(sid) {
+    if (!bmChatSvg(sid)) return false;
+    var m = { mid: bmChatMid(), from: S.me, kind: 'sticker', text: '', sid: sid, ts: Date.now() };
+    bmChatPush(m, { toast: true });
+    bmChatEmit(m);
+    try { bmSfx('key'); } catch (e) {}
+    return true;
+  }
+  function onBmChat(p) {
+    if (!bmOverlayOpen()) return;
+    if (p.gid && BM.gid && p.gid !== BM.gid) return;
+    var m = bmChatClean(p); if (!m) return;
+    bmChatPush(m, { toast: !BMC.open });
+  }
+  function bmChatSendLog(to) {
+    if (!to || !BMC.list.length) return;
+    bmSend('chat_log', { from: S.me, to: to, gid: BM.gid || '', list: BMC.list.slice(-30) });
+  }
+  function onBmChatLog(p) {
+    if (!bmOverlayOpen()) return;
+    if (p.gid && BM.gid && p.gid !== BM.gid) return;
+    var arr = Array.isArray(p.list) ? p.list : [];
+    for (var i = 0; i < arr.length; i++) {
+      var m = bmChatClean(arr[i]);
+      if (m) bmChatPush(m, { toast: false });
+    }
+  }
+  function bmChatLastPreview() {
+    if (!BMC.list.length) return '';
+    var m = BMC.list[BMC.list.length - 1], w = bmChatWho(m.from);
+    if (m.kind === 'sticker') return w.em + ' ' + w.name + ': 이모티콘';
+    return w.em + ' ' + w.name + ': ' + m.text;
+  }
+  function bmChatPaintBadge() {
+    var b = document.getElementById('bmChatBadge');
+    if (b) { b.hidden = !BMC.unread; b.textContent = BMC.unread > 9 ? '9+' : String(BMC.unread || 0); }
+  }
+  function bmChatPaintBar() {
+    var last = document.getElementById('bmChatLast');
+    if (last) last.textContent = bmChatLastPreview() || '톡 · 이모티콘 보내기';
+    var un = document.getElementById('bmChatUnread');
+    if (un) { un.hidden = !BMC.unread; un.textContent = BMC.unread > 9 ? '9+' : String(BMC.unread || 0); }
+    bmChatPaintBadge();
+  }
+  function bmChatMsgHtml(m) {
+    var w = bmChatWho(m.from), mine = m.from === S.me;
+    var d = new Date(m.ts || Date.now());
+    var hh = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    var bub = m.kind === 'sticker'
+      ? '<div class="cm-bub sticker">' + bmChatSvg(m.sid) + '</div>'
+      : '<div class="cm-bub">' + bmEsc(m.text) + '</div>';
+    return '<div class="bm-cmsg ' + (mine ? 'me' : 'you') + ' p' + w.idx + '" data-mid="' + bmEsc(m.mid) + '">'
+      + '<div class="cm-who"><b>' + bmEsc(w.em + ' ' + w.name) + '</b><em>' + hh + '</em></div>' + bub + '</div>';
+  }
+  function bmChatPaintList(scroll) {
+    var list = document.getElementById('bmChatList'); if (!list) return;
+    if (!BMC.list.length) {
+      list.innerHTML = '<p class="bm-cs-empty">아직 나눈 톡이 없어요<br>🐻🐰 이모티콘이나 짧은 톡을 보내 보세요!</p>';
+      return;
+    }
+    list.innerHTML = BMC.list.map(bmChatMsgHtml).join('');
+    if (scroll !== false) list.scrollTop = list.scrollHeight + 200;
+  }
+  function bmChatTabDefs() {
+    var pack = (window.STICKER_PACK && Array.isArray(window.STICKER_PACK.ids)) ? window.STICKER_PACK.ids : [];
+    var all = Array.isArray(window.STICKER_LIST) ? window.STICKER_LIST : [];
+    var couple = [], basic = [];
+    all.forEach(function (pr) {
+      if (!pr || !bmChatSvg(pr[0])) return;
+      if (pack.indexOf(pr[0]) >= 0) couple.push(pr); else basic.push(pr);
+    });
+    return [
+      { id: 'couple', label: '🐻🐰 커플 ' + couple.length, kind: 'sticker', items: couple },
+      { id: 'basic', label: '😊 기본 ' + basic.length, kind: 'sticker', items: basic },
+      { id: 'emoji', label: '⚡ 리액션', kind: 'emoji', items: [] }
+    ];
+  }
+  function bmChatPaintTabs() {
+    var tabs = document.getElementById('bmChatTabs');
+    var defs = bmChatTabDefs();
+    var cur = null;
+    for (var i = 0; i < defs.length; i++) if (defs[i].id === BMC.tab) cur = defs[i];
+    if (!cur) { cur = defs[0]; BMC.tab = cur.id; }
+    if (tabs) {
+      tabs.innerHTML = defs.map(function (t) {
+        var on = t.id === BMC.tab;
+        return '<button type="button" role="tab" aria-selected="' + (on ? 'true' : 'false') + '" class="bm-cs-tab' + (on ? ' on' : '') + '" data-bm-chattab="' + t.id + '">' + bmEsc(t.label) + '</button>';
+      }).join('');
+    }
+    var grid = document.getElementById('bmChatSticks'); if (!grid) return;
+    if (cur.kind === 'emoji') {
+      grid.innerHTML = '<div class="bm-cs-emojis">' + BM_CHAT_EMOJI.map(function (e) {
+        return '<button type="button" class="bm-cs-emoji" data-bm-chatemj="' + bmEsc(e) + '" aria-label="' + bmEsc(e) + ' 보내기">' + e + '</button>';
+      }).join('') + '</div>';
+    } else {
+      grid.innerHTML = cur.items.map(function (pr) {
+        return '<button type="button" class="bm-cs-stick" data-bm-chatst="' + bmEsc(pr[0]) + '" aria-label="' + bmEsc(pr[1]) + '">' + bmChatSvg(pr[0]) + '</button>';
+      }).join('');
+    }
+  }
+  function bmChatBuild() {
+    if (BMC.built) return;
+    var q = document.getElementById('bmChatQuick');
+    if (!q) return;
+    q.innerHTML = BM_CHAT_CHIPS.map(function (t) {
+      return '<button type="button" class="bm-cs-chip" data-bm-chatqk="' + bmEsc(t) + '">' + bmEsc(t) + '</button>';
+    }).join('');
+    BMC.built = true;
+    bmChatPaintTabs();
+    bmChatPaintList(false);
+  }
+  function bmChatOpen() {
+    bmChatBuild();
+    var host = document.getElementById('bmChat'); if (!host || !BMC.built) return;
+    BMC.open = true; BMC.unread = 0;
+    host.hidden = false; host.classList.add('on'); host.setAttribute('aria-hidden', 'false');
+    bmChatPaintList();
+    bmChatPaintBar();
+    bmUpdatePresenceUi();
+    try { resetDocScroll(); } catch (e) {}
+  }
+  function bmChatClose() {
+    var host = document.getElementById('bmChat');
+    if (host) { host.hidden = true; host.classList.remove('on'); host.setAttribute('aria-hidden', 'true'); }
+    var was = BMC.open;
+    BMC.open = false;
+    var inp = document.getElementById('bmChatInput');
+    if (inp && document.activeElement === inp) { try { inp.blur(); } catch (e) {} }
+    if (was) { try { applyKeyboardLayout(); } catch (e) {} }
+  }
+  function bmChatToastQ(m) {
+    BMC.toastQ.push(m);
+    if (BMC.toastQ.length > 4) BMC.toastQ = BMC.toastQ.slice(-4);
+    if (!BMC.toastBusy) bmChatToastNext();
+  }
+  function bmChatToastNext() {
+    var host = document.getElementById('bmChatToast');
+    if (!host || !bmOverlayOpen()) { BMC.toastBusy = false; if (host) { host.innerHTML = ''; host.classList.remove('on', 'out'); } return; }
+    var m = BMC.toastQ.shift();
+    if (!m) { BMC.toastBusy = false; host.innerHTML = ''; host.classList.remove('on', 'out'); return; }
+    BMC.toastBusy = true;
+    var w = bmChatWho(m.from), mine = m.from === S.me;
+    var bub = m.kind === 'sticker'
+      ? '<div class="ct-bub sticker p' + w.idx + '">' + bmChatSvg(m.sid) + '</div>'
+      : '<div class="ct-bub p' + w.idx + '">' + bmEsc(m.text) + '</div>';
+    host.innerHTML = '<div class="ct-card ' + (mine ? 'me' : 'you') + ' p' + w.idx + '">'
+      + '<span class="ct-who">' + bmEsc(w.em + ' ' + w.name) + '</span>' + bub + '</div>';
+    host.classList.remove('on', 'out');
+    void host.offsetWidth;
+    host.classList.add('on');
+    clearTimeout(BMC.toastT);
+    BMC.toastT = setTimeout(function () {
+      host.classList.remove('on'); host.classList.add('out');
+      BMC.toastT = setTimeout(function () {
+        host.classList.remove('out');
+        bmChatToastNext();
+      }, 220);
+    }, 2200);
   }
   /* 온라인 모드로 들어가기 — 백업이 있으면 이어 열고, 없으면 로비(대기 화면) */
   function bmOnlineEnter() {
@@ -12192,12 +12479,21 @@
     var note = (BM.mode === 'ai') ? '🤖 AI 짝꿍과 대결 중 · 내 차례에만 주사위를 굴려요'
       : (BM.mode === 'online' ? ('📱 각자 폰 실시간 대전 · <span data-bm-presence>' + bmEsc(bmPresenceText()) + '</span> · 내 차례에만 굴려요')
         : '👥 2인 한 폰 · 차례가 되면 폰을 넘겨 주세요');
+    var chatbar = '<div class="bm-chatbar" id="bmChatBar">'
+      + '<button type="button" class="bm-chat-open" id="bmChatOpen" aria-label="부루마불 톡 · 이모티콘 열기"><span class="ic" aria-hidden="true">💬</span>'
+      + '<span class="last" id="bmChatLast">' + bmEsc(bmChatLastPreview() || '톡 · 이모티콘 보내기') + '</span>'
+      + '<span class="unread" id="bmChatUnread"' + (BMC.unread ? '' : ' hidden') + '>' + bmEsc(BMC.unread > 9 ? '9+' : String(BMC.unread || '')) + '</span></button>'
+      + '<button type="button" class="bm-chat-qk" data-bm-chatqk="😂" aria-label="😂 보내기">😂</button>'
+      + '<button type="button" class="bm-chat-qk" data-bm-chatqk="❤️" aria-label="❤️ 보내기">❤️</button>'
+      + '<button type="button" class="bm-chat-qk" data-bm-chatqk="😱" aria-label="😱 보내기">😱</button>'
+      + '</div>';
     return '<div class="bm-play">'
       + bmOwnLegendHtml()
       + '<div class="bm-board" id="bmBoard">' + bmBoardHtml() + center + '</div>'
       + '<div class="bm-goalbar" id="bmGoal">🏆 목표: 3,000만원 이상 또는 상대 파산</div>'
+      + chatbar
       + '<div class="bm-foot">'
-      + '<button type="button" id="bmShare">💬 톡에 공유</button>'
+      + '<button type="button" id="bmShare">📤 톡방에 공유</button>'
       + '<button type="button" id="bmRestart">🔄 새 게임</button>'
       + '<button type="button" class="danger" id="bmQuit">그만두기</button>'
       + '</div>'
@@ -12273,6 +12569,7 @@
     bmFit();
     bmUpdateSndBtn();
     bmUpdatePresenceUi();
+    bmChatPaintBar();
   }
   function bmSync() { bmRender(); }
 
@@ -12718,6 +13015,7 @@
   function bmStart(mode, again) {
     if (mode === 'online' && isSolo()) { toast('🧪 혼자 테스트 모드에선 한 폰·AI 대결만 할 수 있어요'); return; }
     BM = bmBlank();
+    try { BMC.gid = ''; bmChatReset(true); } catch (e) {}   /* v74 — 새 판이면 부루마불 톡도 새로 시작 */
     BM.mode = mode === 'ai' ? 'ai' : (mode === 'online' ? 'online' : 'local');
     BM.phase = 'play';
     var emA = emojiOf('a') || '🐻', emB = emojiOf('b') || '🐰';
@@ -12726,6 +13024,7 @@
       /* 📱 2폰 대전 새 판 — 새 gid를 만들고 상대 폰에도 같은 판을 연다 */
       BM.gid = 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
       BM.rev = 0; BM.ts = Date.now();
+      BMC.gid = BM.gid;
       BM.players = [
         { name: nameOf('a'), em: emA, ai: false, cash: BM_START_CASH, pos: 0, skip: 0 },
         { name: nameOf('b'), em: emB, ai: false, cash: BM_START_CASH, pos: 0, skip: 0 }
@@ -13483,6 +13782,7 @@
       bmSend('bye', { from: S.me });
       bmOnlineLeave();
     }
+    try { BMC.gid = ''; bmChatReset(true); } catch (e) {}
     BM = bmBlank();
     bmRender();
   }
@@ -13544,6 +13844,7 @@
     var ov = document.getElementById('bmOv');
     if (ov) { ov.hidden = true; ov.setAttribute('aria-hidden', 'true'); }
     ON.infoOpen = false; ON.mirrorDice = false; ON.pending = null;
+    try { bmChatClose(); bmChatStopToast(); } catch (e) {}
     bmOnlineDisconnect();
     bmFrom = '';
     try { sndEnsureBgm(); } catch (e) {}   /* v67: 부루마불 BGM 정지 */
@@ -13555,10 +13856,13 @@
     if (from === 'game') { if (G && G.on) { if (G.started) pauseGame(); else closeGame(); } }
     else if (from === 'lot') { closeLot(); }
     try { sndUnlock(); } catch (e) {}     /* v67: 재입장 제스처에서 AudioContext 를 확실히 깨운다 */
+    try { bmChatBuild(); } catch (e) {}
+    resetDocScroll();   /* v74 — 부루마불을 열 때 밀린 #app 스크롤을 0 으로(헤더가 위로 잘리지 않게) */
     bmRender();
     ov.hidden = false;
     ov.setAttribute('aria-hidden', 'false');
     bmFit();
+    resetDocScroll();
     try { sndEnsureBgm(); } catch (e) {} /* v67: 부루마불 BGM 시작 (설정이 켜져 있으면) */
     if (!isSolo()) bmOnlineConnect();
     if (ON.active && BM.mode === 'online' && BM.phase === 'play' && !BM.over) {
@@ -13572,6 +13876,7 @@
     bmModalClose();
     ON.infoOpen = false;
     ON.mirrorDice = false; ON.pending = null;
+    try { bmChatClose(); bmChatStopToast(); } catch (e) {}
     bmOnlineDisconnect();
     var was = bmFrom;
     ov.hidden = true; ov.setAttribute('aria-hidden', 'true');
@@ -13584,6 +13889,49 @@
   function bmBind() {
     var close = document.getElementById('bmClose');
     if (close) close.addEventListener('click', bmClose);
+    /* v74 — 💬 부루마불 톡 · 이모티콘: 오버레이 안 단추는 위임으로 한 번만 묶는다(다시 그려도 살아 있다) */
+    try { bmChatBuild(); } catch (e) {}
+    var bmRoot = document.getElementById('bmOv');
+    if (bmRoot && !bmRoot.__chatWired) {
+      bmRoot.__chatWired = true;
+      bmRoot.addEventListener('click', function (ev) {
+        var t = ev.target;
+        if (!t || !t.closest) return;
+        var qk = t.closest('[data-bm-chatqk]');
+        if (qk) { bmChatSendText(qk.getAttribute('data-bm-chatqk')); return; }
+        var st = t.closest('[data-bm-chatst]');
+        if (st) { bmChatSendSticker(st.getAttribute('data-bm-chatst')); return; }
+        var em = t.closest('[data-bm-chatemj]');
+        if (em) { bmChatSendText(em.getAttribute('data-bm-chatemj')); return; }
+        var tb = t.closest('[data-bm-chattab]');
+        if (tb) { BMC.tab = tb.getAttribute('data-bm-chattab') || 'couple'; bmChatPaintTabs(); return; }
+        var elx = t.closest('#bmChatOpen, #bmChatBtn, #bmChatClose, #bmChatBack, #bmChatSend');
+        var idv = elx ? elx.id : '';
+        if (idv === 'bmChatOpen' || idv === 'bmChatBtn') { bmChatOpen(); return; }
+        if (idv === 'bmChatClose' || idv === 'bmChatBack') { bmChatClose(); return; }
+        if (idv === 'bmChatSend') {
+          var inp = document.getElementById('bmChatInput');
+          if (inp) { if (bmChatSendText(inp.value)) inp.value = ''; }
+          return;
+        }
+      });
+      bmRoot.addEventListener('keydown', function (ev) {
+        if (!ev.target || ev.target.id !== 'bmChatInput') return;
+        if (ev.key === 'Enter' && !ev.isComposing) {
+          ev.preventDefault();
+          if (bmChatSendText(ev.target.value)) ev.target.value = '';
+        }
+      });
+      /* 아이폰 키보드: 부루마불 톡 입력창이 포커스를 받으면 톡방과 같은 키보드 보정을 돌린다 */
+      document.addEventListener('focusin', function (e) {
+        if (e.target && e.target.id === 'bmChatInput') { try { kbKick(); } catch (err) {} }
+      });
+      document.addEventListener('focusout', function (e) {
+        if (e.target && e.target.id === 'bmChatInput') {
+          setTimeout(function () { try { applyKeyboardLayout(); resetDocScroll(); } catch (err) {} }, 80);
+        }
+      });
+    }
     var snd = document.getElementById('bmSnd');
     if (snd) snd.addEventListener('click', function () {
       SND.sfxOn = !SND.sfxOn;
@@ -13672,6 +14020,26 @@
         resultOpen: !!ON.resultOpen, mirrorDice: !!ON.mirrorDice, myTurn: bmIsMyTurn(), finishRx: ON.finishRx || 0,
         backup: (function () { try { return !!localStorage.getItem(bmOnKey()); } catch (e) { return false; } })() },
       n: BM_N, def: BM_DEF.length, cells: Object.keys(BM_PLACES).length
+    };
+  };
+
+  /* 점검용 상태 노출 — v74 부루마불 톡 상태(앱 동작에는 관여하지 않는다) */
+  if (typeof window !== 'undefined') window.__bmChat = function () {
+    var t = document.getElementById('bmChatToast');
+    var h = document.getElementById('bmChat');
+    var l = document.getElementById('bmChatLast');
+    var list = document.getElementById('bmChatList');
+    return {
+      open: !!BMC.open, tab: BMC.tab, unread: BMC.unread || 0, count: BMC.list.length, gid: BMC.gid || '',
+      list: BMC.list.map(function (m) { return { from: m.from, kind: m.kind, text: m.text, sid: m.sid, ts: m.ts, mid: m.mid }; }),
+      toast: t ? { on: t.classList.contains('on'), text: String(t.innerText || '').replace(/\s+/g, ' ').trim(),
+        sticker: !!t.querySelector('.ct-bub.sticker'), who: (function () { var w = t.querySelector('.ct-who'); return w ? w.textContent : ''; })() } : null,
+      bar: l ? String(l.textContent || '') : '',
+      sheet: !!(h && !h.hidden && h.classList.contains('on')),
+      sheetScroll: list ? [list.scrollWidth, list.clientWidth] : null,
+      tabs: document.getElementById('bmChatTabs') ? document.getElementById('bmChatTabs').children.length : 0,
+      sticks: document.querySelectorAll('#bmChatSticks .bm-cs-stick, #bmChatSticks .bm-cs-emoji').length,
+      chips: document.querySelectorAll('#bmChatQuick .bm-cs-chip').length
     };
   };
 

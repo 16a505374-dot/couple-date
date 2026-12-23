@@ -2318,3 +2318,98 @@ body.kb-open .spell-chip{margin-bottom:5px}
   .dy-cal-foot i.rp{width:10px}
   .plan-card .pc-range{font-size:10px;padding:3px 7px;gap:4px}
 }
+
+/* ══════════ v74 — 💬 부루마불 톡 + 이모티콘 (실시간 말풍선 토스트 · 하단 톡 시트) ══════════ */
+.bm-chat-btn{position:relative}
+.bm-chat-badge{display:inline-grid;place-items:center;min-width:15px;height:15px;padding:0 3px;margin-left:3px;border-radius:999px;background:#ff3b6b;color:#fff;font-size:9px;font-weight:900;line-height:1;vertical-align:1px}
+.bm-chat-badge[hidden]{display:none}
+/* 보드 아래 💬 톡 바 + 원탭 리액션 3개 */
+.bm-chatbar{display:flex;align-items:center;gap:4px;padding:0 2px;min-width:0}
+.bm-chatbar .bm-chat-open{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:5px;padding:7px 10px;border-radius:12px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);color:#fff;font-size:11.5px;font-weight:800;letter-spacing:-.2px;text-align:left}
+.bm-chatbar .bm-chat-open:active{transform:scale(.985);background:rgba(255,255,255,.2)}
+.bm-chatbar .ic{flex:none;font-size:13px;line-height:1}
+.bm-chatbar .last{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:rgba(255,255,255,.86);font-weight:700}
+.bm-chatbar .unread{flex:none;display:inline-grid;place-items:center;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:#ff3b6b;color:#fff;font-size:10px;font-weight:900;line-height:1}
+.bm-chatbar .unread[hidden]{display:none}
+.bm-chat-qk{flex:none;width:32px;height:32px;border-radius:11px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);font-size:16px;line-height:1;display:grid;place-items:center;padding:0}
+.bm-chat-qk:active{transform:scale(.92);background:rgba(255,255,255,.24)}
+/* 보드 위 말풍선 토스트 — 몇 초간 떴다가 사라진다 */
+.bm-chat-toast{position:absolute;left:0;right:0;top:calc(46px + env(safe-area-inset-top));z-index:12;display:flex;justify-content:center;padding:0 16px;pointer-events:none;opacity:0;transform:translateY(-8px) scale(.96);transition:opacity .2s ease,transform .24s cubic-bezier(.2,1.5,.4,1)}
+.bm-chat-toast.on{opacity:1;transform:none}
+.bm-chat-toast.out{opacity:0;transform:translateY(-6px) scale(.97)}
+.ct-card{max-width:min(300px,86%);display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0}
+.ct-card.me{align-items:flex-end}
+.ct-who{display:inline-flex;align-items:center;gap:3px;padding:2px 8px;border-radius:999px;background:rgba(15,8,30,.82);border:1px solid rgba(255,255,255,.3);color:#fff;font-size:10px;font-weight:900;letter-spacing:-.2px;line-height:1.25;white-space:nowrap}
+.ct-bub{max-width:100%;padding:7px 11px;border-radius:14px;border-bottom-left-radius:5px;background:#fff;color:#3b1d33;font-size:13.5px;font-weight:800;line-height:1.35;letter-spacing:-.2px;word-break:break-word;box-shadow:0 10px 24px -12px rgba(0,0,0,.9);border:1.5px solid #ffd0e0}
+.ct-bub.p0{border-color:#8fe2ff}
+.ct-bub.p1{border-color:#ffb0a0}
+.ct-card.me .ct-bub{border-bottom-left-radius:14px;border-bottom-right-radius:5px;background:linear-gradient(180deg,#fff6e0,#ffe2ec);color:#5a1d3d}
+.ct-bub.sticker{padding:4px;width:72px;height:72px;background:#fff;border-radius:16px}
+.ct-bub.sticker svg{display:block;width:100%;height:100%}
+/* 하단 톡 시트 */
+.bm-chat{position:absolute;inset:0;z-index:5;display:none}
+.bm-chat.on{display:block}
+.bm-chat[hidden]{display:none !important}
+.bm-chat-back{position:absolute;inset:0;background:rgba(8,4,20,.48)}
+.bm-chat-sheet{position:absolute;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));max-height:78%;display:flex;flex-direction:column;gap:5px;padding:9px 10px 10px;border-radius:20px;background:linear-gradient(180deg,#fff7fb,#ffeef5);border:1.5px solid #ffd0e0;box-shadow:0 24px 60px -20px rgba(0,0,0,.85);color:#4a1d33;min-width:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
+.bm-chat-sheet::-webkit-scrollbar{width:0}
+.bm-cs-head{display:flex;align-items:center;gap:6px;min-width:0;flex:none}
+.bm-cs-ttl{font-size:13px;font-weight:900;color:#9d1f4b;letter-spacing:-.3px;white-space:nowrap}
+.bm-cs-pres{flex:1 1 auto;min-width:0;font-size:10px;font-weight:800;color:#2c7a4b;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.2px}
+.bm-cs-x{flex:none;width:28px;height:28px;border-radius:9px;background:#fff;border:1px solid #f0c6d8;color:#9d1f4b;font-size:12px;display:grid;place-items:center;padding:0}
+.bm-cs-x:active{transform:scale(.94)}
+.bm-cs-list{flex:1 1 auto;min-height:46px;max-height:170px;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:6px;padding:6px 5px;border-radius:12px;background:rgba(255,255,255,.78);border:1px solid #f3dbe5;scrollbar-width:none}
+.bm-cs-list::-webkit-scrollbar{width:0}
+.bm-cs-empty{margin:auto;font-size:11px;font-weight:700;color:#9a7d8c;text-align:center;line-height:1.55;word-break:keep-all;padding:4px}
+.bm-cmsg{display:flex;flex-direction:column;align-items:flex-start;gap:2px;max-width:84%;min-width:0}
+.bm-cmsg.me{align-self:flex-end;align-items:flex-end}
+.cm-who{display:flex;align-items:center;gap:4px;font-size:9.5px;font-weight:800;color:#8a5a74;line-height:1.2}
+.cm-who b{font-weight:900;color:#5a2a45}
+.cm-who em{font-style:normal;font-weight:700;color:#a58c9a}
+.cm-bub{max-width:100%;padding:5px 9px;border-radius:12px;border-bottom-left-radius:4px;background:#fff;border:1.5px solid #f0d3e0;font-size:12.5px;font-weight:800;color:#3b1d33;line-height:1.35;word-break:break-word;letter-spacing:-.2px}
+.bm-cmsg.me .cm-bub{border-bottom-left-radius:12px;border-bottom-right-radius:4px;background:linear-gradient(180deg,#fff1dd,#ffe0ec);border-color:#ffc4d8}
+.bm-cmsg.p0 .cm-bub{border-color:#a9e2f7}
+.bm-cmsg.p1 .cm-bub{border-color:#ffb9ab}
+.cm-bub.sticker{padding:3px;width:58px;height:58px;background:#fff;border-radius:13px}
+.cm-bub.sticker svg{display:block;width:100%;height:100%}
+/* 짧은 리액션 문구 칩 · 이모티콘 탭 · 스티커 판 */
+.bm-cs-quick{flex:none;display:flex;gap:4px;overflow-x:auto;overscroll-behavior:contain;padding:1px 1px 2px;scrollbar-width:none}
+.bm-cs-quick::-webkit-scrollbar{height:0}
+.bm-cs-chip{flex:none;white-space:nowrap;padding:5px 9px;border-radius:999px;background:#fff;border:1.5px solid #f3bfd3;color:#8a2b55;font-size:11px;font-weight:900;letter-spacing:-.2px;line-height:1.2}
+.bm-cs-chip:active{transform:scale(.96);background:#ffeef5}
+.bm-cs-tabs{flex:none;display:flex;gap:4px;min-width:0}
+.bm-cs-tab{flex:1 1 0;min-width:0;padding:5px 4px;border-radius:10px;background:#fff;border:1.5px solid #f0d3e0;color:#8a5a74;font-size:10.5px;font-weight:900;letter-spacing:-.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bm-cs-tab.on{background:linear-gradient(135deg,#ff8fb0,#c55cd6);border-color:#ff8fb0;color:#fff}
+.bm-cs-sticks{flex:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;max-height:112px;overflow-y:auto;overscroll-behavior:contain;padding:1px;scrollbar-width:none}
+.bm-cs-sticks::-webkit-scrollbar{width:0}
+.bm-cs-stick{aspect-ratio:1/1;min-width:0;padding:3px;border-radius:12px;background:#fff;border:1.5px solid #f3dbe5;display:grid;place-items:center}
+.bm-cs-stick svg{display:block;width:100%;height:100%}
+.bm-cs-stick:active{transform:scale(.93);background:#ffeef5}
+.bm-cs-emojis{grid-column:1 / -1;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
+.bm-cs-emoji{aspect-ratio:1/1;min-width:0;padding:0;border-radius:12px;background:#fff;border:1.5px solid #f3dbe5;font-size:22px;line-height:1;display:grid;place-items:center}
+.bm-cs-emoji:active{transform:scale(.92);background:#ffeef5}
+.bm-cs-inrow{flex:none;display:flex;gap:5px;align-items:center;min-width:0}
+.bm-cs-input{flex:1 1 auto;min-width:0;height:38px;padding:0 12px;border-radius:12px;border:1.5px solid #f0c6d8;background:#fff;color:#3b1d33;font-size:16px;font-weight:700;letter-spacing:-.2px;line-height:1.2;outline:none;-webkit-appearance:none;appearance:none}
+.bm-cs-input::placeholder{color:#b99aa9;font-weight:700;font-size:13px}
+.bm-cs-input:focus{border-color:#ff8fb0;box-shadow:0 0 0 3px rgba(255,143,176,.22)}
+.bm-cs-send{flex:none;height:38px;padding:0 13px;border-radius:12px;border:0;background:linear-gradient(135deg,#ff6b9a,#e2295d);color:#fff;font-size:12px;font-weight:900;letter-spacing:-.3px;white-space:nowrap}
+.bm-cs-send:active{transform:scale(.96)}
+/* 진짜 키보드가 올라왔을 때(아이폰 bm-kb · 안드로이드 resizes-content 의 짧은 높이)는
+   시트에 최근 대화 + 입력줄만 남기고 높이를 아낀다 */
+body.kb-open.bm-kb .bm-chat .bm-cs-quick,
+body.kb-open.bm-kb .bm-chat .bm-cs-tabs,
+body.kb-open.bm-kb .bm-chat .bm-cs-sticks{display:none}
+body.kb-open.bm-kb .bm-chat-sheet{max-height:calc(var(--app-h, 100dvh) - 12px)}
+@media (max-height:380px){
+  .bm-chat .bm-cs-quick,
+  .bm-chat .bm-cs-tabs,
+  .bm-chat .bm-cs-sticks{display:none}
+  .bm-chat-sheet{max-height:calc(100% - 12px)}
+}
+@media (max-width:380px){
+  .bm-ov .gt-snd .bct{display:none}
+  .bm-chat-qk{width:30px;height:30px;font-size:15px}
+  .bm-cs-stick[data-bm-chatst]{padding:2px}
+  .bm-cs-emojis{gap:3px}
+  .bm-cs-emoji{font-size:19px}
+}
