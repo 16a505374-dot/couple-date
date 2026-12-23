@@ -1983,6 +1983,10 @@ body.kb-open .spell-chip{margin-bottom:5px}
 @keyframes bmSpark{0%{opacity:.9;transform:rotate(var(--a)) translateX(22px) scale(.6)}30%{opacity:1;transform:rotate(var(--a)) translateX(var(--d,48px)) scale(1.25)}100%{opacity:0;transform:rotate(var(--a)) translateX(calc(var(--d,48px) * 1.35)) scale(.25)}}
 .bm-fx em{position:absolute;left:0;bottom:calc(var(--s) / 2 + 12px);transform:translateX(-50%);font-style:normal;font-size:clamp(11px,3.6vw,16px);font-weight:900;line-height:1.25;color:#1d1608;background:linear-gradient(180deg,#fff9e0,#ffd77e 52%,#e8b25c);border:2px solid rgba(255,255,255,.95);border-radius:999px;padding:3px 11px 4px;white-space:nowrap;box-shadow:0 9px 22px -8px rgba(0,0,0,.9);animation:bmPop .98s ease forwards;z-index:9}
 .bm-fx.dbl em{font-size:clamp(12px,3.9vw,18px);color:#2a1405;background:linear-gradient(180deg,#fff8d4,#ffc94f 46%,#ff9f5a);box-shadow:0 10px 26px -8px rgba(0,0,0,.95),0 0 0 4px rgba(255,178,80,.42),0 0 28px rgba(255,196,80,.7)}
+/* v75 — 무인도 탈출처럼 긴 결과 문구는 보드 안에서 두 줄로 줄바꿈 */
+.bm-fx em.long{white-space:normal;width:max-content;max-width:min(64vw,244px);text-align:center;line-height:1.2;padding:4px 12px 5px}
+.bm-fx em .nw{white-space:nowrap}
+.bm-fx.dbl em.long{font-size:clamp(12px,3.5vw,16px)}
 @keyframes bmPop{0%{opacity:0;transform:translateX(-50%) translateY(7px) scale(.5)}22%{opacity:1;transform:translateX(-50%) translateY(-3px) scale(1.14)}38%{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}74%{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}100%{opacity:0;transform:translateX(-50%) translateY(-11px) scale(.98)}}
 .bm-board .bm-wave{position:absolute;inset:-3%;z-index:5;pointer-events:none;border-radius:50%;border:3px solid rgba(255,228,158,.8);box-shadow:0 0 34px rgba(255,200,90,.6),inset 0 0 26px rgba(255,214,130,.35);animation:bmWave .66s cubic-bezier(.16,.72,.3,1) forwards}
 @keyframes bmWave{0%{transform:scale(.16);opacity:.92}100%{transform:scale(1.04);opacity:0}}

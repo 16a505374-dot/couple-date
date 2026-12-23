@@ -11236,7 +11236,7 @@
   /* ══════════════ 🎲 커플 부루마불 — 우리 둘 여행 보드 (v65 · 100% 국내 여행지 테마 v66) ══════════════
      「뚜벅이 야구장」 부루마불의 🔥 레이지 충전 주사위를 커플 앱의 여행 테마로 새로 담았다.
      · 28칸 여행 보드: 🧳 여행 출발(출발) · 국내 대표 여행지 10 · 숨은 국내 알짜 여행지 10 ·
-       👑 국내 황금 여행지 2(설악산 공룡능선·울릉도·독도) · 🗝️ 여행 황금열쇠×2 · ⛈️ 기상 악화(2턴 쉬기) ·
+       👑 국내 황금 여행지 2(설악산 공룡능선·울릉도·독도) · 🗝️ 여행 황금열쇠×2 · 🏝️ 무인도(2턴 갇힘 · 주사위 더블이면 탈출 · v75) ·
        🚄 KTX 환승역(원하는 여행지로 이동) · 💰 여행 적금. (v66 — 해외 도시를 모두 빼고 100% 국내 22곳)
      · 땅을 사면 🏕️ 글램핑장 → 🏠 여행 숙소 → 🏨 리조트(3단계)까지 짓고 통행료가 오른다.
      · 상대 여행지에 들어가면 통행료를 내고 💞 애정 미션을 하나 해요.
@@ -11299,7 +11299,7 @@
     ulleung:    { nm: '울릉도', sub: '독도', full: '울릉도·독도', flag: '🇰🇷', t: 'g', sc: 'sea', color: '#d4a017', price: 1950000, tip: '동해 끝 푸른 섬, 울릉도와 독도 — 땅만 매입하는 특수 관광지' },
     seorak:     { nm: '공룡능선', sub: '설악산', full: '설악산 공룡능선', flag: '🇰🇷', t: 'g', sc: 'hill', color: '#c9a227', price: 2650000, tip: '구름 위로 이어진 국내 최고의 능선 — 땅만 매입하는 특수 관광지' }
   };
-  /* 28칸 배치 — 0 출발(bottom-right) → 7 기상 악화(bottom-left) → 14 KTX 환승역(top-left) → 21 적금(top-right) → 27
+  /* 28칸 배치 — 0 출발(bottom-right) → 7 무인도(bottom-left) → 14 KTX 환승역(top-left) → 21 적금(top-right) → 27
      v67: 특수 관광지(🏝️)는 17번(울릉도·독도)과 25번(설악산 공룡능선) — 3라인과 4라인의 잭팟 칸. */
   var BM_DEF = [
     { t: 'start' },
@@ -11380,7 +11380,7 @@
         toll: Math.round(pl.price * (gold ? BM_GOLD_TOLL_RATE : BM_TOLL_RATE)), tip: pl.tip };
     }
     if (d.t === 'key') return { kind: 'key', name: '여행 황금열쇠', short: '황금열쇠', full: '🗝️ 여행 황금열쇠', em: '🗝️', color: '#ffd282' };
-    if (d.t === 'cancel') return { kind: 'cancel', name: '기상 악화', short: '기상', full: '⛈️ 기상 악화', em: '⛈️', color: '#7fb8ff' };
+    if (d.t === 'cancel') return { kind: 'cancel', name: '무인도', short: '무인도', full: '🏝️ 무인도(2턴 갇힘 · 주사위 더블이면 탈출)', em: '🏝️', color: '#7fb8ff' };
     if (d.t === 'transit') return { kind: 'transit', name: 'KTX 환승역', short: '환승', full: '🚄 KTX 환승역', em: '🚄', color: '#c7a6ff' };
     if (d.t === 'savings') return { kind: 'savings', name: '여행 적금', short: '적금', full: '💰 여행 적금', em: '💰', color: '#ffb3a7' };
     return { kind: 'start', name: '여행 출발', short: '출발', full: '🧳 여행 출발', em: '🧳', color: '#7ee2a8' };
@@ -12035,7 +12035,7 @@
     try { bmRageCancel(); } catch (e) {}
     bmSfx('roll');
     ON.mirrorDice = true;
-    bmDiceShow(p.d1, p.d2, p.bonus || 0).then(function () {
+    bmDiceShow(p.d1, p.d2, p.bonus || 0, p.lbl || '').then(function () {
       ON.mirrorDice = false;
       var pend = ON.pending; ON.pending = null;
       if (pend) onBmState(pend);
@@ -12410,7 +12410,7 @@
       + '<li>🏷️ 여행지에 도착하면 땅을 사고, 🏕️ 글램핑장 → 🏠 여행 숙소 → 🏨 리조트(3단계)까지 지어요. 통행료가 쑥쑥!</li>'
       + '<li>💞 상대 여행지에 들어가면 통행료를 내고 애정 미션 하나를 해요.</li>'
       + '<li>🇰🇷 100% 국내 여행지 — 국내 대표 10곳 · 숨은 알짜 10곳 · 🏝️ 특수 관광지 2곳(설악산 공룡능선 · 울릉도·독도).</li>'
-      + '<li>🗝️ 여행 황금열쇠 · 💰 여행 적금 · ⛈️ 기상 악화(2턴 쉬기) · 🚄 KTX 환승역(원하는 여행지로 이동).</li>'
+      + '<li>🗝️ 여행 황금열쇠 · 💰 여행 적금 · 🏝️ 무인도(2턴 갇힘 · 차례마다 주사위를 굴려 <b>더블</b>이 나오면 탈출!) · 🚄 KTX 환승역(원하는 여행지로 이동).</li>'
       + '<li>🔥 주사위 단추를 <b>꾹 눌러</b> 게이지 100% <b>MAX RAGE!</b> → 불꽃·하트 폭발 + <b>보너스 +2칸</b>. 짧게 탭하면 가볍게 굴러가요.</li>'
       + '<li>📱 각자 폰으로 실시간 같이 하기 — 한쪽이 새 게임을 시작하면 상대 폰에도 같은 판이 바로 열려요.</li>'
       + '</ul></div>'
@@ -12451,6 +12451,11 @@
     if (!host) return;
     host.innerHTML = bmMissionHtml();
   }
+  /* v75 — 내 차례일 때 🏝️ 무인도에 갇혀 있으면 탈출 주사위 단추로 안내 */
+  function bmRollBtnLabel() {
+    var cur = BM.players && BM.players[BM.turn];
+    return (cur && cur.skip > 0) ? '🏝️ 탈출 주사위 굴리기' : '🎲 주사위 굴리기';
+  }
   function bmPlayHtml() {
     var p = BM.players || [];
     var me = BM.turn;
@@ -12462,7 +12467,7 @@
         + (debt > 0 ? '<i class="bm-wdebt">💳 -' + bmWon(debt) + '</i>' : '') + '</div>';
     }).join('');
     var logs = BM.log.slice(0, 3).map(function (t) { return '<p>' + bmEsc(t) + '</p>'; }).join('');
-    var btnTxt = BM.over ? '게임 끝' : (mine ? '🎲 주사위 굴리기' : (BM.mode === 'online' && p[me] ? ('⏳ ' + p[me].em + ' ' + p[me].name + '님 차례...') : '⏳ 상대 차례'));
+    var btnTxt = BM.over ? '게임 끝' : (mine ? bmRollBtnLabel() : (BM.mode === 'online' && p[me] ? ('⏳ ' + p[me].em + ' ' + p[me].name + '님 차례...') : '⏳ 상대 차례'));
     var dis = (BM.busy || BM.over || !mine) ? ' disabled' : '';
     var center = '<div class="bm-center">'
       + bmCenterArt()
@@ -12682,7 +12687,11 @@
       else if (i % 4 === 3) { kind = ' st'; ch = '★'; }
       html += '<i class="sp' + kind + '" style="--a:' + Math.round(i * (360 / n) + (i % 3) * 7) + 'deg; --d:' + (54 + (i % 4) * 17) + 'px">' + ch + '</i>';
     }
-    if (label) html += '<em>' + label + '</em>';
+    if (label) {
+      /* v75 — 긴 무인도 문구는 두 줄로 줄바꿈하되, 끝의 「3 + 3 = 6」 계산식은 통째로 붙여 둔다 */
+      var lab = String(label).replace(/(\d+(?: \+ \d+)+ = \d+)$/, '<span class="nw">$1</span>');
+      html += '<em' + (String(label).length > 16 ? ' class="long"' : '') + '>' + lab + '</em>';
+    }
     fx.innerHTML = html;
     box.appendChild(fx);
     setTimeout(function () {
@@ -12699,7 +12708,7 @@
     b.appendChild(w);
     setTimeout(function () { if (w.parentNode) w.parentNode.removeChild(w); }, 720);
   }
-  function bmDiceShow(d1, d2, bonus) {
+  function bmDiceShow(d1, d2, bonus, customLbl) {
     return new Promise(function (resolve) {
       var box = document.getElementById('bmDices');
       var e0 = document.getElementById('bmDie0'), e1 = document.getElementById('bmDie1');
@@ -12733,7 +12742,8 @@
         if (ctr2 && ctr2.classList) ctr2.classList.remove('rolling');
         var sum = d1 + d2 + (bonus || 0);
         var lbl;
-        if (bonus) lbl = '🔥 ' + d1 + ' + ' + d2 + ' + ' + bonus + ' = ' + sum;
+        if (customLbl) lbl = customLbl;                        /* v75 — 🏝️ 무인도 탈출 결과 문구 */
+        else if (bonus) lbl = '🔥 ' + d1 + ' + ' + d2 + ' + ' + bonus + ' = ' + sum;
         else if (dbl) lbl = '🎉 더블! ' + d1 + ' + ' + d2 + ' = ' + sum;
         else lbl = '🎲 ' + d1 + ' + ' + d2 + ' = ' + sum;
         bmSparkBurst(box, lbl, dbl || !!bonus);
@@ -12904,7 +12914,7 @@
     var btn = document.getElementById('bmRoll');
     if (btn && BM.phase === 'play' && !BM.over && !BM.busy && !btn.classList.contains('rolling')) {
       var mine = bmIsMyTurn();
-      btn.textContent = mine ? '🎲 주사위 굴리기'
+      btn.textContent = mine ? bmRollBtnLabel()
         : (BM.mode === 'online' && BM.players[BM.turn] ? ('⏳ ' + BM.players[BM.turn].em + ' ' + BM.players[BM.turn].name + '님 차례...') : '⏳ 상대 차례');
     }
   }
@@ -13073,27 +13083,69 @@
     if (BM.mode === 'online' && !bmIsMyTurn()) return;     /* 상대 차례에는 굴릴 수 없다 */
     var p = BM.turn, pl = BM.players[p];
     if (!pl) return;
-    if (pl.skip > 0) {
-      BM.rageBonus = 0;
-      pl.skip--;
-      bmLog('⛈️ ' + pl.name + ' 기상 악화로 쉬어가요 (' + pl.skip + '턴 남음)');
-      bmNextTurn();
-      return;
-    }
+    var island = pl.skip > 0;                  /* v75 — 🏝️ 무인도에 갇힌 차례 */
     BM.busy = true;
     try { sndUnlock(); } catch (e) {}
-    var bonus = BM.rageBonus || 0; BM.rageBonus = 0;
+    var bonus = island ? 0 : (BM.rageBonus || 0); BM.rageBonus = 0;
     var fd = BM.forceDice; BM.forceDice = 0;   /* 점검용(__bmForceDice)으로 지정한 눈이 있으면 그 눈을 쓴다 */
     var d1 = fd ? fd[0] : 1 + Math.floor(Math.random() * 6), d2 = fd ? fd[1] : 1 + Math.floor(Math.random() * 6);
+    var dbl = (d1 === d2);
     var total = d1 + d2 + bonus;
     BM.dice = [d1, d2];
-    bmLog('🎲 ' + pl.name + ' ' + d1 + ' + ' + d2 + ' = ' + (d1 + d2) + (bonus ? ' (🔥 MAX 보너스 +' + bonus + ')' : ''));
+    var islandLbl = '', left = 0;
+    if (island) {
+      /* v75 — 🏝️ 무인도: 일반 턴과 똑같이 주사위를 굴리고(애니메이션·효과음·결과 연출·상대 폰 동기화)
+         · 더블 → 탈출 성공! 그 눈만큼 이동하고 더블 규칙대로 한 번 더
+         · 아니면 → 탈출 실패, 남은 턴을 안내하고 상대 차례로 */
+      if (dbl) {
+        pl.skip = 0;
+        islandLbl = '🏝️✨ 더블! 무인도 탈출 성공! ' + d1 + ' + ' + d2 + ' = ' + (d1 + d2);
+        bmLog('🏝️✨ ' + pl.name + ' ' + d1 + ' + ' + d2 + ' 더블! 무인도 탈출 성공!');
+      } else {
+        left = Math.max(0, pl.skip - 1);
+        pl.skip = left;
+        islandLbl = '🏝️ 탈출 실패 · ' + (left > 0 ? ('남은 ' + left + '턴') : '다음 턴 출발!');
+        bmLog('🏝️ ' + pl.name + ' ' + d1 + ' + ' + d2 + ' — 무인도 탈출 실패' + (left > 0 ? (' (남은 ' + left + '턴)') : ' · 다음 턴부터 출발!'));
+      }
+    } else {
+      bmLog('🎲 ' + pl.name + ' ' + d1 + ' + ' + d2 + ' = ' + (d1 + d2) + (bonus ? ' (🔥 MAX 보너스 +' + bonus + ')' : ''));
+    }
     bmPaintLog();
     bmSfx('roll');
     if (BM.mode === 'online' && ON.active) {
-      bmSend('roll', { from: S.me, p: p, d1: d1, d2: d2, bonus: bonus, dbl: (d1 === d2), total: total, gid: BM.gid || '' });
+      bmSend('roll', { from: S.me, p: p, d1: d1, d2: d2, bonus: bonus, dbl: dbl, total: total, gid: BM.gid || '',
+        island: island ? 1 : 0, escaped: (island && dbl) ? 1 : 0, left: left, lbl: islandLbl });
     }
-    var again = (d1 === d2);
+    if (island) {
+      bmDiceShow(d1, d2, 0, islandLbl).then(function () {
+        if (BM.over) { BM.busy = false; return; }
+        if (dbl) {
+          return bmWalk(p, d1 + d2).then(function () {
+            if (BM.over) return;
+            return bmLand(p);
+          }).then(function () {
+            if (BM.over) { BM.busy = false; return; }
+            BM.dbl++;
+            if (BM.dbl >= 3) { bmLog('더블 3번! 이번 턴은 여기까지'); BM.dbl = 0; bmNextTurn(); return; }
+            bmLog('더블! 한 번 더 굴려요'); BM.busy = false; bmRender(); bmOnlineSync({ render: true }); bmMaybeAI();
+          });
+        }
+        BM.dbl = 0;
+        if (pl.ai) return bmSleep(420).then(function () { bmNextTurn(); });
+        return bmAsk('🏝️ 무인도 — 탈출 실패',
+          '<p>주사위 <b>' + d1 + ' + ' + d2 + '</b>… 아쉽게도 더블이 아니에요!</p>'
+          + (left > 0
+            ? '<p><b>' + bmEsc(pl.name) + '</b>은(는) 아직 <b>무인도</b>에 갇혀 있어요. <b>남은 ' + left + '턴</b> — 다음 차례에 다시 더블에 도전!</p>'
+            : '<p>마지막 한 턴을 보냈어요. <b>다음 턴부터 출발</b>할 수 있어요!</p>'),
+          [{ label: '확인', cls: 'main' }]).then(function () { bmNextTurn(); });
+      }).catch(function () {
+        BM.busy = false;
+        bmLog('⚠️ 이번 수를 마무리하지 못했어요. 주사위를 다시 눌러 주세요');
+        bmRender();
+      });
+      return;
+    }
+    var again = dbl;
     bmDiceShow(d1, d2, bonus).then(function () {
       if (BM.over) return;
       return bmWalk(p, total);
@@ -13442,9 +13494,9 @@
     }
     if (info.kind === 'cancel') {
       pl.skip = 2;
-      bmLog('⛈️ ' + pl.name + ' 기상 악화! 다음 2턴은 쉬어가요');
+      bmLog('🏝️ ' + pl.name + ' 무인도에 갇혔어요! 2턴 동안 주사위 더블이 나와야 탈출');
       if (pl.ai) return bmSleep(360);
-      return bmAsk('⛈️ 기상 악화', '<p>갑자기 폭설·기상 악화로 길이 막혔어요.<br><b>' + bmEsc(pl.name) + '</b>은(는) <b>2턴</b>을 쉬어가요. 따뜻한 국밥 한 그릇 먹고 다시 출발!</p>', [{ label: '확인', cls: 'main' }]);
+      return bmAsk('🏝️ 무인도', '<p>갑자기 배가 좌초돼 <b>무인도</b>에 갇혔어요!<br><b>' + bmEsc(pl.name) + '</b>은(는) <b>2턴</b> 동안 무인도에서 쉬어가요.<br>차례가 되면 주사위를 굴려 <b>더블</b>이 나오면 바로 탈출!</p>', [{ label: '확인', cls: 'main' }]);
     }
     if (info.kind === 'transit') {
       if (pl.ai) {
@@ -13998,6 +14050,7 @@
     if (Array.isArray(patch.pos)) patch.pos.forEach(function (v, i) { if (BM.players[i] && v != null) BM.players[i].pos = Number(v) || 0; });
     if (Array.isArray(patch.debt)) patch.debt.forEach(function (v, i) { if (BM.players[i] && v != null) BM.players[i].debt = Number(v) || 0; });
     if (Array.isArray(patch.loans)) patch.loans.forEach(function (v, i) { if (BM.players[i] && v != null) BM.players[i].loans = Number(v) || 0; });
+    if (Array.isArray(patch.skip)) patch.skip.forEach(function (v, i) { if (BM.players[i] && v != null) BM.players[i].skip = Math.max(0, Number(v) || 0); });
     if (patch.owners) BM.owners = bmNormOwners(patch.owners);
     if (patch.turn != null) BM.turn = Number(patch.turn) === 1 ? 1 : 0;
     if (patch.debt && !Array.isArray(patch.debt)) BM.players.forEach(function (pl) { pl.debt = Number(patch.debt) || 0; });
@@ -14011,7 +14064,7 @@
       phase: BM.phase, mode: BM.mode, turn: BM.turn, busy: !!BM.busy, over: !!BM.over, winner: BM.winner,
       reason: BM.reason || '', kind: BM.kind || '', goal: BM_WIN_CASH,
       netCash: (BM.players || []).map(bmNetCash),
-      dice: BM.dice.slice(), gid: BM.gid || '', rev: BM.rev || 0,
+      dice: BM.dice.slice(), dbl: BM.dbl || 0, gid: BM.gid || '', rev: BM.rev || 0,
       players: (BM.players || []).map(function (p) { return { name: p.name, em: p.em, ai: !!p.ai, cash: p.cash, pos: p.pos, skip: p.skip, debt: p.debt || 0, loans: p.loans || 0 }; }),
       owners: BM.owners, log: BM.log.slice(0, 8),
       mission: BM.mission ? { mid: BM.mission.mid, from: BM.mission.from, to: BM.mission.to, text: BM.mission.text, place: BM.mission.place, done: !!BM.mission.done } : null,
