@@ -2417,3 +2417,150 @@ body.kb-open.bm-kb .bm-chat-sheet{max-height:calc(var(--app-h, 100dvh) - 12px)}
   .bm-cs-emojis{gap:3px}
   .bm-cs-emoji{font-size:19px}
 }
+
+/* ══════════ v76 — 🗺️ 마그넷 지도 × 사진·일기 연결 · 📚 여행 앨범 · ✨ 부루마불 찬스 카드 · 📅 흑곰팡 주간 미션 ══════════ */
+/* 📚 피드 — 여행 앨범 올리기 바 */
+.feed-albumbar{display:flex;padding:6px 16px 0}
+.feed-album-btn{flex:1;display:flex;align-items:center;justify-content:center;gap:5px;min-width:0;
+  padding:9px 12px;border-radius:14px;background:linear-gradient(135deg,#eef7ff,#f3ecff);border:1.5px dashed #b8c9f5;
+  color:#2b4a8b;font-size:12.5px;font-weight:800;letter-spacing:-.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.feed-album-btn b{font-weight:900;color:#1f3a76}
+.feed-album-btn .fa-em{font-size:13px;line-height:1}
+.feed-album-btn:active{transform:scale(.985);filter:brightness(.98)}
+/* 📍 지역 배지 (사진·일기·앨범) */
+.reg-chip{display:inline-flex;align-items:center;gap:3px;align-self:flex-start;margin:0 0 7px;padding:3px 9px;border-radius:999px;
+  background:#eef7ff;border:1px solid #cfe6ff;color:#1d4f80;font-size:11px;font-weight:900;letter-spacing:-.2px;line-height:1.25;white-space:nowrap}
+.diary .reg-chip{margin:0 0 8px}
+/* 📚 피드 — 앨범 카드 (격자) */
+.post.album .alb-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:11px 13px 8px}
+.post.album .alb-title{font-size:14.5px;font-weight:900;letter-spacing:-.3px;color:#222;word-break:break-word}
+.post.album .alb-meta{font-size:11.5px;font-weight:800;color:var(--sub);white-space:nowrap}
+.post.album .reg-chip{margin:0 13px 8px}
+.alb-grid{display:grid;gap:3px;padding:0 3px 3px}
+.alb-grid.n1{grid-template-columns:1fr}
+.alb-grid.n2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.alb-grid.n3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.alb-grid.n4{grid-template-columns:repeat(3,minmax(0,1fr))}
+.alb-ph{position:relative;padding:0;border:0;background:#f4f6f8;overflow:hidden;border-radius:8px;aspect-ratio:1/1;min-width:0;display:block;width:100%}
+.alb-ph img{width:100%;height:100%;object-fit:cover;display:block}
+.alb-ph:active{filter:brightness(.92)}
+.post.album .cap{padding:9px 13px 12px;margin:0;font-size:13.5px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
+/* 사진 크게 보기 — 앨범 좌우 넘기기 · 좋아요 · 📍 지역 연결 */
+.lb-nav{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 2px 8px}
+.lb-prev,.lb-next{width:36px;height:36px;border-radius:50%;background:#f2f4f7;color:#333;font-size:22px;font-weight:900;line-height:1;display:grid;place-items:center;padding:0}
+.lb-prev:disabled,.lb-next:disabled{opacity:.35}
+.lb-count{font-size:12.5px;font-weight:900;color:var(--sub);letter-spacing:-.2px}
+.lb-alb{text-align:center;font-size:12px;font-weight:900;color:#2b4a8b;margin:0 0 8px}
+.lb-regrow{display:flex;justify-content:center;margin:10px 0 0}
+.lb-regbtn{margin:0;font-size:12px;padding:6px 12px}
+.sheet .acts.lb-acts{flex-wrap:nowrap;gap:6px}
+.sheet .acts.lb-acts button{flex:1 1 0;min-width:0;padding:12px 4px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sheet .acts.lb-acts button.like{background:#fff0f5;color:#c8345f}
+.sheet .acts.lb-acts button.like.on{background:#ffe1ec}
+/* 시트 안 <select> (📍 지역 고르기) */
+.sheet .f select{width:100%;box-sizing:border-box;border:1.5px solid var(--line);border-radius:12px;padding:11px 36px 11px 12px;font-size:15px;font-weight:700;
+  background:#fbfcfd;outline:none;color:#2b2228;-webkit-appearance:none;appearance:none;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23707a88' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 14px center}
+.sheet .f select:focus{border-color:var(--coral);background-color:#fff}
+/* 📚 여행 앨범 시트 */
+.album-sheet .alb-sub{font-size:12px;font-weight:700;color:var(--sub);margin:0 2px 10px}
+.alb-pick-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin-bottom:12px}
+.alb-pick{position:relative;aspect-ratio:1/1;border-radius:10px;overflow:hidden;background:#eef1f5}
+.alb-pick img{width:100%;height:100%;object-fit:cover;display:block}
+.alb-pick-n{position:absolute;right:3px;top:3px;min-width:16px;height:16px;padding:0 3px;border-radius:8px;background:rgba(20,30,50,.68);color:#fff;font-size:10px;font-weight:900;display:grid;place-items:center}
+.alb-city-hint{font-size:11.5px;font-weight:800;color:#2b6cb0;margin:6px 2px 0}
+/* 🗺️ 도시 상세 — 이 지역의 사진·일기 */
+.cd-mem{margin:2px 0 14px;padding:12px;border-radius:16px;background:linear-gradient(170deg,#f6fbff,#f3f0ff);border:1px solid #dce8fb}
+.cd-mem-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.cd-mem-ttl{font-size:13.5px;font-weight:900;color:#1f3a76;letter-spacing:-.3px}
+.cd-mem-cnt{font-size:11.5px;font-weight:800;color:#5a78a8;white-space:nowrap}
+.cd-mem-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-bottom:8px}
+.cd-mem-ph{position:relative;aspect-ratio:1/1;min-width:0;padding:0;border:0;border-radius:11px;overflow:hidden;background:#e8eef6;display:block;width:100%}
+.cd-mem-ph img{width:100%;height:100%;object-fit:cover;display:block}
+.cd-mem-ph:active{filter:brightness(.92)}
+.cd-mem-alb{position:absolute;left:3px;right:3px;bottom:3px;display:block;padding:2px 5px;border-radius:7px;background:rgba(20,30,50,.62);color:#fff;font-size:9px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.cd-mem-diaries{display:flex;flex-direction:column;gap:5px}
+.cd-mem-diary{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;width:100%;text-align:left;padding:9px 10px;border-radius:12px;background:#fff;border:1px solid #e3e9f5}
+.cd-mem-diary:active{background:#f3f7ff}
+.cd-md-top{font-size:10.5px;font-weight:800;color:#6f7fa3;line-height:1.25}
+.cd-md-title{font-size:13px;font-weight:900;color:#1e2430;letter-spacing:-.2px;line-height:1.3;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cd-md-body{font-size:11.5px;font-weight:600;color:#5c6678;line-height:1.4;max-width:100%;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cd-mem-empty{margin:2px 0 0;font-size:12px;font-weight:700;color:#7a8aa5;line-height:1.55;word-break:keep-all}
+/* 도시 상세에서 펼친 일기 */
+.city-diary-sheet .cd-dy-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.city-diary-sheet .cd-dy-head .em{font-size:26px}
+.city-diary-sheet .cd-dy-head b{display:block;font-size:17px;font-weight:900;letter-spacing:-.3px}
+.city-diary-sheet .cd-dy-head span{font-size:12px;color:var(--sub);font-weight:700}
+.cd-dy-badge{display:inline-block;font-size:13px;margin:0 0 6px}
+.cd-dy-range{font-size:12px;font-weight:800;color:#7c4dff;margin:0 0 6px}
+.cd-dy-body{font-size:14.5px;line-height:1.65;color:#2b2228;white-space:pre-wrap;word-break:break-word;background:#fbfafc;border:1px solid #eee8f2;border-radius:14px;padding:12px 13px;margin:0 0 10px}
+/* 📍 지역 고르기 시트 */
+.city-pick-sheet .cp-search{width:100%;box-sizing:border-box;height:42px;padding:0 14px;border-radius:12px;border:1.5px solid #dfe5ee;background:#f7f9fc;font-size:15px;font-weight:700;margin:4px 0 10px;outline:none}
+.city-pick-sheet .cp-search:focus{border-color:#ffb6cd;background:#fff}
+.cp-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;max-height:48vh;overflow-y:auto;padding:2px 1px 4px}
+.cp-item{min-width:0;padding:9px 4px;border-radius:11px;background:#f6f8fb;border:1.5px solid #e6ebf2;color:#33404f;font-size:12.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cp-item.on{background:#eaf4ff;border-color:#7fbcf7;color:#1d4f80}
+.cp-item:active{transform:scale(.97)}
+.cp-item[hidden]{display:none}
+/* ✨ 부루마불 찬스 카드 */
+.bm-chc{margin:0 0 8px;padding:10px 11px;border-radius:13px;border:1.5px solid #ffd0e2;background:linear-gradient(170deg,#fff7fb,#fff0f6);text-align:left}
+.bm-chc .chc-k{display:inline-block;font-size:10px;font-weight:900;letter-spacing:-.2px;color:#a12a5c;background:#ffe1ee;border-radius:999px;padding:2px 8px;margin-bottom:5px}
+.bm-chc .chc-t{display:block;font-size:14px;font-weight:900;color:#3a1428;letter-spacing:-.3px;line-height:1.3;margin-bottom:3px}
+.bm-chc .chc-d{margin:0;font-size:12.5px;font-weight:700;line-height:1.5;color:#5a4250}
+.bm-chc .chc-d b{color:#b3164d}
+.bm-chc.minus{border-color:#cfe0ff;background:linear-gradient(170deg,#f6faff,#edf4ff)}
+.bm-chc.minus .chc-k{color:#214f8f;background:#dcebff}
+.bm-chc.minus .chc-d b{color:#1d4f80}
+.bm-chc.move{border-color:#c9ecd5;background:linear-gradient(170deg,#f4fdf8,#eafaf0)}
+.bm-chc.move .chc-k{color:#12684a;background:#d4f3e2}
+.bm-chc.move .chc-d b{color:#0e6a4a}
+.bm-chc.coin{border-color:#ffe08a;background:linear-gradient(170deg,#fffbea,#fff4cc)}
+.bm-chc.coin .chc-k{color:#8a5600;background:#ffe9a8}
+.bm-chc.coin .chc-d b{color:#8a5600}
+/* 📅 흑곰팡 주간 목표 미션 */
+.game-week{flex:none;display:flex;align-items:center;gap:6px;min-width:0;margin:0 2px;padding:6px 10px;border-radius:12px;text-align:left;
+  background:rgba(255,255,255,.11);border:1px solid rgba(255,255,255,.16);color:#fff;font-size:11.5px;font-weight:900;letter-spacing:-.2px}
+.game-week.has{background:linear-gradient(135deg,rgba(255,214,110,.3),rgba(255,143,176,.26));border-color:rgba(255,215,110,.72)}
+.game-week .gw-em{flex:none;font-size:12px;line-height:1}
+.game-week .gw-t{flex:none;white-space:nowrap}
+.game-week .gw-n{flex:none;font-size:11px;font-weight:900;color:#ffd76e;white-space:nowrap}
+.game-week .gw-bar{flex:1 1 auto;min-width:20px;height:6px;border-radius:999px;background:rgba(255,255,255,.16);overflow:hidden}
+.game-week .gw-bar i{display:block;height:100%;width:0%;border-radius:999px;background:linear-gradient(90deg,#ffd76e,#ff9d6b);transition:width .35s ease}
+.game-week .gw-reward{flex:none;font-size:10.5px;font-weight:900;color:#2b1b3d;background:linear-gradient(135deg,#ffe08a,#ffb347);padding:2px 7px;border-radius:999px;white-space:nowrap}
+.game-week .gw-reward[hidden]{display:none}
+.game-week:active{transform:scale(.985)}
+.week-ov{position:absolute;inset:0;z-index:95;display:flex;align-items:center;justify-content:center;padding:14px;
+  background:rgba(18,8,28,.62);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+.week-ov[hidden]{display:none !important}
+.week-card{width:100%;max-width:400px;max-height:100%;display:flex;flex-direction:column;gap:8px;padding:14px 13px 12px;border-radius:20px;
+  background:linear-gradient(170deg,#fff9fc,#f6efff);border:1.5px solid #ffd9e6;box-shadow:0 18px 50px -18px rgba(0,0,0,.7);color:#2b2228}
+.week-head{display:flex;align-items:center;gap:6px;min-width:0}
+.week-ttl{font-size:15px;font-weight:900;letter-spacing:-.4px;color:#4a1d33;white-space:nowrap}
+.week-range{flex:1 1 auto;min-width:0;font-size:11px;font-weight:900;color:#a1537a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.week-x{flex:none;width:30px;height:30px;border-radius:10px;background:#fff;border:1px solid #f0c6d8;color:#9d1f4b;font-size:13px;display:grid;place-items:center;padding:0}
+.week-sub{margin:0;font-size:11px;font-weight:700;color:#7a6873;line-height:1.45;word-break:keep-all}
+.week-list{flex:1 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:2px 0}
+.wk-row{padding:9px 10px;border-radius:14px;background:#fff;border:1.5px solid #f3dbe5}
+.wk-row.done{border-color:#ffd082;background:#fffaf0}
+.wk-row.claimed{opacity:.72}
+.wk-top{display:flex;align-items:center;gap:7px;min-width:0}
+.wk-em{flex:none;font-size:17px;line-height:1}
+.wk-tt{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px}
+.wk-title{font-size:12.5px;font-weight:900;letter-spacing:-.3px;color:#2b2228;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wk-prog{font-size:10.5px;font-weight:800;color:#8a7a86;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wk-btn{flex:none;height:30px;padding:0 10px;border-radius:10px;background:#f2f4f6;color:#8a7a86;font-size:11px;font-weight:900;white-space:nowrap;border:0}
+.wk-btn.ready{background:linear-gradient(135deg,#ffd76e,#ff9d6b);color:#4a1d33;box-shadow:0 6px 14px -10px rgba(255,157,107,.95)}
+.wk-btn.claimed{background:#eef7ee;color:#2c7a4b}
+.wk-btn.ready:active{transform:scale(.96)}
+.wk-bar{height:6px;border-radius:999px;background:#f3e7ee;overflow:hidden;margin-top:6px}
+.wk-bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#ffd76e,#ff9d6b);transition:width .3s ease}
+.week-foot{display:flex;align-items:center;gap:8px}
+.week-coins{flex:1 1 auto;min-width:0;font-size:12px;font-weight:900;color:#8a5600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.week-ok{flex:none;height:36px;padding:0 16px;border-radius:12px;background:linear-gradient(135deg,#ff6b9a,#e2295d);color:#fff;font-size:12.5px;font-weight:900}
+@media (max-width:360px){
+  .feed-album-btn{font-size:11.5px;padding:8px 8px}
+  .dy-add{padding:7px 9px;font-size:11px}
+  .week-card{padding:12px 10px 10px}
+  .wk-title{font-size:12px}
+}

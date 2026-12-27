@@ -739,6 +739,7 @@
       S.feed = r.data || [];
       initFeedSeen();
       renderFeed(); renderHome();
+      if (S.tab === 'map') { try { renderMap(); } catch (e) {} }   /* v76 — 지도 상세·다녀온 도시 칩의 사진·일기 수 갱신 */
       if (S.tab === 'feed' && !document.hidden) markFeedSeen(); else syncAppBadge();
     }
   }
@@ -2997,7 +2998,65 @@
       list.appendChild(el('div', 'empty', '아직 사진이 없어요. 오늘의 순간을 남겨봐요 📷'));
       return;
     }
-    rows.forEach(function (p) { list.appendChild(postNode(p)); });
+    /* v76 — 한 번에 올린 📚 여행 앨범(album_id)은 한 묶음 카드로, 낱장 사진은 그대로 */
+    feedGroups(rows).forEach(function (g) {
+      if (g.album) list.appendChild(albumNode(g.album, g.items));
+      else list.appendChild(postNode(g.items[0]));
+    });
+  }
+  /* 피드 목록을 앨범 묶음 단위로 — 처음 나온 순서를 지키고, 한 앨범의 사진은 업로드 순으로 */
+  function feedGroups(rows) {
+    var groups = [], byId = {};
+    (rows || []).forEach(function (p) {
+      var aid = p.album_id || '';
+      if (!aid) { groups.push({ album: '', items: [p] }); return; }
+      if (!byId[aid]) { byId[aid] = { album: aid, items: [] }; groups.push(byId[aid]); }
+      byId[aid].items.push(p);
+    });
+    groups.forEach(function (g) { if (g.album) g.items.sort(function (a, b) { return Number(a.id) - Number(b.id); }); });
+    return groups;
+  }
+  function albumDateLabel(items) {
+    var p = items && items[items.length - 1];
+    if (!p || !p.created_at) return '';
+    var d = new Date(p.created_at);
+    if (isNaN(d)) return '';
+    return (d.getMonth() + 1) + '월 ' + d.getDate() + '일';
+  }
+  function albumNode(aid, items) {
+    var first = items[0] || {};
+    var art = el('article', 'post album');
+    art.setAttribute('data-album', aid);
+    var head = el('div', 'alb-head');
+    head.appendChild(el('b', 'alb-title', '📚 ' + (first.album_title || '여행 앨범')));
+    var meta = items.length + '장 · ' + nameOf(first.sender) + (albumDateLabel(items) ? ' · ' + albumDateLabel(items) : '');
+    head.appendChild(el('span', 'alb-meta', meta));
+    art.appendChild(head);
+    /* 📍 연결된 지역 — 앨범 전체가 한 지역이면 배지 하나 */
+    var cid = '';
+    var sameCity = items.every(function (p) { var id = feedCityId(p); return id && id === feedCityId(first); });
+    if (sameCity) cid = feedCityId(first);
+    if (cid) art.appendChild(el('span', 'reg-chip', '📍 ' + cityNameOf(cid)));
+    var grid = el('div', 'alb-grid n' + Math.min(4, Math.max(1, items.length)));
+    items.forEach(function (p, i) {
+      var b = el('button', 'alb-ph');
+      b.type = 'button';
+      b.setAttribute('aria-label', '앨범 사진 ' + (i + 1) + ' / ' + items.length + ' 크게 보기');
+      var im = document.createElement('img');
+      im.src = p.photo_url || '';
+      im.alt = '우리 여행 앨범 사진';
+      im.loading = 'lazy';
+      b.appendChild(im);
+      b.addEventListener('click', function () { openLightbox(p, items); });
+      grid.appendChild(b);
+    });
+    art.appendChild(grid);
+    if (first.caption) {
+      var cap = el('p', 'cap');
+      cap.appendChild(document.createTextNode(first.caption));
+      art.appendChild(cap);
+    }
+    return art;
   }
   function postNode(p) {
     var art = el('article', 'post');
@@ -3025,6 +3084,8 @@
     acts.appendChild(el('span', 'meta', p.created_at ? (new Date(p.created_at).getMonth() + 1) + '월 ' + new Date(p.created_at).getDate() + '일 · ' + nameOf(p.sender) : ''));
     body.appendChild(acts);
 
+    var regC = feedCityOf(p);   /* v76 — 연결된 지역 배지 */
+    if (regC) body.appendChild(el('span', 'reg-chip', '📍 ' + regC.name));
     var cap = el('p', 'cap');
     cap.appendChild(el('b', null, nameOf(p.sender)));
     cap.appendChild(document.createTextNode(p.caption || ''));
@@ -3119,6 +3180,13 @@
     f.appendChild(cap);
     body.appendChild(f);
 
+    /* 📍 v76 — 이 사진을 지도 어느 지역에 연결할지 (빈 값이면 글에서 지명을 찾아 자동으로) */
+    var fCity = el('div', 'f');
+    fCity.appendChild(el('label', null, '📍 여행 지역 (선택)'));
+    var citySel = citySelectNode('photoCity', '');
+    fCity.appendChild(citySel);
+    body.appendChild(fCity);
+
     var acts = el('div', 'acts');
     var no = el('button', 'no', '취소');
     no.type = 'button';
@@ -3128,7 +3196,7 @@
     ok.addEventListener('click', async function () {
       ok.disabled = true; ok.textContent = '올리는 중…';
       try {
-        await uploadPhoto(file, (cap.value || '').trim());
+        await uploadPhoto(file, (cap.value || '').trim(), citySel.value || '');
         URL.revokeObjectURL(url);
         closeSheet();
         toast('사진을 올렸어요 💞');
@@ -3142,41 +3210,244 @@
     openSheet();
   }
 
-  async function uploadPhoto(file, caption) {
+  /* v76 — couple_feed 한 줄 넣기. city_id·album_id·album_title 컬럼이 아직 없는 옛 DB 에서도
+     사진이 저장되도록, 그 컬럼 오류가 나면 그 컬럼들만 빼고 다시 넣는다. */
+  function feedInsertRow(row) {
+    return sb.from('couple_feed').insert(row).then(function (r) {
+      if (r.error && /city_id|album_id|album_title/i.test(r.error.message || '')) {
+        var slim = {};
+        Object.keys(row).forEach(function (k) { if (k !== 'city_id' && k !== 'album_id' && k !== 'album_title') slim[k] = row[k]; });
+        return sb.from('couple_feed').insert(slim);
+      }
+      return r;
+    });
+  }
+  async function uploadPhoto(file, caption, cityId) {
     var blob = await compressImage(file, 1400);
     var path = safeRoomKey(S.code) + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.jpg';
     var up = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: false });
     if (up.error) throw new Error('사진 업로드 실패: ' + up.error.message);
     var pub = sb.storage.from(BUCKET).getPublicUrl(path);
-    var ins = await sb.from('couple_feed').insert({
-      room_code: S.code, sender: S.me, photo_url: pub.data.publicUrl, caption: caption || '', likes: []
+    var ins = await feedInsertRow({
+      room_code: S.code, sender: S.me, photo_url: pub.data.publicUrl, caption: caption || '', likes: [],
+      city_id: cityId || ''
     });
     if (ins.error) throw new Error(ins.error.message);
     await reloadFeed();
   }
 
-  function openLightbox(p) {
+  /* ══════════ 📚 v76 — 여러 장을 한 번에 올리는 「여행 앨범」 ══════════
+     · 피드의 「📚 여행 앨범」·다이어리 탭의 「📚 여행 앨범」 버튼 → 사진 여러 장을 한 번에 고른다
+     · 앨범 이름·한 줄 코멘트·여행한 날·📍 지역을 정해 한 번에 업로드 (album_id 로 묶는다)
+     · 같은 album_id 사진은 피드에서 한 장의 앨범 카드(격자)로 보이고, 누르면 좌우로 넘겨 볼 수 있다 */
+  var ALBUM_MAX = 20;
+  function openAlbumSheet(fileList) {
+    var files = Array.prototype.slice.call(fileList || []).filter(function (f) { return /^image\//.test(f.type || ''); });
+    if (!files.length) { toast('사진 파일만 고를 수 있어요'); return; }
+    var cut = 0;
+    if (files.length > ALBUM_MAX) { cut = files.length - ALBUM_MAX; files = files.slice(0, ALBUM_MAX); }
+    var urls = files.map(function (f) { return URL.createObjectURL(f); });
+    function cleanupUrls() { urls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) {} }); }
+
     var body = $('#sheetBody');
     body.textContent = '';
+    body.className = '';
+    body.classList.add('album-sheet');
+    var wrap = el('div', 'album-wrap');
+    var h = el('h3', null, '📚 여행 앨범 올리기');
+    wrap.appendChild(h);
+    wrap.appendChild(el('p', 'alb-sub', files.length + '장을 한 묶음 여행 앨범으로 한 번에 올려요' + (cut ? ' (최대 ' + ALBUM_MAX + '장 · ' + cut + '장은 빼고)' : '')));
+
+    var pv = el('div', 'alb-pick-grid');
+    files.forEach(function (f, i) {
+      var t = el('div', 'alb-pick');
+      var im = document.createElement('img');
+      im.src = urls[i]; im.alt = '고른 사진 ' + (i + 1);
+      t.appendChild(im);
+      t.appendChild(el('span', 'alb-pick-n', String(i + 1)));
+      pv.appendChild(t);
+    });
+    wrap.appendChild(pv);
+
+    var f1 = el('div', 'f');
+    f1.appendChild(el('label', null, '앨범 이름'));
+    var inTitle = document.createElement('input');
+    inTitle.id = 'albumTitle';
+    inTitle.placeholder = '예: 경주 1박 2일';
+    inTitle.maxLength = 40;
+    f1.appendChild(inTitle);
+    wrap.appendChild(f1);
+
+    var f2 = el('div', 'f');
+    f2.appendChild(el('label', null, '여행한 날'));
+    var inDate = document.createElement('input');
+    inDate.id = 'albumDate';
+    inDate.type = 'date';
+    inDate.value = todayStr();
+    f2.appendChild(inDate);
+    wrap.appendChild(f2);
+
+    var f3 = el('div', 'f');
+    f3.appendChild(el('label', null, '📍 여행 지역 (선택)'));
+    var citySel = citySelectNode('albumCity', '');
+    f3.appendChild(citySel);
+    var hint = el('p', 'alb-city-hint');
+    hint.hidden = true;
+    f3.appendChild(hint);
+    wrap.appendChild(f3);
+
+    var f4 = el('div', 'f');
+    f4.appendChild(el('label', null, '한 줄 코멘트'));
+    var cap = el('textarea');
+    cap.id = 'albumCaption';
+    cap.placeholder = '이 여행은 어땠나요? (예: 첨성대 야경이 최고였던 경주 여행 🌙)';
+    cap.maxLength = 300;
+    f4.appendChild(cap);
+    wrap.appendChild(f4);
+    /* 제목·코멘트에 지역 이름이 보이면(예: '경주') 아직 안 골랐을 때 조용히 알려 주고 골라 준다 */
+    function albumCityHint() {
+      var c = autoCityByText((inTitle.value || '') + ' ' + (cap.value || ''));
+      if (c && !citySel.value) {
+        citySel.value = c.id;
+        hint.textContent = '📍 글에서 「' + c.name + '」을(를) 찾아 지역을 골랐어요';
+        hint.hidden = false;
+      } else if (citySel.value) {
+        var picked = cityById(citySel.value);
+        hint.textContent = '📍 ' + (picked ? picked.name : '') + ' 지역에 연결돼요';
+        hint.hidden = false;
+      } else { hint.hidden = true; }
+    }
+    inTitle.addEventListener('input', albumCityHint);
+    cap.addEventListener('input', albumCityHint);
+    citySel.addEventListener('change', albumCityHint);
+
+    var acts = el('div', 'acts');
+    var no = el('button', 'no', '취소');
+    no.type = 'button';
+    no.addEventListener('click', function () { cleanupUrls(); closeSheet(); });
+    var ok = el('button', 'ok', '📚 ' + files.length + '장 올리기');
+    ok.type = 'button';
+    ok.addEventListener('click', async function () {
+      var cid = citySel.value || '';
+      var city = cityById(cid);
+      var title = (inTitle.value || '').trim() || ((city ? city.name : '여행') + ' 앨범');
+      var caption = (cap.value || '').trim();
+      var albumId = 'alb' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      var madeAt = albumCreatedAt(inDate.value);     /* 고른 「여행한 날」을 사진 날짜로 — 피드 표시·다녀온 날 연결에 쓰인다 */
+      ok.disabled = true; no.disabled = true;
+      var done = 0;
+      try {
+        for (var i = 0; i < files.length; i++) {
+          ok.textContent = '올리는 중… (' + (i + 1) + '/' + files.length + ')';
+          await uploadAlbumPhoto(files[i], { caption: caption, cityId: cid, albumId: albumId, albumTitle: title, createdAt: madeAt });
+          done++;
+        }
+        cleanupUrls();
+        closeSheet();
+        toast('📚 여행 앨범 ' + done + '장을 올렸어요 💞');
+        await reloadFeed();
+      } catch (e) {
+        ok.disabled = false; no.disabled = false;
+        ok.textContent = '📚 ' + (files.length - done) + '장 더 올리기';
+        toast(done ? (done + '장까지 올렸어요 · ' + (e.message || e)) : ('실패: ' + (e.message || e)));
+        if (done) reloadFeed();
+      }
+    });
+    acts.appendChild(no); acts.appendChild(ok);
+    wrap.appendChild(acts);
+    wrap.appendChild(el('p', 'dg-note', '고른 사진은 모두 한 앨범으로 묶여 피드에 격자 카드로 보여요. 지도에서 그 지역을 누르면 이 앨범 사진도 함께 모여요.'));
+    body.appendChild(wrap);
+    openSheet();
+  }
+  /* 「여행한 날」 YYYY-MM-DD → 그날 낮 12시(이 기기 시간) ISO. 잘못된 날짜면 '' (DB 기본값 now()) */
+  function albumCreatedAt(ds) {
+    if (!isYMD(ds)) return '';
+    var d = parseYMD(ds); if (!d) return '';
+    d.setHours(12, 0, 0, 0);
+    return d.toISOString();
+  }
+  async function uploadAlbumPhoto(file, opts) {
+    opts = opts || {};
+    var blob = await compressImage(file, 1400);
+    var path = safeRoomKey(S.code) + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.jpg';
+    var up = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+    if (up.error) throw new Error('사진 업로드 실패: ' + up.error.message);
+    var pub = sb.storage.from(BUCKET).getPublicUrl(path);
+    var row = {
+      room_code: S.code, sender: S.me, photo_url: pub.data.publicUrl, caption: opts.caption || '', likes: [],
+      city_id: opts.cityId || '', album_id: opts.albumId || '', album_title: opts.albumTitle || ''
+    };
+    if (opts.createdAt) row.created_at = opts.createdAt;
+    var ins = await feedInsertRow(row);
+    if (ins.error) throw new Error(ins.error.message);
+  }
+
+  /* v76 — 사진 크게 보기. list(같은 앨범 사진들)가 함께 오면 ‹ › 로 넘겨 보고,
+     📍 지역 연결 버튼으로 이 사진의 지도 지역을 바꿀 수 있다. */
+  function openLightbox(p, list) {
+    var items = (Array.isArray(list) && list.length) ? list : [p];
+    var idx = 0;
+    for (var i0 = 0; i0 < items.length; i0++) if (items[i0] && Number(items[i0].id) === Number(p.id)) { idx = i0; break; }
+    var cur = items[idx] || p;
+    var body = $('#sheetBody');
+    body.textContent = '';
+    body.className = '';
+    body.classList.add('lightbox-sheet');
+    if (items.length > 1) {
+      var nav = el('div', 'lb-nav');
+      var prev = el('button', 'lb-prev', '‹');
+      prev.type = 'button'; prev.setAttribute('aria-label', '이전 사진');
+      prev.disabled = idx <= 0;
+      prev.addEventListener('click', function () { if (idx > 0) openLightbox(items[idx - 1], items); });
+      var cnt = el('span', 'lb-count', (idx + 1) + ' / ' + items.length);
+      var next = el('button', 'lb-next', '›');
+      next.type = 'button'; next.setAttribute('aria-label', '다음 사진');
+      next.disabled = idx >= items.length - 1;
+      next.addEventListener('click', function () { if (idx < items.length - 1) openLightbox(items[idx + 1], items); });
+      nav.appendChild(prev); nav.appendChild(cnt); nav.appendChild(next);
+      body.appendChild(nav);
+      if (cur.album_title) body.appendChild(el('div', 'lb-alb', '📚 ' + cur.album_title));
+    }
     var img = el('img');
-    img.src = p.photo_url || '';
-    img.style.cssText = 'width:100%;border-radius:14px;max-height:64vh;object-fit:contain;background:#fff';
+    img.src = cur.photo_url || '';
+    img.style.cssText = 'width:100%;border-radius:14px;max-height:46vh;object-fit:contain;background:#fff';
     body.appendChild(img);
-    if (p.caption) {
-      var c = el('p', null, p.caption);
+    /* 📍 연결된 지역 — 누르면 이 사진의 지역을 바꿀 수 있다 */
+    var regRow = el('div', 'lb-regrow');
+    var regC = feedCityOf(cur);
+    var regBtn = el('button', 'reg-chip lb-regbtn', regC ? ('📍 ' + regC.name + ' ▾') : '📍 지역 연결하기');
+    regBtn.type = 'button';
+    regBtn.id = 'lbCityBtn';
+    regBtn.addEventListener('click', function () {
+      openCityPick(cur.city_id || '', function (cid) {
+        updateFeedCity(cur, cid).then(function (ok) {
+          openLightbox(cur, albumPeers(cur));
+          if (ok) toast(cid ? ('📍 ' + cityNameOf(cid) + ' 지역에 연결했어요') : '지역 연결을 해제했어요');
+        });
+      });
+    });
+    regRow.appendChild(regBtn);
+    body.appendChild(regRow);
+    if (cur.caption) {
+      var c = el('p', null, cur.caption);
       c.style.cssText = 'font-size:14px;line-height:1.5;margin:12px 2px;white-space:pre-wrap';
       body.appendChild(c);
     }
-    var acts = el('div', 'acts');
+    var acts = el('div', 'acts lb-acts');
+    var likes = Array.isArray(cur.likes) ? cur.likes : [];
+    var likeBtn = el('button', 'like' + (likes.indexOf(S.me) >= 0 ? ' on' : ''), (likes.indexOf(S.me) >= 0 ? '♥ ' : '♡ ') + likes.length);
+    likeBtn.type = 'button';
+    likeBtn.id = 'lbLike';
+    likeBtn.addEventListener('click', function () { toggleLike(cur); openLightbox(cur, items); });
     var del = el('button', 'danger', '이 사진 삭제');
     del.type = 'button';
     del.addEventListener('click', async function () {
       if (!confirm('이 사진을 피드에서 지울까요?')) return;
-      var r = await sb.from('couple_feed').delete().eq('id', p.id);
+      var r = await sb.from('couple_feed').delete().eq('id', cur.id);
       if (r.error) { toast('삭제 실패: ' + r.error.message); return; }
-      var idx = String(p.photo_url || '').indexOf('/couple-photos/');
-      if (idx >= 0) {
-        var path = decodeURIComponent(p.photo_url.slice(idx + '/couple-photos/'.length).split('?')[0]);
+      var idxp = String(cur.photo_url || '').indexOf('/couple-photos/');
+      if (idxp >= 0) {
+        var path = decodeURIComponent(cur.photo_url.slice(idxp + '/couple-photos/'.length).split('?')[0]);
         try { await sb.storage.from(BUCKET).remove([path]); } catch (e) { /* 파일은 남아도 피드는 지워짐 */ }
       }
       closeSheet(); await reloadFeed(); toast('지웠어요');
@@ -3184,8 +3455,51 @@
     var close = el('button', 'no', '닫기');
     close.type = 'button';
     close.addEventListener('click', closeSheet);
-    acts.appendChild(del); acts.appendChild(close);
+    acts.appendChild(likeBtn); acts.appendChild(del); acts.appendChild(close);
     body.appendChild(acts);
+    openSheet();
+  }
+  /* 사진의 📍 지역을 저장 — city_id 컬럼이 없는 옛 DB 면 알려 주고 false */
+  async function updateFeedCity(p, cityId) {
+    var r = await sb.from('couple_feed').update({ city_id: cityId || '' }).eq('id', p.id);
+    if (r.error) { toast('지역 연결 실패: ' + r.error.message); return false; }
+    p.city_id = cityId || '';
+    await reloadFeed();
+    return true;
+  }
+  /* 📍 지역 고르기 시트 — 검색어로 90개 시·군을 좁혀 고른다 */
+  function openCityPick(cur, onPick) {
+    var body = $('#sheetBody');
+    body.textContent = '';
+    body.className = '';
+    body.classList.add('city-pick-sheet');
+    body.appendChild(el('h3', null, '📍 지역 연결'));
+    body.appendChild(el('p', 'dg-note', '이 사진이 어느 지역의 추억인지 골라 두면, 지도에서 그 지역을 누를 때 함께 모여요.'));
+    var search = document.createElement('input');
+    search.id = 'cpSearch';
+    search.type = 'search';
+    search.placeholder = '지역 이름 검색 (예: 경주, 안동)';
+    search.autocomplete = 'off';
+    search.className = 'cp-search';
+    body.appendChild(search);
+    var list = el('div', 'cp-list');
+    function addItem(id, name) {
+      var b = el('button', 'cp-item' + ((cur || '') === id ? ' on' : ''), name);
+      b.type = 'button';
+      b.setAttribute('data-cp', id);
+      b.addEventListener('click', function () { onPick(id); });
+      list.appendChild(b);
+    }
+    addItem('', '연결 안 함');
+    kmapCities().forEach(function (c) { addItem(c.id, c.name); });
+    body.appendChild(list);
+    search.addEventListener('input', function () {
+      var q = String(search.value || '').trim();
+      Array.prototype.forEach.call(list.querySelectorAll('.cp-item'), function (b) {
+        var id = b.getAttribute('data-cp');
+        b.hidden = !!(q && (!id || b.textContent.indexOf(q) < 0));   /* 검색 중에는 「연결 안 함」 도 숨긴다 */
+      });
+    });
     openSheet();
   }
 
@@ -3852,6 +4166,230 @@
     }
     return null;
   }
+
+  /* ══════════════ 🗺️ 마그넷 지도 × 사진·일기 연결 (v76) ══════════════
+     · 사진(couple_feed.city_id)·교환일기(couple_diaries.city_id)에 지역(시·군 id)을 직접 연결한다.
+     · 직접 연결하지 않은 예전 사진·일기도 지도 상세에서 모아 볼 수 있게,
+       글에 지역 이름·가이드 명소가 있거나 다녀온 날(couple_map.visited_at)과 같은 날이면 조용히 추정해 연결한다. */
+  var CITY_POST_OK = ['에서', '에는', '에도', '으로', '까지', '부터', '보다', '처럼', '같이', '근처', '여행', '쯤', '쪽', '시', '군', '역', '앞', '바다',
+    '에', '은', '는', '이', '가', '을', '를', '의', '도', '로', '와', '과', '만'];
+  var CITY_AMBIG = { '부여': 1, '공주': 1, '동해': 1, '원주': 1, '상주': 1, '양산': 1, '진도': 1, '보은': 1, '화성': 1, '고성': 1, '영주': 1, '완도': 1, '신안': 1, '이천': 1, '사천': 1, '김천': 1, '영동': 1 };
+  var CITY_TOKENS = {};
+  function kmapCities() { return (window.KOREA_MAP && window.KOREA_MAP.cities) || []; }
+  function cityById(id) {
+    if (!id) return null;
+    var list = kmapCities();
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+  function cityNameOf(id) { var c = cityById(id); return c ? c.name : ''; }
+  /* 지명 + 조사 「로/으로」 (경주로 · 안동으로) */
+  function cityWithRo(name) {
+    var t = String(name || '');
+    if (!t) return '';
+    var code = t.charCodeAt(t.length - 1);
+    var batchim = (code >= 0xAC00 && code <= 0xD7A3) && ((code - 0xAC00) % 28) !== 0;
+    return t + (batchim ? '으로' : '로');
+  }
+  function isHangulch(ch) { return /[가-힣]/.test(ch || ''); }
+  function cityTokens(c) {
+    if (!c) return [];
+    if (CITY_TOKENS[c.id]) return CITY_TOKENS[c.id];
+    var out = [{ t: c.name, amb: !!CITY_AMBIG[c.name] }];
+    var g = (window.CITY_GUIDES || {})[c.id];
+    if (g && g.spots && g.spots.length) {
+      g.spots.forEach(function (sp) {
+        String(sp).split(/[·,/()]/).forEach(function (part) {
+          var t = part.replace(/\s+/g, ' ').trim();
+          if (t.length >= 2) out.push({ t: t, amb: false });
+        });
+      });
+    }
+    var seen = {}, res = [];
+    out.forEach(function (x) { if (!x.t || seen[x.t]) return; seen[x.t] = 1; res.push(x); });
+    CITY_TOKENS[c.id] = res;
+    return res;
+  }
+  /* 글에서 이 도시의 이름(또는 가이드 명소)을 찾으면 true.
+     · 앞 글자가 한글이면 다른 낱말 속 글자(수원화성 속 '화성')로 보고 넘긴다.
+     · '부여·공주·동해'처럼 흔한 낱말과 겹치는 두 글자 지명은 뒤에 조사·지명꼴이 붙거나 끊겨야 인정한다. */
+  function textHasCity(text, c) {
+    var s = String(text || '');
+    if (!s) return false;
+    var toks = cityTokens(c);
+    for (var k = 0; k < toks.length; k++) {
+      var t = toks[k].t, from = 0, idx;
+      while ((idx = s.indexOf(t, from)) >= 0) {
+        from = idx + 1;
+        if (idx > 0 && isHangulch(s.charAt(idx - 1))) continue;
+        if (toks[k].amb) {
+          var rest = s.slice(idx + t.length);
+          if (rest && isHangulch(rest.charAt(0))) {
+            var okPost = false;
+            for (var p = 0; p < CITY_POST_OK.length; p++) if (rest.indexOf(CITY_POST_OK[p]) === 0) { okPost = true; break; }
+            if (!okPost) continue;
+          }
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+  function autoCityByText(text) {
+    var list = kmapCities();
+    for (var i = 0; i < list.length; i++) if (textHasCity(text, list[i])) return list[i];
+    return null;
+  }
+  /* 사진·일기가 이 도시에 연결됐는지 — 'link'(직접 연결) · 'text'(이야기 속 지명) · 'date'(다녀온 날) · '' */
+  function feedCityMatch(p, c) {
+    if (!p || !c) return '';
+    if (p.city_id) return p.city_id === c.id ? 'link' : '';
+    if (textHasCity(p.caption || '', c)) return 'text';
+    var row = mapRowOf(c.id);
+    if (row && row.visited && row.visited_at && p.created_at && dayKey(p.created_at) === String(row.visited_at).slice(0, 10)) return 'date';
+    return '';
+  }
+  function diaryCityMatch(d, c) {
+    if (!d || !c) return '';
+    if (d.city_id) return d.city_id === c.id ? 'link' : '';
+    if (textHasCity((d.title || '') + ' ' + (d.body || ''), c)) return 'text';
+    var row = mapRowOf(c.id);
+    if (row && row.visited && row.visited_at && diaryCovers(d, row.visited_at)) return 'date';
+    return '';
+  }
+  function feedCityId(p) {
+    if (!p) return '';
+    if (p.city_id) return cityById(p.city_id) ? p.city_id : '';
+    var c = autoCityByText(p.caption || '');
+    return c ? c.id : '';
+  }
+  function diaryCityId(d) {
+    if (!d) return '';
+    if (d.city_id) return cityById(d.city_id) ? d.city_id : '';
+    var c = autoCityByText((d.title || '') + ' ' + (d.body || ''));
+    return c ? c.id : '';
+  }
+  function feedCityOf(p) { var id = feedCityId(p); return id ? cityById(id) : null; }
+  function diaryCityOf(d) { var id = diaryCityId(d); return id ? cityById(id) : null; }
+  /* 이 지역에 연결된 사진·일기를 최신순으로 모아 돌려준다 */
+  function cityMemories(c) {
+    var photos = (S.feed || []).filter(function (p) { return !!feedCityMatch(p, c); })
+      .sort(function (a, b) { return Number(b.id) - Number(a.id); });
+    var diaries = (S.diaries || []).filter(function (d) { return !!diaryCityMatch(d, c); })
+      .sort(function (a, b) {
+        var x = String(a.entry_date || ''), y = String(b.entry_date || '');
+        if (x !== y) return x < y ? 1 : -1;
+        return Number(b.id) - Number(a.id);
+      });
+    return { photos: photos, diaries: diaries };
+  }
+  /* 같은 여행 앨범(album_id)에 묶인 사진들 — 업로드 순 */
+  function albumPeers(p) {
+    if (!p || !p.album_id) return null;
+    var list = (S.feed || []).filter(function (x) { return x.album_id === p.album_id; })
+      .sort(function (a, b) { return Number(a.id) - Number(b.id); });
+    return list.length > 1 ? list : null;
+  }
+  /* 시·도별 묶음 <select> — 여행 앨범·교환일기·사진의 📍 지역 연결 */
+  function citySelectNode(id, selected) {
+    var sel = document.createElement('select');
+    if (id) sel.id = id;
+    var o0 = document.createElement('option');
+    o0.value = ''; o0.textContent = '📍 지역 연결 안 함';
+    sel.appendChild(o0);
+    var provs = (window.KOREA_MAP && window.KOREA_MAP.provinces) || [];
+    var byProv = {};
+    kmapCities().forEach(function (c) { (byProv[c.prov] = byProv[c.prov] || []).push(c); });
+    provs.forEach(function (p) {
+      var list = byProv[p.code];
+      if (!list || !list.length) return;
+      var g = document.createElement('optgroup');
+      g.label = p.short + ' · ' + p.name;
+      list.forEach(function (c) {
+        var o = document.createElement('option');
+        o.value = c.id; o.textContent = c.name;
+        g.appendChild(o);
+      });
+      sel.appendChild(g);
+    });
+    sel.value = selected && cityById(selected) ? selected : '';
+    return sel;
+  }
+  /* 도시 상세 시트 안 — 이 지역에 연결된 사진·교환일기 모아 보기 */
+  function cityMemoriesBox(c) {
+    var mem = cityMemories(c);
+    var box = el('div', 'cd-mem');
+    var head = el('div', 'cd-mem-head');
+    head.appendChild(el('b', 'cd-mem-ttl', '📸 이 지역의 사진·일기'));
+    head.appendChild(el('span', 'cd-mem-cnt', '사진 ' + mem.photos.length + '장 · 일기 ' + mem.diaries.length + '편'));
+    box.appendChild(head);
+    if (mem.photos.length) {
+      var grid = el('div', 'cd-mem-grid');
+      mem.photos.forEach(function (p) {
+        var b = el('button', 'cd-mem-ph');
+        b.type = 'button';
+        b.setAttribute('aria-label', '이 지역 사진 크게 보기');
+        var im = document.createElement('img');
+        im.src = p.photo_url || '';
+        im.alt = '이 지역 사진';
+        im.loading = 'lazy';
+        b.appendChild(im);
+        if (p.album_title) b.appendChild(el('span', 'cd-mem-alb', '📚 ' + p.album_title));
+        b.addEventListener('click', function () { openLightbox(p, albumPeers(p)); });
+        grid.appendChild(b);
+      });
+      box.appendChild(grid);
+    }
+    if (mem.diaries.length) {
+      var dl = el('div', 'cd-mem-diaries');
+      mem.diaries.forEach(function (d) {
+        var it = el('button', 'cd-mem-diary');
+        it.type = 'button';
+        it.appendChild(el('span', 'cd-md-top', (d.sender === 'a' ? '🐻' : '🐰') + ' ' + nameOf(d.sender) + ' · ' + diaryDateLabel(d.entry_date)));
+        it.appendChild(el('b', 'cd-md-title', d.title || '교환일기'));
+        var bt = String(d.body || '').replace(/\s+/g, ' ').trim();
+        if (bt) it.appendChild(el('span', 'cd-md-body', bt.length > 64 ? bt.slice(0, 64) + '…' : bt));
+        it.addEventListener('click', function () { openCityDiary(d, c); });
+        dl.appendChild(it);
+      });
+      box.appendChild(dl);
+    }
+    if (!mem.photos.length && !mem.diaries.length) {
+      var em = el('p', 'cd-mem-empty', '아직 이 지역에 연결된 사진·일기가 없어요.\n피드 사진·여행 앨범이나 교환일기에서 📍 지역을 연결하면 여기에 모여요.');
+      em.style.whiteSpace = 'pre-line';
+      box.appendChild(em);
+    }
+    return box;
+  }
+  /* 도시 상세에서 일기 한 편을 펼쳐 보는 시트 */
+  function openCityDiary(d, c) {
+    var body = $('#sheetBody');
+    body.textContent = '';
+    body.className = '';
+    body.classList.add('city-diary-sheet');
+    var head = el('div', 'cd-dy-head');
+    head.appendChild(el('span', 'em', d.sender === 'a' ? '🐻' : '🐰'));
+    var hb = el('div');
+    hb.appendChild(el('b', null, d.title || '교환일기'));
+    hb.appendChild(el('span', null, nameOf(d.sender) + ' · ' + diaryDateLabel(d.entry_date) + (c ? ' · 📍 ' + c.name : '')));
+    head.appendChild(hb);
+    body.appendChild(head);
+    var badges = (String(d.mood || '') + ' ' + (d.weather || '')).trim();
+    if (badges) body.appendChild(el('div', 'cd-dy-badge', badges));
+    var rg = diaryRange(d);
+    if (rg.ranged) body.appendChild(el('p', 'cd-dy-range', '🗓️ ' + diaryRangeShort(rg.start, rg.end) + ' · ' + rg.days + '일간'));
+    body.appendChild(el('p', 'cd-dy-body', d.body || ''));
+    var acts = el('div', 'acts');
+    var back = el('button', 'no', '← ' + (c ? cityWithRo(c.name) : '돌아가기'));
+    back.type = 'button';
+    back.addEventListener('click', function () { if (c) openCitySheet(c); else closeSheet(); });
+    var close = el('button', 'ok', '닫기');
+    close.type = 'button';
+    close.addEventListener('click', closeSheet);
+    acts.appendChild(back); acts.appendChild(close);
+    body.appendChild(acts);
+    openSheet();
+  }
   function renderMap() {
     if (!window.KOREA_MAP) return;
     buildMap();
@@ -3894,7 +4432,8 @@
     }
     cities.forEach(function (c) {
       var row = visitedIds[c.id];
-      var chip = el('button', 'visit-chip', '🧲 ' + c.name + (row.memo ? ' · ' + row.memo.slice(0, 14) : ''));
+      var mem = cityMemories(c), mn = mem.photos.length + mem.diaries.length;
+      var chip = el('button', 'visit-chip', '🧲 ' + c.name + (mn ? ' 📸' + mn : '') + (row.memo ? ' · ' + row.memo.slice(0, 14) : ''));
       chip.type = 'button';
       chip.addEventListener('click', function () { openCitySheet(c); });
       chips.appendChild(chip);
@@ -4970,6 +5509,9 @@
       mb.appendChild(mbtn);
       body.appendChild(mb);
     }
+
+    /* 📸 v76 — 이 지역에 연결된 사진·교환일기 모아 보기 */
+    body.appendChild(cityMemoriesBox(c));
 
     if (!seen) {
       var nn = el('p', 'dg-note', '🎲 랜덤 뽑기로 만난 도시예요. 다녀온 뒤에 여기에 날짜와 추억을 남기면 지도에 자석이 꽂혀요.');
@@ -6604,6 +7146,15 @@
       e.target.value = '';
       if (f) openPhotoSheet(f);
     });
+    /* 📚 v76 — 여행 앨범: 사진 여러 장을 한 번에 고른다 (피드·다이어리 탭에서 같은 파일 입력을 연다) */
+    function pickAlbumFiles() { var inp = $('#albumFile'); if (inp) inp.click(); }
+    if ($('#btnNewAlbum')) $('#btnNewAlbum').addEventListener('click', pickAlbumFiles);
+    if ($('#dyAlbumBtn')) $('#dyAlbumBtn').addEventListener('click', pickAlbumFiles);
+    if ($('#albumFile')) $('#albumFile').addEventListener('change', function (e) {
+      var fs = e.target.files ? Array.prototype.slice.call(e.target.files) : [];
+      e.target.value = '';
+      if (fs.length) openAlbumSheet(fs);
+    });
     Array.prototype.forEach.call(document.querySelectorAll('#feedTabs span'), function (s) {
       s.addEventListener('click', function () {
         S.feedFilter = s.getAttribute('data-f');
@@ -6960,6 +7511,8 @@
       top.appendChild(tools);
     }
     art.appendChild(top);
+    var regD = diaryCityOf(d);   /* v76 — 연결된 지역 배지 */
+    if (regD) art.appendChild(el('span', 'reg-chip', '📍 ' + regD.name));
 
     /* 🗓️ 기간 일기면 시작~종료 배지 한 줄 (v70) */
     var rgD = diaryRange(d);
@@ -7048,7 +7601,10 @@
   }
   async function reloadDiaries() {
     var r = await sb.from('couple_diaries').select('*').eq('room_code', S.code).order('id', { ascending: false }).limit(300);
-    if (!r.error) { S.diaries = r.data || []; renderDiary(); renderPlanCalendar(); }
+    if (!r.error) {
+      S.diaries = r.data || []; renderDiary(); renderPlanCalendar();
+      if (S.tab === 'map') { try { renderMap(); } catch (e) {} }   /* v76 — 지도 상세의 일기 수 갱신 */
+    }
   }
 
   /* ══════════════ 📅 다이어리 탭 (v40) ══════════════ */
@@ -7977,6 +8533,13 @@
     f5.appendChild(inBody);
     wrap.appendChild(f5);
 
+    /* 📍 v76 — 이 일기를 지도 어느 지역에 연결할지 (빈 값이면 글에서 지명을 찾아 자동으로) */
+    var f6 = el('div', 'f');
+    f6.appendChild(el('label', null, '📍 여행 지역 (선택)'));
+    var citySel = citySelectNode('dyCity', (d && d.city_id) || '');
+    f6.appendChild(citySel);
+    wrap.appendChild(f6);
+
     var acts = el('div', 'acts');
     var cancel = el('button', 'no', '취소');
     cancel.type = 'button';
@@ -7996,6 +8559,7 @@
         title: (inTitle.value || '').trim(),
         body: (inBody.value || '').trim(),
         sender: sender,
+        city_id: citySel.value || '',      /* v76 — 연결한 지역(시·군 id) */
         updated_at: new Date().toISOString()
       };
       if (!row.title && !row.body) { toast('제목이나 이야기를 적어 주세요'); return; }
@@ -8010,6 +8574,12 @@
       if (r.error && /end_date/i.test(r.error.message || '')) {
         /* end_date 컬럼이 아직 없는 옛 DB 에서도 일기는 저장되게 (v42 color · v51 plan_time 과 같은 방식) */
         delete row.end_date;
+        if (d) r = await sb.from('couple_diaries').update(row).eq('id', d.id);
+        else r = await sb.from('couple_diaries').insert(row);
+      }
+      if (r.error && /city_id/i.test(r.error.message || '')) {
+        /* city_id 컬럼이 아직 없는 옛 DB 에서도 일기는 저장되게 (v76) */
+        delete row.city_id;
         if (d) r = await sb.from('couple_diaries').update(row).eq('id', d.id);
         else r = await sb.from('couple_diaries').insert(row);
       }
@@ -10123,6 +10693,184 @@
   var G_LV_MULT = [1, 1.2, 1.5, 1.8, 2, 2.2, 2.5, 2.8, 3, 3.2, 3.5, 4];
   var G_MULT_MAX = 4.5;          /* v69: 배율 상한 — Lv.14 부터 ×4.5 로 고정 */
   var G_INT_MAX = 2147483647;    /* Supabase couple_rooms.score/level 은 integer(4바이트) 상한 */
+
+  /* ══════════════ 📅 v76 흑곰팡 주간 목표 미션 & 하트 코인 보상 ══════════════
+     · 매주 월요일 00:00(이 기기 시간)에 새로 시작 — 주 시작일(월요일 YYYY-MM-DD)을 주차 키로 쓴다
+     · 이 폰·이 방·이 사람별 localStorage (cd_wk76_<방>_<a|b>) — 복권·하트 코인과 같은 방식
+     · 목표를 채우면 [받기] 로 🪙 하트 코인 보상을 한 번만 받는다 (lotAddCoins)
+     · 기록: 한 판 끝(gEnd) → 판 수·최고점·누적점·최고 레벨 / 블록 터뜨리기(gResolve·gDetonate) → 개수 */
+  var WK_MISSIONS = [
+    { id: 'play3', em: '🎮', title: '흑곰팡 3판 즐기기', goal: 3, unit: '판', coin: 15, get: function () { return WK.plays; } },
+    { id: 'best1500', em: '⭐', title: '한 판에 1,500점 넘기기', goal: 1500, unit: '점', coin: 20, get: function () { return WK.best; } },
+    { id: 'total6000', em: '💖', title: '이번 주 누적 6,000점', goal: 6000, unit: '점', coin: 30, get: function () { return WK.total; } },
+    { id: 'lv3', em: '🎉', title: '한 판에서 Lv.3 도달', goal: 3, unit: 'Lv', coin: 25, get: function () { return WK.maxLv; } },
+    { id: 'clear120', em: '🧩', title: '블록 120개 터뜨리기', goal: 120, unit: '개', coin: 20, get: function () { return WK.cleared; } }
+  ];
+  var WK = { key: '', week: '', plays: 0, best: 0, total: 0, maxLv: 0, cleared: 0, claimed: {}, saveTimer: null };
+  function wkMonday(ds) {
+    var d = parseYMD(ds); if (!d) d = new Date();
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    return ymd(d);
+  }
+  function wkKey() { return 'cd_wk76_' + safeRoomKey(S.code || 'room') + '_' + (S.me === 'b' ? 'b' : 'a'); }
+  function wkEnsure() {
+    var k = wkKey(), wk = wkMonday(todayStr());
+    if (WK.key === k && WK.week === wk) return;
+    WK.key = k; WK.week = wk;
+    WK.plays = 0; WK.best = 0; WK.total = 0; WK.maxLv = 0; WK.cleared = 0; WK.claimed = {};
+    var j = null;
+    try { j = JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { j = null; }
+    if (j && j.week === wk) {
+      WK.plays = Math.max(0, Math.floor(j.plays || 0));
+      WK.best = Math.max(0, Math.floor(j.best || 0));
+      WK.total = Math.max(0, Math.floor(j.total || 0));
+      WK.maxLv = Math.max(0, Math.floor(j.maxLv || 0));
+      WK.cleared = Math.max(0, Math.floor(j.cleared || 0));
+      WK.claimed = (j.claimed && typeof j.claimed === 'object') ? j.claimed : {};
+    }
+  }
+  function wkSave() {
+    if (!WK.key) return;
+    try {
+      localStorage.setItem(WK.key, JSON.stringify({
+        week: WK.week, plays: WK.plays, best: WK.best, total: WK.total, maxLv: WK.maxLv, cleared: WK.cleared, claimed: WK.claimed
+      }));
+    } catch (e) {}
+  }
+  function wkScheduleSave() {
+    if (WK.saveTimer) return;
+    WK.saveTimer = setTimeout(function () { WK.saveTimer = null; wkSave(); }, 350);
+  }
+  function wkMission(id) {
+    for (var i = 0; i < WK_MISSIONS.length; i++) if (WK_MISSIONS[i].id === id) return WK_MISSIONS[i];
+    return null;
+  }
+  function wkDone(m) { return !!m && m.get() >= m.goal; }
+  function wkClaimable() {
+    return WK_MISSIONS.filter(function (m) { return wkDone(m) && !WK.claimed[m.id]; });
+  }
+  function wkAddCleared(n) {
+    if (!G.on || !G.started) return;
+    wkEnsure();
+    if (!(n > 0)) return;
+    WK.cleared = Math.min(9999, WK.cleared + Math.floor(n));
+    wkScheduleSave();
+  }
+  function wkRecordRun(score, lv) {
+    wkEnsure();
+    var sc = Math.max(0, Math.floor(Number(score) || 0)), l = Math.max(0, Math.floor(Number(lv) || 0));
+    WK.plays += 1;
+    WK.total = Math.min(99999999, WK.total + sc);
+    WK.best = Math.max(WK.best, sc);
+    WK.maxLv = Math.max(WK.maxLv, l);
+    wkSave();
+    return wkClaimable().length;
+  }
+  function wkClaim(id) {
+    wkEnsure();
+    var m = wkMission(id);
+    if (!m) return false;
+    if (!wkDone(m)) { toast('아직 목표를 다 채우지 않았어요'); return false; }
+    if (WK.claimed[id]) { toast('이미 받은 보상이에요'); return false; }
+    WK.claimed[id] = true;
+    wkSave();
+    try { lotAddCoins(m.coin); } catch (e) {}
+    toast('🪙 하트 코인 +' + m.coin + '개 · ' + m.title + ' 달성!');
+    wkPaint();
+    return true;
+  }
+  function wkClaimAll() {
+    wkEnsure();
+    var list = wkClaimable(), got = 0;
+    if (!list.length) { toast('받을 보상이 없어요'); return 0; }
+    list.forEach(function (m) { WK.claimed[m.id] = true; got += m.coin; });
+    wkSave();
+    try { lotAddCoins(got); } catch (e) {}
+    toast('🎁 주간 미션 보상 🪙 하트 코인 +' + got + '개를 받았어요!');
+    wkPaint();
+    return got;
+  }
+  function wkRangeText() {
+    var s = wkMonday(todayStr()), e = addDays(s, 6);
+    var a = parseYMD(s), b = parseYMD(e);
+    return (a.getMonth() + 1) + '/' + a.getDate() + ' ~ ' + (b.getMonth() + 1) + '/' + b.getDate();
+  }
+  function wkPaint() {
+    if (typeof document === 'undefined') return;
+    wkEnsure();
+    var doneN = 0, clN = wkClaimable().length;
+    WK_MISSIONS.forEach(function (m) { if (wkDone(m)) doneN++; });
+    var cnt = document.getElementById('gameWeekCount');
+    if (cnt) cnt.textContent = doneN + '/' + WK_MISSIONS.length;
+    var bar = document.getElementById('gameWeekBar');
+    if (bar) bar.style.width = Math.round(doneN / WK_MISSIONS.length * 100) + '%';
+    var rw = document.getElementById('gameWeekReward');
+    if (rw) { rw.hidden = clN === 0; rw.textContent = '🎁 ' + clN; }
+    var btn = document.getElementById('gameWeekBtn');
+    if (btn) btn.classList.toggle('has', clN > 0);
+    var range = document.getElementById('weekRange');
+    if (range) range.textContent = wkRangeText();
+    var coins = document.getElementById('weekCoins');
+    if (coins) { try { lotEnsure(); coins.textContent = '🪙 ' + fmtNum(LOT.coins) + ' 하트 코인'; } catch (e) {} }
+    var host = document.getElementById('weekList');
+    if (!host) return;
+    host.textContent = '';
+    WK_MISSIONS.forEach(function (m) {
+      var cur = m.get(), done = wkDone(m), claimed = !!WK.claimed[m.id];
+      var pct = Math.max(0, Math.min(100, Math.round(cur / m.goal * 100)));
+      var row = el('div', 'wk-row' + (done ? ' done' : '') + (claimed ? ' claimed' : ''));
+      row.setAttribute('data-wk', m.id);
+      var top = el('div', 'wk-top');
+      top.appendChild(el('span', 'wk-em', m.em));
+      var tt = el('div', 'wk-tt');
+      tt.appendChild(el('b', 'wk-title', m.title));
+      tt.appendChild(el('span', 'wk-prog', fmtNum(Math.min(cur, m.goal)) + ' / ' + fmtNum(m.goal) + m.unit + ' · 🪙 ' + m.coin));
+      top.appendChild(tt);
+      var act = el('button', 'wk-btn' + (claimed ? ' claimed' : (done ? ' ready' : '')), claimed ? '✅ 받음' : (done ? '받기' : '진행 중'));
+      act.type = 'button';
+      act.setAttribute('data-wk-claim', m.id);
+      if (!done || claimed) act.disabled = true;
+      top.appendChild(act);
+      row.appendChild(top);
+      var pb = el('div', 'wk-bar');
+      var pi = el('i');
+      pi.style.width = pct + '%';
+      pb.appendChild(pi);
+      row.appendChild(pb);
+      host.appendChild(row);
+    });
+  }
+  function wkOpen() {
+    var ov = document.getElementById('weekOv');
+    if (!ov) return;
+    wkPaint();
+    ov.hidden = false;
+    ov.setAttribute('aria-hidden', 'false');
+  }
+  function wkClose() {
+    var ov = document.getElementById('weekOv');
+    if (!ov) return;
+    ov.hidden = true;
+    ov.setAttribute('aria-hidden', 'true');
+  }
+  function wkBind() {
+    var btn = document.getElementById('gameWeekBtn');
+    if (btn) btn.addEventListener('click', wkOpen);
+    var x = document.getElementById('weekClose');
+    if (x) x.addEventListener('click', wkClose);
+    var ok = document.getElementById('weekOk');
+    if (ok) ok.addEventListener('click', wkClose);
+    var list = document.getElementById('weekList');
+    if (list) list.addEventListener('click', function (ev) {
+      var t = ev.target;
+      while (t && t !== list) {
+        if (t.getAttribute && t.getAttribute('data-wk-claim')) { wkClaim(t.getAttribute('data-wk-claim')); return; }
+        t = t.parentNode;
+      }
+    });
+    var ov = document.getElementById('weekOv');
+    if (ov) ov.addEventListener('click', function (ev) { if (ev.target === ov) wkClose(); });
+  }
   function gTarget(lv) {
     if (lv <= G_LV_TARGETS.length) return G_LV_TARGETS[lv - 1];
     /* v69: Lv.13+ 는 점진적 2차 증가 — 20200 + 3000*d + 750*d*(d-1) (d = lv-12)
@@ -10563,6 +11311,7 @@
     gHud();
     renderQuickBar();
     if (S.code) lotSync();          /* 전환 바의 🪙 코인을 지금 값으로 */
+    try { wkEnsure(); wkPaint(); } catch (e) {}   /* v76 — 주간 목표 미션 진행도 */
     ov.hidden = false;
     ov.setAttribute('aria-hidden', 'false');
   }
@@ -10827,6 +11576,7 @@
       var mult = gMult();
       var gain = Math.round((cleared.length * 12 + ex.bears * 40 + ex.witches * 90) * (1 + (G.combo - 1) * 0.4) * mult);
       G.score += gain;
+      try { wkAddCleared(cleared.length); } catch (e) {}   /* v76 — 주간 미션: 블록 터뜨린 개수 */
       sfxFloat('+' + gain, 'score');
       if (ex.witches) gWitchFx(ex.witches);
       else { sfxSpecial(); sfxFloat('🖤 흑곰 폭탄!', 'pop'); }
@@ -10958,6 +11708,7 @@
       var mult = gMult();
       var gain = Math.round((cleared.length * 10 + ex.bears * 40 + ex.witches * 90) * (1 + (G.combo - 1) * 0.5) * mult);
       G.score += gain;
+      try { wkAddCleared(cleared.length); } catch (e) {}   /* v76 — 주간 미션: 블록 터뜨린 개수 */
       sfxFloat('+' + gain, 'score');
       if (G.combo > 1) sfxFloat('COMBO x' + G.combo + (mult > 1 ? ' ×' + mult.toFixed(1) : '') + '!', 'combo');
       else if (mult > 1) sfxFloat('Lv.' + G.lv + ' ×' + mult.toFixed(1), 'pop');
@@ -11134,6 +11885,12 @@
       if (lotGrantBonus(1)) msg += ' · 🎟️ 보너스 복권 +1장!';
       else msg += ' · 🎟️ 보너스 복권은 이미 ' + LOT_BONUS_MAX + '장 가득!';
     }
+    /* v76 — 📅 주간 목표 미션 기록 (판 수·최고점·누적점·최고 레벨) */
+    try {
+      var wkNew = wkRecordRun(G.score, G.lv);
+      if (wkNew > 0) msg += ' · 📅 주간 미션 보상 ' + wkNew + '개를 받을 수 있어요!';
+      wkPaint();
+    } catch (e) {}
     $('#gameOverMsg').textContent = msg;
     var board = $('#gameOverBoard');
     board.textContent = '';
@@ -11147,6 +11904,7 @@
   function bindGame() {
     var board = $('#gameBoard');
     if (!board) return;
+    wkBind();     /* 📅 v76 주간 목표 미션 버튼·시트 */
     /* 🎵 iOS 사파리: 게임 화면을 포함한 모든 터치에서 AudioContext 잠금을 다시 푸는 일은
        v50 전역 처리(sndBindRecovery — pointerdown·touchstart·keydown)가 맡는다. */
     var bgmBtn = $('#sndBgm'), sfxBtn = $('#sndSfx');
@@ -11236,7 +11994,7 @@
   /* ══════════════ 🎲 커플 부루마불 — 우리 둘 여행 보드 (v65 · 100% 국내 여행지 테마 v66) ══════════════
      「뚜벅이 야구장」 부루마불의 🔥 레이지 충전 주사위를 커플 앱의 여행 테마로 새로 담았다.
      · 28칸 여행 보드: 🧳 여행 출발(출발) · 국내 대표 여행지 10 · 숨은 국내 알짜 여행지 10 ·
-       👑 국내 황금 여행지 2(설악산 공룡능선·울릉도·독도) · 🗝️ 여행 황금열쇠×2 · 🏝️ 무인도(2턴 갇힘 · 주사위 더블이면 탈출 · v75) ·
+       👑 국내 황금 여행지 2(설악산 공룡능선·울릉도·독도) · 🗝️ 여행 황금열쇠×1 · ✨ 찬스 카드×1(돈·이동·하트 코인 이벤트 덱 · v76) · 🏝️ 무인도(2턴 갇힘 · 주사위 더블이면 탈출 · v75) ·
        🚄 KTX 환승역(원하는 여행지로 이동) · 💰 여행 적금. (v66 — 해외 도시를 모두 빼고 100% 국내 22곳)
      · 땅을 사면 🏕️ 글램핑장 → 🏠 여행 숙소 → 🏨 리조트(3단계)까지 짓고 통행료가 오른다.
      · 상대 여행지에 들어가면 통행료를 내고 💞 애정 미션을 하나 해요.
@@ -11306,7 +12064,7 @@
     { t: 'p', s: 'busan' }, { t: 'p', s: 'daegu' }, { t: 'key' },
     { t: 'p', s: 'andong' }, { t: 'p', s: 'geoje' }, { t: 'p', s: 'jinju' },
     { t: 'cancel' },
-    { t: 'p', s: 'yeosu' }, { t: 'p', s: 'gyeongju' }, { t: 'p', s: 'gangneung' }, { t: 'key' },
+    { t: 'p', s: 'yeosu' }, { t: 'p', s: 'gyeongju' }, { t: 'p', s: 'gangneung' }, { t: 'chance' },
     { t: 'p', s: 'sokcho' }, { t: 'p', s: 'jeju' },
     { t: 'transit' },
     { t: 'p', s: 'chuncheon' }, { t: 'p', s: 'jeonju' }, { t: 'g', s: 'ulleung' },
@@ -11316,20 +12074,62 @@
     { t: 'g', s: 'seorak' }, { t: 'p', s: 'tongyeong' }, { t: 'p', s: 'gapyeong' }
   ];
   var BM_KEYS = [
-    { t: '🗺️ 다음 여행지 공짜 뽑기!', d: '여행 경품에 당첨돼 <b>+80만원</b>을 받았어요.', amt: 800000 },
-    { t: '💞 사랑 고백 미션', d: '상대에게 “사랑해” 세 번 말하기 성공! 보너스 <b>+50만원</b>.', amt: 500000 },
-    { t: '📸 인생샷 건졌어요', d: '둘 다 마음에 드는 사진 성공! <b>+40만원</b>.', amt: 400000 },
-    { t: '🎡 놀이공원 자유이용권', d: '퍼레이드가 최고였어요! 추억 보너스 <b>+36만원</b>.', amt: 360000 },
-    { t: '🍜 현지 맛집 발견', d: '줄 서서 먹은 국수 한 그릇! 맛집 보너스 <b>+30만원</b>.', amt: 300000 },
-    { t: '🎫 액티비티 후기 당첨', d: '래프팅 후기 공모에 당첨돼 <b>+24만원</b>.', amt: 240000 },
-    { t: '💞 어깨 주물러 주기 미션', d: '상대 어깨 주물러 주기 성공! <b>+20만원</b>.', amt: 200000 },
-    { t: '🛍️ 기념품 쇼핑', d: '선물 사느라 <b>-24만원</b>을 썼어요.', amt: -240000 },
-    { t: '🏨 숙소 조식 업그레이드', d: '조식 뷔페로 업그레이드! <b>-20만원</b>.', amt: -200000 },
-    { t: '🚕 기차역 택시비', d: '기차역까지 택시를 탔어요 <b>-16만원</b>.', amt: -160000 },
-    { t: '☔ 여행지 소나기', d: '우산 사느라 <b>-10만원</b>.', amt: -100000 },
-    { t: '🍦 길거리 간식', d: '아이스크림 하나 나눠 먹고 <b>-4만원</b>.', amt: -40000 },
-    { t: '💌 숙소 깜짝 이벤트', d: '투숙객 이벤트에 당첨돼 <b>+60만원</b>!', amt: 600000 },
-    { t: '🧳 캐리어 파손', d: '캐리어 수리비 <b>-30만원</b>.', amt: -300000 }
+    { t: '🗺️ 다음 여행지 공짜 뽑기!', d: '여행 경품에 당첨돼 <b>+80만원</b>을 받았어요.', amt: 800000, k: 'plus' },
+    { t: '💞 사랑 고백 미션', d: '상대에게 “사랑해” 세 번 말하기 성공! 보너스 <b>+50만원</b>.', amt: 500000, k: 'plus' },
+    { t: '📸 인생샷 건졌어요', d: '둘 다 마음에 드는 사진 성공! <b>+40만원</b>.', amt: 400000, k: 'plus' },
+    { t: '🎡 놀이공원 자유이용권', d: '퍼레이드가 최고였어요! 추억 보너스 <b>+36만원</b>.', amt: 360000, k: 'plus' },
+    { t: '🍜 현지 맛집 발견', d: '줄 서서 먹은 국수 한 그릇! 맛집 보너스 <b>+30만원</b>.', amt: 300000, k: 'plus' },
+    { t: '🎫 액티비티 후기 당첨', d: '래프팅 후기 공모에 당첨돼 <b>+24만원</b>.', amt: 240000, k: 'plus' },
+    { t: '💞 어깨 주물러 주기 미션', d: '상대 어깨 주물러 주기 성공! <b>+20만원</b>.', amt: 200000, k: 'plus' },
+    { t: '🛍️ 기념품 쇼핑', d: '선물 사느라 <b>-24만원</b>을 썼어요.', amt: -240000, k: 'minus' },
+    { t: '🏨 숙소 조식 업그레이드', d: '조식 뷔페로 업그레이드! <b>-20만원</b>.', amt: -200000, k: 'minus' },
+    { t: '🚕 기차역 택시비', d: '기차역까지 택시를 탔어요 <b>-16만원</b>.', amt: -160000, k: 'minus' },
+    { t: '☔ 여행지 소나기', d: '우산 사느라 <b>-10만원</b>.', amt: -100000, k: 'minus' },
+    { t: '🍦 길거리 간식', d: '아이스크림 하나 나눠 먹고 <b>-4만원</b>.', amt: -40000, k: 'minus' },
+    { t: '💌 숙소 깜짝 이벤트', d: '투숙객 이벤트에 당첨돼 <b>+60만원</b>!', amt: 600000, k: 'plus' },
+    { t: '🧳 캐리어 파손', d: '캐리어 수리비 <b>-30만원</b>.', amt: -300000, k: 'minus' },
+    /* v76 — 국내 여행 테마 황금열쇠 10장 추가 (총 24장) */
+    { t: '🚄 KTX 조기 예매 할인', d: '미리 예매해 운 좋게 할인표를 샀어요. <b>+18만원</b>.', amt: 180000, k: 'plus' },
+    { t: '🍊 제주 감귤 한 상자', d: '산지 직송 감귤이 도착했어요! <b>+12만원</b>.', amt: 120000, k: 'plus' },
+    { t: '♨️ 온천 리조트 이용권', d: '커플 온천권 당첨! <b>+32만원</b>.', amt: 320000, k: 'plus' },
+    { t: '🏕️ 글램핑 바비큐 세트', d: '숙소 바비큐 세트가 무료로 나왔어요. <b>+26만원</b>.', amt: 260000, k: 'plus' },
+    { t: '🎆 불꽃축제 명당 자리', d: '불꽃축제 명당을 잡았어요! <b>+22만원</b>.', amt: 220000, k: 'plus' },
+    { t: '📷 필름카메라 현상 실패', d: '소중한 사진이 흐릿하게… <b>-9만원</b>.', amt: -90000, k: 'minus' },
+    { t: '🅿️ 주차비 폭탄', d: '관광지 주차비가 생각보다 비쌌어요. <b>-8만원</b>.', amt: -80000, k: 'minus' },
+    { t: '🎟️ 축제 입장권 재구매', d: '표를 잃어버려 다시 샀어요. <b>-14만원</b>.', amt: -140000, k: 'minus' },
+    { t: '🍲 시장 먹거리 지출', d: '시장 구경하다 먹거리 지출 <b>-7만원</b>.', amt: -70000, k: 'minus' },
+    { t: '🧴 선크림·모기약 구입', d: '여행 필수품 챙기느라 <b>-5만원</b>.', amt: -50000, k: 'minus' }
+  ];
+  /* ✨ v76 — 찬스 카드 (11번 칸). 국내 여행 테마 이벤트 20장:
+     · k:'plus' | 'minus' — 돈을 벌거나 쓴다 (amt)
+     · k:'move' — 칸 이동 (to: 칸 번호로 이동 · move: 그만큼 앞으로)
+     · k:'coin' — 🪙 하트 코인 보상 (coin)
+     찬스 칸은 11번이므로 to: 7(무인도) 14(KTX 환승역) 21(여행 적금) 3(황금열쇠) 0(출발), move: 5(→16 전주)가
+     서로 다른 다음 장면으로 이어진다. (황금열쇠 덱에는 이동 카드가 없어 카드가 끝없이 이어지지 않는다) */
+  var BM_CHANCE = [
+    { k: 'plus', t: '🚄 KTX 조기 예매 성공', d: '미리 잡아 둔 KTX 할인표! <b>+15만원</b>', amt: 150000 },
+    { k: 'plus', t: '🏨 호텔 조식 무료 업그레이드', d: '호텔 조식이 무료로 떨어졌어요. <b>+20만원</b>', amt: 200000 },
+    { k: 'plus', t: '🎟️ 테마파크 자유이용권 당첨', d: '경품 이벤트에 당첨! <b>+30만원</b>', amt: 300000 },
+    { k: 'plus', t: '💳 숙소 캐시백', d: '숙소 카드 캐시백이 들어왔어요. <b>+35만원</b>', amt: 350000 },
+    { k: 'plus', t: '🍊 지역 특산품 택배', d: '고향에서 보내 준 특산품! <b>+12만원</b>', amt: 120000 },
+    { k: 'plus', t: '🎁 여행지 축제 경품', d: '축제 룰렛에서 경품 당첨! <b>+25만원</b>', amt: 250000 },
+    { k: 'plus', t: '📸 인생샷 스튜디오 쿠폰', d: '커플 스튜디오 쿠폰을 받았어요. <b>+18만원</b>', amt: 180000 },
+    { k: 'plus', t: '🥩 숙소 바비큐 파티', d: '숙소 바비큐가 무료로 준비됐어요. <b>+22만원</b>', amt: 220000 },
+    { k: 'minus', t: '🌧️ 갑자기 쏟아진 소나기', d: '우산과 우비를 샀어요. <b>-9만원</b>', amt: -90000 },
+    { k: 'minus', t: '🚕 야간 택시비', d: '막차를 놓쳐 택시를 탔어요. <b>-15만원</b>', amt: -150000 },
+    { k: 'minus', t: '🧳 캐리어 바퀴 수리', d: '수하물 수리비 <b>-12만원</b>', amt: -120000 },
+    { k: 'minus', t: '🍜 맛집 웨이팅 → 룸서비스', d: '웨이팅이 길어 호텔 룸서비스를 시켰어요. <b>-20만원</b>', amt: -200000 },
+    { k: 'minus', t: '🩹 트레킹 발목 물집', d: '약국에서 파스와 반창고 구입 <b>-6만원</b>', amt: -60000 },
+    { k: 'minus', t: '🅿️ 주차비 정산 실수', d: '주차비를 두 번 냈어요. <b>-8만원</b>', amt: -80000 },
+    { k: 'move', t: '⛈️ 배편 결항 · 무인도 표류', d: '태풍으로 배가 끊겨 <b>🏝️ 무인도</b>로 흘러갔어요!', to: 7 },
+    { k: 'move', t: '🚄 KTX 환승역 매표소', d: 'KTX 환승역(<b>14번</b>)으로 이동해 원하는 여행지를 골라요!', to: 14 },
+    { k: 'move', t: '💰 여행 적금 만기 안내', d: '여행 적금(<b>21번</b>) 창구로 이동! 이자가 차곡차곡!', to: 21 },
+    { k: 'move', t: '🗝️ 반짝이는 황금열쇠 발견', d: '여행 황금열쇠(<b>3번</b>) 칸으로 이동!', to: 3 },
+    { k: 'move', t: '🗺️ 여행 첫날로 돌아가기', d: '출발점(<b>🧳 여행 출발</b>)으로 이동!', to: 0 },
+    { k: 'move', t: '🚌 관광 셔틀버스 무료 탑승', d: '셔틀버스를 타고 <b>5칸 앞으로</b> 이동!', move: 5 },
+    { k: 'coin', t: '🪙 여행 중 하트 코인 보너스', d: '오늘의 커플 미션 보상! <b>하트 코인 +5개</b>', coin: 5 },
+    { k: 'coin', t: '💖 커플 사진 인기 폭발', d: '사진이 인기를 끌어 <b>하트 코인 +3개</b>', coin: 3 },
+    { k: 'coin', t: '🎉 함께 만든 추억 보너스', d: '둘 다 즐거웠어요! <b>하트 코인 +4개</b>', coin: 4 }
   ];
   var BM_SAVINGS = [
     { t: '여행 적금 만기!', d: '꼬박꼬박 모은 적금이 만기됐어요. <b>+60만원</b>.', amt: 600000 },
@@ -11380,6 +12180,7 @@
         toll: Math.round(pl.price * (gold ? BM_GOLD_TOLL_RATE : BM_TOLL_RATE)), tip: pl.tip };
     }
     if (d.t === 'key') return { kind: 'key', name: '여행 황금열쇠', short: '황금열쇠', full: '🗝️ 여행 황금열쇠', em: '🗝️', color: '#ffd282' };
+    if (d.t === 'chance') return { kind: 'chance', name: '찬스 카드', short: '찬스', full: '✨ 찬스 카드 (돈·이동·하트 코인 이벤트)', em: '✨', color: '#ff9ecb' };
     if (d.t === 'cancel') return { kind: 'cancel', name: '무인도', short: '무인도', full: '🏝️ 무인도(2턴 갇힘 · 주사위 더블이면 탈출)', em: '🏝️', color: '#7fb8ff' };
     if (d.t === 'transit') return { kind: 'transit', name: 'KTX 환승역', short: '환승', full: '🚄 KTX 환승역', em: '🚄', color: '#c7a6ff' };
     if (d.t === 'savings') return { kind: 'savings', name: '여행 적금', short: '적금', full: '💰 여행 적금', em: '💰', color: '#ffb3a7' };
@@ -11729,7 +12530,7 @@
   function bmBlank() {
     return {
       phase: 'setup', mode: 'local', turn: 0, dice: [1, 1], dbl: 0, busy: false, over: false, winner: -1,
-      players: [], owners: {}, log: [], rageBonus: 0, forceDice: 0, gid: '', rev: 0, ts: 0,
+      players: [], owners: {}, log: [], rageBonus: 0, forceDice: 0, forceCard: null, gid: '', rev: 0, ts: 0,
       mission: null,   /* v67: 💞 애정 미션 — 마지막 미션을 보드 아래 카드에 계속 보여 준다 */
       reason: '', kind: ''   /* v69: 승리 사유(🏆 보유 금액 3,000만 원 돌파! …) · 승리 종류(cash | bankrupt) */
     };
@@ -13488,6 +14289,12 @@
       var c = BM_KEYS[Math.floor(Math.random() * BM_KEYS.length)];
       return bmCardModal(p, '🗝️ 여행 황금열쇠', c).then(function () { return bmSettle(p, c.amt, '여행 황금열쇠'); });
     }
+    if (info.kind === 'chance') {
+      /* v76 — ✨ 찬스 카드: 돈(행운·불운) · 이동 · 하트 코인이 섞인 국내 여행 이벤트 덱 */
+      var ci = BM.forceCard; BM.forceCard = null;
+      var cc = (ci != null && BM_CHANCE[Number(ci)]) ? BM_CHANCE[Number(ci)] : BM_CHANCE[Math.floor(Math.random() * BM_CHANCE.length)];
+      return bmCardModal(p, '✨ 찬스 카드', cc).then(function () { return bmApplyCard(p, cc, '찬스 카드'); });
+    }
     if (info.kind === 'savings') {
       var s = BM_SAVINGS[Math.floor(Math.random() * BM_SAVINGS.length)];
       return bmCardModal(p, '💰 여행 적금', s).then(function () { return bmSettle(p, s.amt, '여행 적금'); });
@@ -13615,12 +14422,23 @@
     });
   }
   function bmCardModal(p, title, card) {
-    bmSfx(title.indexOf('황금열쇠') >= 0 ? 'key' : 'salary');
+    var isChance = title.indexOf('찬스') >= 0;
+    bmSfx(title.indexOf('황금열쇠') >= 0 ? 'key' : (isChance ? 'buy' : 'salary'));
+    var gain = card.coin ? ('하트 코인 +' + card.coin + '개') : (card.to != null ? '이동' : (card.move ? ('+' + card.move + '칸') : ((card.amt >= 0 ? '+' : '') + bmWon(card.amt) + '원')));
     if (BM.mode === 'ai' && BM.players[p].ai) {
-      bmLog(title + ' — ' + card.t + ' (' + (card.amt >= 0 ? '+' : '') + bmWon(card.amt) + ')');
+      bmLog(title + ' — ' + card.t + ' (' + gain + ')');
       return bmSleep(320);
     }
-    return bmAsk(title, '<p><b>' + bmEsc(card.t) + '</b><br>' + card.d + '</p>', [{ label: '확인', cls: 'main' }]);
+    var body;
+    if (isChance) {
+      var kcl = card.k === 'minus' ? ' minus' : (card.k === 'move' ? ' move' : (card.k === 'coin' ? ' coin' : ' plus'));
+      var klb = card.k === 'minus' ? '🌧️ 불운 이벤트' : (card.k === 'move' ? '🚌 이동 이벤트' : (card.k === 'coin' ? '🪙 보너스 이벤트' : '🍀 행운 이벤트'));
+      body = '<div class="bm-chc' + kcl + '"><span class="chc-k">' + klb + '</span>'
+        + '<b class="chc-t">' + bmEsc(card.t) + '</b><p class="chc-d">' + card.d + '</p></div>';
+    } else {
+      body = '<p><b>' + bmEsc(card.t) + '</b><br>' + card.d + '</p>';
+    }
+    return bmAsk(title, body, [{ label: '확인', cls: 'main' }]);
   }
   function bmSettle(p, amt, why) {
     if (amt >= 0) {
@@ -13630,6 +14448,34 @@
       return Promise.resolve();
     }
     return bmCharge(p, -1, -amt, why);
+  }
+  /* v76 — ✨ 찬스 카드 효과: 🪙 하트 코인 보상 · 이동(칸) · 이동(앞으로 N칸) · 돈(정산) */
+  function bmApplyCard(p, card, why) {
+    var pl = BM.players[p];
+    if (!card || !pl) return Promise.resolve();
+    var label = why || '찬스 카드';
+    if (card.coin) {
+      try { lotAddCoins(card.coin); } catch (e) {}
+      bmLog('🪙 ' + pl.name + ' ' + label + ' — 「' + card.t + '」 하트 코인 +' + card.coin + '개');
+      try { bmRender(); } catch (e) {}
+      return Promise.resolve();
+    }
+    if (card.to != null) {
+      var to = ((Number(card.to) % BM_N) + BM_N) % BM_N;
+      pl.pos = to;
+      bmPlaceTokens();
+      bmLog('✨ ' + pl.name + ' ' + label + ' — 「' + card.t + '」 ' + bmInfo(to).name + ' 칸으로 이동');
+      return Promise.resolve().then(function () { if (!BM.over) return bmLand(p); })
+        .then(function () { if (BM.mode === 'online' && ON.active && !BM.over) bmOnlineSync({ render: true }); });
+    }
+    if (card.move) {
+      bmLog('✨ ' + pl.name + ' ' + label + ' — 「' + card.t + '」 ' + card.move + '칸 앞으로!');
+      return bmWalk(p, card.move).then(function () {
+        if (BM.over) return;
+        return bmLand(p);
+      }).then(function () { if (BM.mode === 'online' && ON.active && !BM.over) bmOnlineSync({ render: true }); });
+    }
+    return bmSettle(p, card.amt || 0, label);
   }
   function bmBuy(p, i, toLv) {
     p = Number(p);
@@ -14042,6 +14888,46 @@
   if (typeof window !== 'undefined') window.__bmForceDice = function (a, b) {
     var x = Math.max(1, Math.min(6, Number(a) || 1)), y = Math.max(1, Math.min(6, Number(b) || 1));
     if (BM && BM.phase === 'play') BM.forceDice = [x, y];
+  };
+  /* 점검용(v76) — 다음 ✨ 찬스 카드로 찬스 덱의 idx 번째 카드를 지정한다(테스트에서만) */
+  if (typeof window !== 'undefined') window.__bmForceCard = function (idx) {
+    if (BM && BM.phase === 'play') BM.forceCard = (idx == null ? null : Number(idx));
+  };
+  /* 점검용(v76) — 📅 주간 목표 미션 상태 조회·지정 */
+  if (typeof window !== 'undefined') window.__wk = function () {
+    wkEnsure();
+    return {
+      week: WK.week, key: WK.key, plays: WK.plays, best: WK.best, total: WK.total, maxLv: WK.maxLv, cleared: WK.cleared,
+      claimed: Object.keys(WK.claimed).filter(function (k) { return !!WK.claimed[k]; }),
+      missions: WK_MISSIONS.map(function (m) { return { id: m.id, goal: m.goal, cur: m.get(), coin: m.coin, done: wkDone(m), claimed: !!WK.claimed[m.id] }; }),
+      coins: (function () { try { lotEnsure(); return LOT.coins; } catch (e) { return null; } })()
+    };
+  };
+  if (typeof window !== 'undefined') window.__wkSet = function (patch) {
+    wkEnsure();
+    ['plays', 'best', 'total', 'maxLv', 'cleared'].forEach(function (k) { if (patch && patch[k] != null) WK[k] = Math.max(0, Math.floor(Number(patch[k]) || 0)); });
+    if (patch && patch.claimed) WK.claimed = patch.claimed;
+    wkSave(); wkPaint();
+    return window.__wk();
+  };
+  /* 점검용(v76) — 🗺️ 지도×사진·일기 연결 · 📚 여행 앨범 · 부루마블 덱 상태 */
+  if (typeof window !== 'undefined') window.__v76 = {
+    cityCount: function () { return kmapCities().length; },
+    cityOfText: function (text) { var c = autoCityByText(text); return c ? { id: c.id, name: c.name } : null; },
+    cityMemories: function (cityId) {
+      var c = cityById(cityId); if (!c) return null;
+      var mm = cityMemories(c);
+      return { id: c.id, name: c.name,
+        photos: mm.photos.map(function (p) { return { id: p.id, caption: p.caption || '', album_id: p.album_id || '', album_title: p.album_title || '', city_id: p.city_id || '', via: feedCityMatch(p, c) }; }),
+        diaries: mm.diaries.map(function (d) { return { id: d.id, title: d.title || '', entry_date: d.entry_date || '', city_id: d.city_id || '', via: diaryCityMatch(d, c) }; }) };
+    },
+    albums: function () {
+      return feedGroups(S.feed).filter(function (g) { return !!g.album; }).map(function (g) {
+        return { album: g.album, title: g.items[0].album_title || '', n: g.items.length, city_id: g.items[0].city_id || '' };
+      });
+    },
+    chanceDeck: function () { return BM_CHANCE.map(function (c) { return { k: c.k, t: c.t, amt: c.amt == null ? null : c.amt, to: c.to == null ? null : c.to, move: c.move == null ? null : c.move, coin: c.coin == null ? null : c.coin }; }); },
+    keyDeck: function () { return BM_KEYS.length; }
   };
   /* 점검용(v67) — 자금 부족·매각·대출 시나리오를 만들기 위해 지갑·소유·위치를 지정한다(테스트에서만 호출) */
   if (typeof window !== 'undefined') window.__bmSet = function (patch) {
