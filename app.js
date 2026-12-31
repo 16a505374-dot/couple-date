@@ -3636,7 +3636,7 @@
         if (c.phase === 'period') desc = '생리 ' + (c.idx + 1) + '일차 (예상)이에요. 따뜻하게 챙겨줘 💗';
         else if (c.phase === 'ovul') desc = '배란 예상일이에요. 임신 가능성이 가장 높은 날!';
         else if (c.phase === 'fertile') desc = '가임기(예상)예요. 배란일까지 ' + (c.ovu - c.idx) + '일 남았어요.';
-        else desc = '다음 생리까지 ' + c.untilPeriod + '일 남았어요(예상). 지금은 안전한 날 🌿';
+        else desc = '다음 생리까지 ' + c.untilPeriod + '일 남았어요(예상). 지금은 비교적 안전한 날 🌿';
         box.appendChild(el('div', 'ph-desc', desc));
 
         var bar = el('div', 'ph-bar');
@@ -5984,6 +5984,21 @@
       body.appendChild(share);
     }
 
+    /* (2027-01-01) 방 안 설정에서도 도움말·문의·개인정보처리방침으로 갈 수 있게 */
+    var infoRow = el('div');
+    infoRow.style.cssText = 'margin:2px 0 8px;font-size:12.5px;color:#8d97a3;line-height:1.6';
+    infoRow.appendChild(el('span', null, '앱 정보 · 문의: '));
+    var aSup2 = el('a', null, '도움말·문의');
+    aSup2.href = 'support.html';
+    aSup2.style.cssText = 'color:#e0396b;font-weight:700;text-decoration:underline';
+    var aPri2 = el('a', null, '개인정보처리방침');
+    aPri2.href = 'privacy-policy.html';
+    aPri2.style.cssText = 'color:#e0396b;font-weight:700;text-decoration:underline';
+    infoRow.appendChild(aSup2);
+    infoRow.appendChild(el('span', null, ' · '));
+    infoRow.appendChild(aPri2);
+    body.appendChild(infoRow);
+
     var acts = el('div', 'acts');
     var out = el('button', 'danger', '나가기');
     out.type = 'button';
@@ -6016,9 +6031,9 @@
     body.textContent = '';
     body.appendChild(el('h3', null, '💡 사용법'));
     var items = [
-      ['💬 톡', '카톡처럼 바로 대화하고, 😊 버튼으로 12종 이모티콘을 보낼 수 있어요. 입력창 안 ✨ 를 누르면 보내기 전에 맞춤법·띄어쓰기를 다듬어 주고(원래 문장 → 교정 문장, [적용] 을 눌러야 바뀌어요), 보낸 톡도 ⋯ 로 수정할 때 ✨ 맞춤법 교정을 쓸 수 있어요. 말풍선을 톡 치면 ❤️·🥰·👍 같은 공감을 남길 수 있고, 같은 걸 한 번 더 누르면 취소돼요.'],
+      ['💬 톡', '메시지 앱처럼 바로 대화하고, 😊 버튼으로 12종 이모티콘을 보낼 수 있어요. 입력창 안 ✨ 를 누르면 보내기 전에 맞춤법·띄어쓰기를 다듬어 주고(원래 문장 → 교정 문장, [적용] 을 눌러야 바뀌어요), 보낸 톡도 ⋯ 로 수정할 때 ✨ 맞춤법 교정을 쓸 수 있어요. 말풍선을 톡 치면 ❤️·🥰·👍 같은 공감을 남길 수 있고, 같은 걸 한 번 더 누르면 취소돼요.'],
       ['📸 피드', '사진과 한 줄 코멘트를 올리고 좋아요·댓글로 반응해요.'],
-      ['🌸 주기', '마지막 생리 시작일과 주기를 넣으면 생리·가임기·배란일·안전한 날이 달력에 색으로 나와요.'],
+      ['🌸 주기', '마지막 생리 시작일과 주기를 넣으면 생리·가임기·배란일·안전한 날이 달력에 색으로 나와요. 예상일은 입력한 기록으로 계산한 참고용이라 의학적 진단이나 피임 보증이 아니에요 — 피임·건강 관리는 의사와 상담해 주세요.'],
       ['🗺️ 지도', '도시를 콕 찍으면 자석이 꽂히고 권역이 색칠돼요. 다시 찍으면 메모와 다녀온 날을 남길 수 있어요.'],
       ['📞 무료통화', '상단 📞 을 누르면 둘만 음성통화가 걸려요. 처음 한 번만 마이크를 허용하면 되고 통화료는 없어요. 상대가 앱을 열어 둔 상태에서만 바로 벨이 울리고, 앱을 닫아 두었으면 잠금화면에 「📞 무료통화 요청이 왔어요」 알림만 가요 — 알림을 보고 앱을 연 뒤 다시 걸어 주세요.'],
       ['📱 홈 화면', '아이폰 사파리는 공유 → 홈 화면에 추가, 안드로이드는 크롬 메뉴 → 홈 화면에 추가를 누르면 앱처럼 열려요.']
@@ -6033,6 +6048,20 @@
       d.appendChild(b); d.appendChild(p);
       body.appendChild(d);
     });
+    /* (2027-01-01) 앱 안에서도 고객지원·개인정보처리방침 페이지로 갈 수 있게 */
+    var foot = el('div');
+    foot.style.cssText = 'margin:2px 0 6px;font-size:12.5px;color:#8d97a3;line-height:1.6';
+    foot.appendChild(el('span', null, '앱 정보 · 문의: '));
+    var aSup = el('a', null, '도움말·문의');
+    aSup.href = 'support.html';
+    aSup.style.cssText = 'color:#e0396b;font-weight:700;text-decoration:underline';
+    var aPri = el('a', null, '개인정보처리방침');
+    aPri.href = 'privacy-policy.html';
+    aPri.style.cssText = 'color:#e0396b;font-weight:700;text-decoration:underline';
+    foot.appendChild(aSup);
+    foot.appendChild(el('span', null, ' · '));
+    foot.appendChild(aPri);
+    body.appendChild(foot);
     var acts = el('div', 'acts');
     var ok = el('button', 'ok', '확인');
     ok.type = 'button';
@@ -7640,10 +7669,10 @@
     '2026-10-09': ['한글날', '한글날'],
     '2026-12-25': ['크리스마스(기독탄신일)', '성탄절'],
     '2027-01-01': ['신정', '신정'],
-    '2027-02-06': ['설날 연휴', '설연휴'],
-    '2027-02-07': ['설날', '설날'],
-    '2027-02-08': ['설날 연휴', '설연휴'],
-    '2027-02-09': ['설날 대체공휴일', '설날 대체'],
+    '2027-02-05': ['설날 연휴', '설연휴'],
+    '2027-02-06': ['설날', '설날'],
+    '2027-02-07': ['설날 연휴', '설연휴'],
+    '2027-02-08': ['설날 대체공휴일', '설날 대체'],
     '2027-03-01': ['삼일절', '삼일절'],
     '2027-05-01': ['노동절', '노동절'],
     '2027-05-03': ['노동절 대체공휴일', '노동절 대체'],
